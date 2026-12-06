@@ -1,4 +1,5 @@
 import { apiClient } from "./api/client";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import type {
   Emergencia,
   EmergenciaListItem,
@@ -97,6 +98,22 @@ export const emergenciaService = {
 
   getEmergenciaById: async (id: number): Promise<Emergencia> => {
     return apiClient.get<Emergencia>(`${API_BASE}/${id}`);
+  },
+
+  // Cuenta las emergencias registradas hoy (fecha de Guatemala) para una
+  // unidad, usadas para el recordatorio de variacion de unidades. Se filtra
+  // por `vehiculoId` en el cliente para no depender de coincidencias por nombre.
+  contarUsosHoyPorVehiculo: async (vehiculoId: number, unidadNombre?: string): Promise<number> => {
+    const hoy = guatemalaTodayISO();
+    const params: Record<string, string | number> = {
+      pagina: 1,
+      tamanoPagina: 100,
+      desde: hoy,
+      hasta: hoy,
+    };
+    if (unidadNombre) params.unidad = unidadNombre;
+    const res = await apiClient.get<Paginacion>(API_BASE, { params });
+    return (res.items ?? []).filter((i) => i.vehiculoId === vehiculoId).length;
   },
 
   registrarEmergencia: async (data: EmergenciaCreate): Promise<RegistrarEmergenciaResponse> => {

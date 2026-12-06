@@ -79,7 +79,7 @@ export function personalResponseToForm(p: PersonalResponse): FormState {
   };
 }
 
-export function formToMiembro(f: FormState): Omit<Miembro, "id"> {
+export function formToMiembro(f: FormState): Omit<Miembro, "id" | "personalId"> {
   const nombre = [f.primerNombre, f.segundoNombre, f.primerApellido, f.segundoApellido]
     .map((s) => s.trim()).filter(Boolean).join(" ");
   return {

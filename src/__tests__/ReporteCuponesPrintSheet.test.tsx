@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { ReporteCuponesPrintSheet } from "@/app/pages/Vehiculos/components/ReporteCuponesPrintModal";
 import { AuthProvider } from "@/context/AuthContext";
+import type { FirmaOficial } from "@/app/components/print/firmasOficiales";
 import type { ReporteCupones, VehiculoCupon } from "@/types/vehiculos";
 
 const store = new Map<string, string>();
@@ -23,10 +24,10 @@ globalThis.localStorage = {
   },
 } as Storage;
 
-function render(reporte: ReporteCupones): string {
+function render(reporte: ReporteCupones, firmas?: FirmaOficial[]): string {
   return normalize(
     renderToString(
-      createElement(AuthProvider, null, createElement(ReporteCuponesPrintSheet, { reporte })),
+      createElement(AuthProvider, null, createElement(ReporteCuponesPrintSheet, { reporte, firmas })),
     ),
   );
 }
@@ -114,16 +115,22 @@ describe("ReporteCuponesPrintSheet (formato oficial de impresión)", () => {
     expect(html).toContain(">51<");
   });
 
-  it("muestra las firmas con fallback a nombres fijos", () => {
-    const html = render(reporte);
-    expect(html).toContain("DIRECTOR. 33 CIA.");
-    expect(html).toContain("OF. OSMAN CHURUNEL");
-    expect(html).toContain("JEFE 33 CIA.");
-    expect(html).toContain("OF. JELMER YACH QUECHE");
-    expect(html).toContain("SIN NOMBRE");
-    expect(html).toContain("CBV.");
-    expect(html).toContain("OF. MAYNOR RENE DE LEON LEMUS");
-    expect(html).toContain("JEFATURA DE ABASTECIMIENTOS Y SUMINISTROS");
+  it("muestra las firmas oficiales de la directiva (sin Elaborado por)", () => {
+    const firmas: FirmaOficial[] = [
+      { cargo: "Director de 33 Compañía", nombre: "Oficial Osman Churunel", registro: "Reg. 1234" },
+      { cargo: "Jefe de 33 Compañía", nombre: "Edgar Orlando Choguaj Juracan", registro: "Reg. 5678" },
+      { cargo: "Secretario de 33 Compañía", nombre: "Luis Alberto Yach Queche", registro: undefined },
+      { cargo: "Tesorero de 33 Compañía", nombre: "Romulo Domingo Barreno Rosales", registro: undefined },
+    ];
+    const html = render(reporte, firmas);
+    expect(html).toContain("Director de 33 Compañía");
+    expect(html).toContain("Oficial Osman Churunel");
+    expect(html).toContain("Jefe de 33 Compañía");
+    expect(html).toContain("Edgar Orlando Choguaj Juracan");
+    expect(html).toContain("Tesorero de 33 Compañía");
+    expect(html).toContain("Romulo Domingo Barreno Rosales");
+    expect(html).not.toContain("CBV.");
+    expect(html).not.toContain("SIN NOMBRE");
   });
 
   it("inyecta el CSS de impresión landscape", () => {

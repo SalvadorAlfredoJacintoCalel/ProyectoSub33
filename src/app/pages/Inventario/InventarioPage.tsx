@@ -1,18 +1,21 @@
 ﻿import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from "react";
 import type { ElementType, ReactNode } from "react";
 import {
-  Pencil, Trash2, Plus, Search, Package, Boxes, ArrowLeftRight, Truck, ChevronLeft, ChevronRight,
-  X, Info, History, MapPin, User, Gift, TrendingDown, TrendingUp, CalendarClock, AlertOctagon,
+  Pencil, Trash2, Plus, Search, Package, Boxes, Truck, ChevronLeft, ChevronRight,
+  X, Info, History, MapPin, User, Gift, TrendingDown, TrendingUp, AlertOctagon,
   Ban, Download, Printer, Wallet, RotateCcw, Landmark,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft, requestOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { Skeleton } from "@/app/components/ui/skeleton";
 import { Drawer } from "@/app/components/ui/drawer";
 import { Tabs, type TabItem } from "@/app/components/ui/tabs";
@@ -28,10 +31,11 @@ import { donacionService } from "@/services/donacionService";
 import { inventarioService } from "@/services/inventarioService";
 import { getParametros } from "@/services/configuracionService";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
+import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import { usePrintList } from "@/app/components/print/usePrintList";
 import { PrintDetailHost } from "@/app/components/print/PrintDetailHost";
 import { usePrintDetail } from "@/app/components/print/usePrintDetail";
-import { MovimientosPage, tipoMeta } from "@/app/pages/Inventario/MovimientosPage";
+import { tipoMeta } from "@/app/pages/Inventario/MovimientosPage";
 import { EquipoUnidadesPage } from "@/app/pages/Inventario/EquipoUnidadesPage";
 import { ServicioInsumosPage } from "@/app/pages/Inventario/ServicioInsumosPage";
 import { InfoField } from "@/app/pages/Inventario/components/InfoField";
@@ -40,6 +44,7 @@ import { FormErrorSummary } from "@/app/pages/Inventario/components/FormErrorSum
 import { formatFecha, formatMoneda, toCsv, descargarCsv } from "@/app/pages/Inventario/components/format";
 import type { InventarioItem, InventarioItemCreate, InventarioItemUpdate } from "@/types/inventario";
 import type { Donacion, DonacionCreate } from "@/types/donacion";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 
 const CARD_STYLE: React.CSSProperties = {
   background: "var(--bg-card)",
@@ -347,7 +352,8 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     useInventario();
   const { alert, toast } = useAlert();
   const { user } = useAuth();
-  const { inventario: permisosInventario } = usePermisos();
+  const { inventario: permisosInventario, isAdmin } = usePermisos();
+  const submitLock = useSubmitLock();
 
   const [search, setSearch] = useState("");
   const [categoriaFilter, setCategoriaFilter] = useState("");
@@ -360,6 +366,15 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
   const [form, setForm] = useState<ItemFormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<Partial<Record<keyof ItemFormState, string>>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    getParametros()
+      .then((params) => { if (mounted) setFirmas(buildFirmasOficiales(params)); })
+      .catch(() => { if (mounted) setFirmas([]); });
+    return () => { mounted = false; };
+  }, []);
 
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
   const printList = usePrintList<InventarioItem>({
@@ -367,7 +382,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     impresoPor,
     filtros: [
       search && `Búsqueda: "${search}"`,
-      categoriaFilter && `Categoría: ${catalogos.categorias.find((c) => c.id === categoriaFilter)?.nombre ?? categoriaFilter}`,
+      categoriaFilter && `Categoría: ${catalogos.categorias.find((c) => String(c.id) === categoriaFilter)?.nombre ?? categoriaFilter}`,
       estadoFilter && `Estado: ${estadoFilter}`,
       stockFilter && `Stock: ${STOCK_FILTER_LABEL[stockFilter]}`,
     ].filter(Boolean).join(" · ") || undefined,
@@ -546,8 +561,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       setDonacionForm({ donante: "", dpiNit: "", telefono: "", categoria: "Insumos Médicos", descripcion: "", cantidad: "1" });
       loadDonacionesMaterial();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al crear donación";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo crear la donación. Revisa los datos e intenta de nuevo."));
     } finally {
       setDonacionSaving(false);
     }
@@ -720,12 +734,22 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     if (form.stockMinimo !== "" && Number(form.stockMinimo) < 0) errs.stockMinimo = "Debe ser >= 0";
     if (form.valorUnitario !== "" && Number(form.valorUnitario) < 0) errs.valorUnitario = "Debe ser >= 0";
 
+    // Reconciliación: las categorías o proveedores del borrador pudieron
+    // eliminarse o renombrarse desde que se guardó.
+    if (form.categoriaInvId && !catalogos.categorias.some((c) => String(c.id) === form.categoriaInvId)) {
+      errs.categoriaInvId = "La categoría ya no existe. Vuelve a seleccionarla.";
+    }
+    if (form.proveedorId && !catalogos.proveedores.some((p) => String(p.id) === form.proveedorId)) {
+      errs.proveedorId = "El proveedor ya no existe. Vuelve a seleccionarlo.";
+    }
+
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
-      toast.warning("Complete los datos obligatorios (*) antes de continuar.");
+      toast.warning("Revisa los datos marcados antes de continuar.");
       return;
     }
 
+    if (!submitLock.tryLock()) return;
     setSubmitting(true);
     try {
       if (editModal?.mode === "add") {
@@ -779,10 +803,10 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       setSelectedItem(null);
       reloadActual();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error desconocido";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo guardar el item. Revisa los datos e intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 
@@ -791,7 +815,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       "¿Eliminar este registro?",
       "Esta acción no se puede deshacer. El registro será eliminado permanentemente."
     );
-    if (!ok) return;
+    if (!ok || !submitLock.tryLock()) return;
     setSubmitting(true);
     try {
       await deleteItem(item.itemId);
@@ -800,10 +824,10 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       setSelectedItem(null);
       reloadActual();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al eliminar";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo eliminar el item. Intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 
@@ -812,7 +836,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       "¿Dar de baja este item?",
       "Se registrará un movimiento de BAJA en el kardex y el stock quedará en 0."
     );
-    if (!ok) return;
+    if (!ok || !submitLock.tryLock()) return;
     setSubmitting(true);
     try {
       await darDeBajaItem(item.itemId, user?.personalId ?? null);
@@ -821,14 +845,15 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       setSelectedItem(null);
       reloadActual();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al dar de baja";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo dar de baja el item. Intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 
   async function handleReactivar(item: InventarioItem) {
+    if (!submitLock.tryLock()) return;
     setSubmitting(true);
     try {
       await updateItem(item.itemId, {
@@ -852,10 +877,10 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       setSelectedItem(null);
       reloadActual();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al reactivar";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo reactivar el item. Intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 
@@ -956,6 +981,12 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
                 <option value="Activo">Activo</option>
                 <option value="Baja">Baja</option>
               </select>
+              <FiltroEliminados
+                visible={isAdmin}
+                checked={estadoFilter === "Baja"}
+                onChange={(v) => { setEstadoFilter(v ? "Baja" : ""); setPage(1); }}
+                label="Papelera (bajas)"
+              />
               {stockFilter && (
                 <span
                   className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
@@ -1209,7 +1240,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
                   <Ban className="size-4" /> Dar de baja
                 </Button>
               ))}
-            {permisosInventario.editar && (
+            {isAdmin && permisosInventario.editar && (
               <Button variant="brand" onClick={handleEditFromDetail}>
                 <Pencil className="size-4" /> Editar
               </Button>
@@ -1286,6 +1317,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
         titulo={printList.titulo}
         impresoPor={printList.impresoPor}
         filtros={printList.filtros}
+        firmas={firmas}
         state={printList.state}
       />
 
@@ -1303,7 +1335,6 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
 const TOP_TABS = [
   { id: "items", label: "Items", Icon: Package },
   { id: "valorizado", label: "Valorizado", Icon: Landmark },
-  { id: "movimientos", label: "Movimientos", Icon: ArrowLeftRight },
   { id: "equipo", label: "Equipo en Unidades", Icon: Truck },
   { id: "servicio", label: "Insumos en Servicios", Icon: Boxes },
 ] as const;
@@ -1347,8 +1378,17 @@ function KpiCard({
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: c.bg, color: c.color }}>
         <Icon size={20} />
       </span>
-      <div className="min-w-0">
-        <div className="text-2xl font-bold leading-tight" style={{ fontFamily: "Manrope, sans-serif", color: "var(--text-1)" }}>
+      <div className="min-w-0 flex-1">
+        <div
+          className="truncate font-bold leading-tight"
+          style={{
+            fontFamily: "Manrope, sans-serif",
+            color: "var(--text-1)",
+            fontSize: "clamp(1.15rem, 2.2vw, 1.5rem)",
+            fontVariantNumeric: "tabular-nums",
+            overflowWrap: "anywhere",
+          }}
+        >
           {value}
         </div>
         <div className="truncate text-xs" style={{ color: "var(--text-3)" }}>
@@ -1373,8 +1413,8 @@ function ResumenHeader({ onNavigate }: { onNavigate: (tab: TopTab, stockFilter?:
 
   if (loadingResumen && !resumen) {
     return (
-      <div className="mb-5 grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
-        {Array.from({ length: 5 }).map((_, i) => (
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="rounded-2xl border p-4" style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}>
             <Skeleton className="h-11 w-full" />
           </div>
@@ -1386,13 +1426,11 @@ function ResumenHeader({ onNavigate }: { onNavigate: (tab: TopTab, stockFilter?:
   if (!resumen) return null;
 
   return (
-    <div className="mb-5 grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+    <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <KpiCard icon={Package} label="Items registrados" value={resumen.totalItems} tone="brand" onClick={() => onNavigate("items")} />
       <KpiCard icon={Wallet} label="Valor de inventario" value={formatMoneda(resumen.valorTotal)} tone="brand" hint="Total valorizado" />
       <KpiCard icon={AlertOctagon} label="Agotados" value={resumen.agotados} tone="error" hint={resumen.agotados > 0 ? "Requieren reposición" : undefined} onClick={() => onNavigate("items", "agotado")} />
       <KpiCard icon={TrendingDown} label="Stock bajo" value={resumen.stockBajo} tone="warning" hint={resumen.stockBajo > 0 ? "En o bajo el mínimo" : undefined} onClick={() => onNavigate("items", "bajo")} />
-      <KpiCard icon={CalendarClock} label="Movimientos hoy" value={resumen.movimientosHoy} tone="info" onClick={() => onNavigate("movimientos")} />
-      <KpiCard icon={ArrowLeftRight} label="Movimientos totales" value={resumen.totalMovimientos} tone="info" onClick={() => onNavigate("movimientos")} />
     </div>
   );
 }
@@ -1489,7 +1527,7 @@ function ValorizadoTab() {
       rows.push(["", "", `Subtotal ${g.categoria}`, "", g.subtotal, "", "", "", "", ""]);
     }
     rows.push(["", "", "TOTAL GENERAL", "", totalGeneral, "", "", "", "", ""]);
-    descargarCsv(`inventario_valorizado_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(headers, rows));
+    descargarCsv(`inventario_valorizado_${guatemalaTodayISO()}.csv`, toCsv(headers, rows));
   }
 
   if (loading && items.length === 0) {
@@ -1628,9 +1666,6 @@ export function InventarioPage() {
     } else if (key.startsWith("inventario.item")) {
       setTopTab("items");
       requestOpenDraft("inventario-items", key);
-    } else if (key.startsWith("inventario.ajuste")) {
-      setTopTab("movimientos");
-      requestOpenDraft("inventario-movimientos", key);
     } else if (key.startsWith("inventario.asignar-equipo")) {
       setTopTab("equipo");
       requestOpenDraft("inventario-equipo", key);
@@ -1684,7 +1719,6 @@ export function InventarioPage() {
 
       {topTab === "items" && <ItemsTab stockFilter={itemsFilter} onClearStockFilter={() => setItemsFilter(null)} />}
       {topTab === "valorizado" && <ValorizadoTab />}
-      {topTab === "movimientos" && <MovimientosPage />}
       {topTab === "equipo" && <EquipoUnidadesPage />}
       {topTab === "servicio" && <ServicioInsumosPage />}
     </div>

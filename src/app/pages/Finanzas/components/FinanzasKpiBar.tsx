@@ -24,9 +24,18 @@ function KpiCard({
       <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconClass}`}>
         {icon}
       </div>
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-[var(--text-3)]">{label}</p>
-        <p className="text-xl font-bold leading-tight text-[var(--text-1)]">{fmt(value)}</p>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-[var(--text-3)]">{label}</p>
+        <p
+          className="truncate font-bold leading-tight text-[var(--text-1)]"
+          style={{
+            fontSize: "clamp(1.05rem, 1.8vw, 1.3rem)",
+            fontVariantNumeric: "tabular-nums",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {fmt(value)}
+        </p>
       </div>
     </div>
   );

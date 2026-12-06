@@ -67,6 +67,7 @@ export interface DonacionFiltros {
   tipo?: string;
   categoria?: string;
   estado?: string;
+  incluirEliminados?: boolean;
   pagina: number;
   tamanio: number;
 }

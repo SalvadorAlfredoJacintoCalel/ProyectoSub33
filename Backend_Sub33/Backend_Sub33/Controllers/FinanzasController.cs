@@ -28,6 +28,7 @@ public class FinanzasController : ApiControllerBase
         [FromQuery] DateTime? fechaDesde = null,
         [FromQuery] DateTime? fechaHasta = null,
         [FromQuery] string? busqueda = null,
+        [FromQuery] bool incluirEliminados = false,
         [FromQuery] int pagina = 1,
         [FromQuery] int tamanio = 10)
     {
@@ -37,6 +38,7 @@ public class FinanzasController : ApiControllerBase
             FechaDesde = fechaDesde,
             FechaHasta = fechaHasta,
             Busqueda = busqueda,
+            IncluirEliminados = incluirEliminados,
             Pagina = pagina,
             TamanoPagina = tamanio
         };
@@ -87,6 +89,12 @@ public class FinanzasController : ApiControllerBase
     [HttpRequirePermission("finanzas.eliminar")]
     public async Task<IActionResult> DeleteTransaccion(long id)
         => Respond(await _finanzasService.EliminarTransaccionAsync(id), "Transacción eliminada correctamente.");
+
+    [HttpPost("{id:long}/reactivar")]
+    [HttpRequirePermission("finanzas.eliminar")]
+    [HttpRequireRole("Administrador")]
+    public async Task<IActionResult> ReactivarTransaccion(long id)
+        => Respond(await _finanzasService.ReactivarTransaccionAsync(id), "Transacción reactivada correctamente.");
 
     [HttpPost("auto/gasto-mantenimiento")]
     public async Task<IActionResult> AutoGastoMantenimiento([FromBody] AutoGastoMantenimientoDto? dto)

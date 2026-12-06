@@ -2,9 +2,11 @@ using System.Data;
 using System.Data.Common;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Backend_Sub33.Common;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Vehiculos;
+using Backend_Sub33.Helpers;
 
 namespace Backend_Sub33.Services;
 
@@ -31,19 +33,20 @@ public class VehiculoService : IVehiculoService
     };
 
     private readonly AppDbContext _context;
+    private readonly ICurrentUser _currentUser;
 
-    public VehiculoService(AppDbContext context)
+    public VehiculoService(AppDbContext context, ICurrentUser currentUser)
     {
         _context = context;
+        _currentUser = currentUser;
     }
 
     private DbConnection AbrirConexion()
     {
-        var connection = _context.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open)
-        {
-            connection.Open();
-        }
+        var connectionString = _context.Database.GetConnectionString()
+            ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+        var connection = new NpgsqlConnection(connectionString);
+        connection.Open();
         return connection;
     }
 
@@ -61,11 +64,21 @@ public class VehiculoService : IVehiculoService
                v.origen, v.donacion_id, v.estado, v.valor_unitario, v.ubicacion,
                v.created_at, v.updated_at,
                d.donante, d.no_recibo AS no_recibo_donacion,
-               i.item_id, i.fecha_baja
+               i.item_id, i.fecha_baja,
+               lm.kilometraje_proximo_servicio,
+               lm.fecha_siguiente_mantenimiento,
+               lm.tipo_aceite
         FROM vehiculos v
         LEFT JOIN cat_tipos_vehiculo t ON t.tipo_vehiculo_id = v.tipo_id
         LEFT JOIN donaciones d ON d.donacion_id = v.donacion_id
-        LEFT JOIN inventario_items i ON i.vehiculo_id = v.vehiculo_id";
+        LEFT JOIN inventario_items i ON i.vehiculo_id = v.vehiculo_id
+        LEFT JOIN LATERAL (
+            SELECT m.kilometraje_proximo_servicio, m.fecha_siguiente_mantenimiento, m.tipo_aceite
+            FROM vehiculo_mantenimientos m
+            WHERE m.vehiculo_id = v.vehiculo_id
+            ORDER BY m.fecha_ingreso DESC, m.mantenimiento_id DESC
+            LIMIT 1
+        ) lm ON TRUE";
 
     private const string CuponSelect = @"
         SELECT c.registro_id, p.periodo_id, p.anio, p.mes, c.vehiculo_id,
@@ -80,6 +93,28 @@ public class VehiculoService : IVehiculoService
         LEFT JOIN vehiculos v ON v.vehiculo_id = c.vehiculo_id
         LEFT JOIN cat_tipos_vehiculo t ON t.tipo_vehiculo_id = v.tipo_id
         LEFT JOIN cat_gasolineras g ON g.gasolinera_id = c.gasolinera_id";
+
+    private const string AsignacionSelect = @"
+        SELECT a.asignacion_id, a.vehiculo_id,
+               t.nombre AS tipo_unidad, v.no_unidad, v.codigo, v.placa, v.marca, v.modelo,
+               a.piloto_usuario_id,
+               COALESCE(
+                   NULLIF(TRIM(CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre,
+                                             p.primer_apellido, p.segundo_apellido)), ''),
+                   u.username) AS piloto_nombre,
+               a.tipo_servicio, a.fecha_programada, a.observaciones,
+               a.aceptada, a.aceptada_en, a.mantenimiento_id, a.completada_en, a.created_at,
+               CASE
+                   WHEN a.mantenimiento_id IS NOT NULL THEN 'Realizado'
+                   WHEN CURRENT_DATE > a.fecha_programada THEN 'No lo realizó'
+                   WHEN a.aceptada THEN 'Aceptada'
+                   ELSE 'Pendiente de aceptar'
+               END AS estado
+        FROM asignaciones_mantenimiento a
+        LEFT JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+        LEFT JOIN cat_tipos_vehiculo t ON t.tipo_vehiculo_id = v.tipo_id
+        LEFT JOIN usuarios u ON u.usuario_id = a.piloto_usuario_id
+        LEFT JOIN personal p ON p.personal_id = u.personal_id";
 
     // ── Listado ──────────────────────────────────────────────────────────────
     public async Task<ServiceResult<VehiculoResumenDto>> GetResumenAsync()
@@ -438,16 +473,17 @@ public class VehiculoService : IVehiculoService
     }
 
     // ── Mantenimientos ───────────────────────────────────────────────────────
-    public async Task<ServiceResult<List<VehiculoMantenimientoDto>>> GetMantenimientosAsync(int vehiculoId)
+    public async Task<ServiceResult<List<VehiculoMantenimientoDto>>> GetMantenimientosAsync(int vehiculoId, bool incluirEliminados = false)
     {
         try
         {
             using var connection = AbrirConexion();
-            var items = (await connection.QueryAsync<VehiculoMantenimientoDto>(@"
+            var filtro = incluirEliminados ? "m.eliminado_en IS NOT NULL" : "m.eliminado_en IS NULL";
+            var items = (await connection.QueryAsync<VehiculoMantenimientoDto>($@"
                 SELECT m.*, tl.nombre AS taller_nombre
                 FROM vehiculo_mantenimientos m
                 LEFT JOIN cat_talleres tl ON tl.taller_id = m.taller_id
-                WHERE m.vehiculo_id = @Id
+                WHERE m.vehiculo_id = @Id AND {filtro}
                 ORDER BY m.fecha_ingreso DESC, m.mantenimiento_id DESC",
                 new { Id = vehiculoId })).ToList();
 
@@ -456,6 +492,207 @@ public class VehiculoService : IVehiculoService
         catch (Exception ex)
         {
             return ServiceResult<List<VehiculoMantenimientoDto>>.Internal($"Error al listar mantenimientos: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> AsignarMantenimientoAsync(AsignarMantenimientoDto dto)
+    {
+        if (dto.VehiculoId <= 0)
+        {
+            return ServiceResult.BadRequest("El vehículo es obligatorio.");
+        }
+
+        if (!dto.PilotoUsuarioId.HasValue || dto.PilotoUsuarioId.Value == Guid.Empty)
+        {
+            return ServiceResult.BadRequest("El piloto es obligatorio.");
+        }
+
+        using var connection = AbrirConexion();
+        using var transaction = connection.BeginTransaction();
+
+        try
+        {
+            var existeVehiculo = await connection.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT 1 FROM vehiculos WHERE vehiculo_id = @Id)",
+                new { Id = dto.VehiculoId }, transaction);
+            if (!existeVehiculo)
+            {
+                return ServiceResult.NotFound("Vehículo no encontrado.");
+            }
+
+            var pilotoActivo = await connection.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT 1 FROM usuarios WHERE usuario_id = @Id AND estado = TRUE)",
+                new { Id = dto.PilotoUsuarioId.Value }, transaction);
+            if (!pilotoActivo)
+            {
+                return ServiceResult.BadRequest("El piloto seleccionado no está activo.");
+            }
+
+            var fechaProgramada = (dto.FechaProgramada ?? DateTime.Today).Date;
+            var tipoServicio = string.IsNullOrWhiteSpace(dto.Tipo) ? "Mantenimiento" : dto.Tipo.Trim();
+
+            var asignacionId = await connection.QuerySingleAsync<int>(@"
+                INSERT INTO asignaciones_mantenimiento
+                    (vehiculo_id, piloto_usuario_id, asignado_por_id, tipo_servicio,
+                     fecha_programada, observaciones, aceptada, created_at)
+                VALUES
+                    (@VehiculoId, @PilotoUsuarioId, @AsignadoPorId, @TipoServicio,
+                     @FechaProgramada, @Observaciones, FALSE, CURRENT_TIMESTAMP)
+                RETURNING asignacion_id;",
+                new
+                {
+                    dto.VehiculoId,
+                    PilotoUsuarioId = dto.PilotoUsuarioId.Value,
+                    AsignadoPorId = _currentUser.UsuarioId == Guid.Empty ? (Guid?)null : _currentUser.UsuarioId,
+                    TipoServicio = tipoServicio,
+                    FechaProgramada = fechaProgramada,
+                    Observaciones = Limpiar(dto.Observacion)
+                }, transaction);
+
+            var unidad = await ObtenerTipoYNumeroUnidadAsync(connection, transaction, dto.VehiculoId);
+            var mensaje = $"Se te asignó una tarea para llevar unidad {unidad} al taller el {fechaProgramada:dd/MM/yyyy}.";
+            await NotificacionWriter.InsertarAsync(
+                connection, transaction, dto.PilotoUsuarioId.Value,
+                "mantenimiento_asignado", "Unidad asignada a servicio",
+                mensaje, "vehiculos", asignacionId, $"asig:{asignacionId}");
+
+            transaction.Commit();
+            return ServiceResult.Success();
+        }
+        catch (Exception ex)
+        {
+            try { transaction.Rollback(); } catch { }
+            return ServiceResult.Internal($"Error al asignar mantenimiento: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult<AsignacionMantenimientoDto>> GetAsignacionAsync(int id)
+    {
+        try
+        {
+            using var connection = AbrirConexion();
+            var asignacion = await connection.QueryFirstOrDefaultAsync<AsignacionMantenimientoDto>(
+                $"{AsignacionSelect} WHERE a.asignacion_id = @Id", new { Id = id });
+
+            if (asignacion == null)
+            {
+                return ServiceResult<AsignacionMantenimientoDto>.NotFound("Asignación no encontrada.");
+            }
+
+            if (!_currentUser.EsAdmin && _currentUser.UsuarioId != asignacion.PilotoUsuarioId)
+            {
+                return ServiceResult<AsignacionMantenimientoDto>.Forbidden("No tienes acceso a esta asignación.");
+            }
+
+            CompletarEtiquetaUnidad(asignacion);
+            return ServiceResult<AsignacionMantenimientoDto>.Success(asignacion);
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult<AsignacionMantenimientoDto>.Internal($"Error al obtener la asignación: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> AceptarAsignacionAsync(int id)
+    {
+        using var connection = AbrirConexion();
+        using var transaction = connection.BeginTransaction();
+
+        try
+        {
+            var asignacion = await connection.QueryFirstOrDefaultAsync<AsignacionRow>(@"
+                SELECT asignacion_id, vehiculo_id, piloto_usuario_id, tipo_servicio,
+                       fecha_programada, aceptada, mantenimiento_id
+                FROM asignaciones_mantenimiento
+                WHERE asignacion_id = @Id",
+                new { Id = id }, transaction);
+
+            if (asignacion == null)
+            {
+                return ServiceResult.NotFound("Asignación no encontrada.");
+            }
+
+            if (!_currentUser.EsAdmin && _currentUser.UsuarioId != asignacion.PilotoUsuarioId)
+            {
+                return ServiceResult.Forbidden("Solo el usuario asignado puede aceptar esta tarea.");
+            }
+
+            if (asignacion.MantenimientoId.HasValue)
+            {
+                return ServiceResult.BadRequest("La tarea ya fue completada con una hoja de mantenimiento.");
+            }
+
+            if (!asignacion.Aceptada)
+            {
+                await connection.ExecuteAsync(@"
+                    UPDATE asignaciones_mantenimiento
+                    SET aceptada = TRUE, aceptada_en = CURRENT_TIMESTAMP
+                    WHERE asignacion_id = @Id", new { Id = id }, transaction);
+
+                await connection.ExecuteAsync(@"
+                    UPDATE notificaciones SET leida = TRUE
+                    WHERE usuario_id = @PilotoUsuarioId
+                      AND tipo = 'mantenimiento_asignado'
+                      AND entidad_id = @Id",
+                    new { Id = id, PilotoUsuarioId = asignacion.PilotoUsuarioId }, transaction);
+
+                var nombre = await ObtenerNombreUsuarioAsync(connection, transaction, asignacion.PilotoUsuarioId);
+                var unidad = await ObtenerTipoYNumeroUnidadAsync(connection, transaction, asignacion.VehiculoId);
+                var mensaje = $"{nombre} aceptó la tarea de llevar la unidad {unidad} al taller ({asignacion.FechaProgramada:dd/MM/yyyy}).";
+
+                var admins = (await connection.QueryAsync<Guid>(@"
+                    SELECT DISTINCT u.usuario_id
+                    FROM usuarios u
+                    JOIN usuario_roles ur ON ur.usuario_id = u.usuario_id
+                    JOIN roles r ON r.rol_id = ur.rol_id
+                    WHERE u.estado = TRUE
+                      AND LOWER(r.nombre) IN ('admin', 'administrador')",
+                    transaction: transaction)).ToList();
+
+                foreach (var adminId in admins)
+                {
+                    await NotificacionWriter.InsertarAsync(
+                        connection, transaction, adminId,
+                        "mantenimiento_aceptado", "Tarea de mantenimiento aceptada",
+                        mensaje, "vehiculos", id, $"asig_acc:{id}:{adminId}");
+                }
+            }
+
+            transaction.Commit();
+            return ServiceResult.Success();
+        }
+        catch (Exception ex)
+        {
+            try { transaction.Rollback(); } catch { }
+            return ServiceResult.Internal($"Error al aceptar la asignación: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult<List<AsignacionMantenimientoDto>>> GetAsignacionesAsync()
+    {
+        if (!_currentUser.EsAdmin)
+        {
+            return ServiceResult<List<AsignacionMantenimientoDto>>.Forbidden(
+                "Solo un administrador puede consultar el control de asignaciones.");
+        }
+
+        try
+        {
+            using var connection = AbrirConexion();
+            var items = (await connection.QueryAsync<AsignacionMantenimientoDto>(
+                $"{AsignacionSelect} ORDER BY a.fecha_programada DESC, a.asignacion_id DESC")).ToList();
+
+            foreach (var item in items)
+            {
+                CompletarEtiquetaUnidad(item);
+            }
+
+            return ServiceResult<List<AsignacionMantenimientoDto>>.Success(items);
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult<List<AsignacionMantenimientoDto>>.Internal(
+                $"Error al listar las asignaciones: {ex.Message}");
         }
     }
 
@@ -493,6 +730,8 @@ public class VehiculoService : IVehiculoService
                      faro_izquierdo, faro_derecho, recomendaciones,
                      piloto_permanente, piloto_voluntario, escuadra, horario_turno,
                      jefe_servicio, firma_piloto, firma_jefe_servicio,
+                     tipo_aceite, kilometraje_proximo_cambio_aceite,
+                     kilometraje_proximo_servicio, fecha_siguiente_mantenimiento,
                      created_at, updated_at)
                 VALUES
                     (@VehiculoId, @TallerId, @Tipo, @FechaIngreso, @FechaRetorno, @Kilometraje,
@@ -505,6 +744,8 @@ public class VehiculoService : IVehiculoService
                      @FaroIzquierdo, @FaroDerecho, @Recomendaciones,
                      @PilotoPermanente, @PilotoVoluntario, @Escuadra, @HorarioTurno,
                      @JefeServicio, @FirmaPiloto, @FirmaJefeServicio,
+                     @TipoAceite, @KilometrajeProximoCambioAceite,
+                     @KilometrajeProximoServicio, @FechaSiguienteMantenimiento,
                      CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 RETURNING mantenimiento_id;",
                 new
@@ -542,9 +783,15 @@ public class VehiculoService : IVehiculoService
                     HorarioTurno = Limpiar(dto.HorarioTurno),
                     JefeServicio = Limpiar(dto.JefeServicio),
                     FirmaPiloto = Limpiar(dto.FirmaPiloto),
-                    FirmaJefeServicio = Limpiar(dto.FirmaJefeServicio)
+                    FirmaJefeServicio = Limpiar(dto.FirmaJefeServicio),
+                    TipoAceite = Limpiar(dto.TipoAceite),
+                    dto.KilometrajeProximoCambioAceite,
+                    dto.KilometrajeProximoServicio,
+                    FechaSiguienteMantenimiento = dto.FechaSiguienteMantenimiento?.Date
                 }, transaction);
 
+            await SincronizarOdometroAsync(connection, transaction, vehiculoId, dto.Kilometraje);
+            await VincularAsignacionAsync(connection, transaction, vehiculoId, dto.FechaIngreso, id, _currentUser.UsuarioId);
             await RecalcularEstadoOperativoAsync(connection, transaction, vehiculoId);
             transaction.Commit();
 
@@ -620,6 +867,10 @@ public class VehiculoService : IVehiculoService
                     jefe_servicio = @JefeServicio,
                     firma_piloto = @FirmaPiloto,
                     firma_jefe_servicio = @FirmaJefeServicio,
+                    tipo_aceite = @TipoAceite,
+                    kilometraje_proximo_cambio_aceite = @KilometrajeProximoCambioAceite,
+                    kilometraje_proximo_servicio = @KilometrajeProximoServicio,
+                    fecha_siguiente_mantenimiento = @FechaSiguienteMantenimiento,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE mantenimiento_id = @Id",
                 new
@@ -657,9 +908,14 @@ public class VehiculoService : IVehiculoService
                     HorarioTurno = Limpiar(dto.HorarioTurno),
                     JefeServicio = Limpiar(dto.JefeServicio),
                     FirmaPiloto = Limpiar(dto.FirmaPiloto),
-                    FirmaJefeServicio = Limpiar(dto.FirmaJefeServicio)
+                    FirmaJefeServicio = Limpiar(dto.FirmaJefeServicio),
+                    TipoAceite = Limpiar(dto.TipoAceite),
+                    dto.KilometrajeProximoCambioAceite,
+                    dto.KilometrajeProximoServicio,
+                    FechaSiguienteMantenimiento = dto.FechaSiguienteMantenimiento?.Date
                 }, transaction);
 
+            await SincronizarOdometroAsync(connection, transaction, vehiculoId.Value, dto.Kilometraje);
             await RecalcularEstadoOperativoAsync(connection, transaction, vehiculoId.Value);
             transaction.Commit();
 
@@ -694,7 +950,7 @@ public class VehiculoService : IVehiculoService
             }
 
             await connection.ExecuteAsync(
-                "DELETE FROM vehiculo_mantenimientos WHERE mantenimiento_id = @Id",
+                "UPDATE vehiculo_mantenimientos SET eliminado_en = CURRENT_TIMESTAMP WHERE mantenimiento_id = @Id",
                 new { Id = id }, transaction);
 
             await RecalcularEstadoOperativoAsync(connection, transaction, vehiculoId.Value);
@@ -706,6 +962,37 @@ public class VehiculoService : IVehiculoService
         {
             try { transaction.Rollback(); } catch { }
             return ServiceResult.Internal($"Error al eliminar mantenimiento: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> ReactivarMantenimientoAsync(int id)
+    {
+        using var connection = AbrirConexion();
+        using var transaction = connection.BeginTransaction();
+
+        try
+        {
+            var vehiculoId = await connection.QueryFirstOrDefaultAsync<int?>(
+                "SELECT vehiculo_id FROM vehiculo_mantenimientos WHERE mantenimiento_id = @Id",
+                new { Id = id }, transaction);
+            if (!vehiculoId.HasValue)
+            {
+                return ServiceResult.NotFound("Mantenimiento no encontrado.");
+            }
+
+            await connection.ExecuteAsync(
+                "UPDATE vehiculo_mantenimientos SET eliminado_en = NULL WHERE mantenimiento_id = @Id AND eliminado_en IS NOT NULL",
+                new { Id = id }, transaction);
+
+            await RecalcularEstadoOperativoAsync(connection, transaction, vehiculoId.Value);
+            transaction.Commit();
+
+            return ServiceResult.Success();
+        }
+        catch (Exception ex)
+        {
+            try { transaction.Rollback(); } catch { }
+            return ServiceResult.Internal($"Error al reactivar mantenimiento: {ex.Message}");
         }
     }
 
@@ -788,7 +1075,7 @@ public class VehiculoService : IVehiculoService
             else
             {
                 noRecibo = string.IsNullOrWhiteSpace(dto.NoReciboDonacion)
-                    ? $"VEH-{DateTime.Now:yyyyMMddHHmmss}-{vehiculoId}"
+                    ? $"VEH-{GuatemalaTime.Now:yyyyMMddHHmmss}-{vehiculoId}"
                     : dto.NoReciboDonacion.Trim();
 
                 var existeRecibo = await connection.ExecuteScalarAsync<bool>(
@@ -952,6 +1239,21 @@ public class VehiculoService : IVehiculoService
         }
     }
 
+    // Sincroniza el odómetro del vehículo cuando el kilometraje registrado en un
+    // mantenimiento supera el acumulado actual. Las emergencias posteriores
+    // seguirán sumando desde este nuevo valor.
+    private static async Task SincronizarOdometroAsync(
+        DbConnection connection, DbTransaction transaction, int vehiculoId, int? kilometraje)
+    {
+        if (!kilometraje.HasValue) return;
+
+        await connection.ExecuteAsync(@"
+            UPDATE vehiculos
+            SET kilometraje = @Km, updated_at = CURRENT_TIMESTAMP
+            WHERE vehiculo_id = @Id AND kilometraje < @Km",
+            new { Id = vehiculoId, Km = kilometraje.Value }, transaction);
+    }
+
     // ── Utilidades ───────────────────────────────────────────────────────────
     private static DynamicParameters Parametros(VehiculoCreateDto dto)
     {
@@ -995,11 +1297,116 @@ public class VehiculoService : IVehiculoService
         return null;
     }
 
+    private sealed class UnidadEtiqueta
+    {
+        public string? Tipo { get; set; }
+        public string? NoUnidad { get; set; }
+        public string? Codigo { get; set; }
+        public string? Placa { get; set; }
+        public string? Marca { get; set; }
+        public string? Modelo { get; set; }
+    }
+
+    private sealed class AsignacionRow
+    {
+        public int AsignacionId { get; set; }
+        public int VehiculoId { get; set; }
+        public Guid PilotoUsuarioId { get; set; }
+        public string TipoServicio { get; set; } = "";
+        public DateTime FechaProgramada { get; set; }
+        public bool Aceptada { get; set; }
+        public int? MantenimientoId { get; set; }
+    }
+
+    private static string ConstruirEtiquetaUnidad(
+        string? tipo, string? noUnidad, string? codigo, string? placa,
+        string? marca, string? modelo, int vehiculoId)
+    {
+        var tipoTexto = string.IsNullOrWhiteSpace(tipo) ? "Unidad" : tipo.Trim();
+        var numero = !string.IsNullOrWhiteSpace(noUnidad)
+            ? $"Unidad {noUnidad.Trim()}"
+            : !string.IsNullOrWhiteSpace(codigo)
+                ? $"Código {codigo.Trim()}"
+                : !string.IsNullOrWhiteSpace(placa)
+                    ? $"Placa {placa.Trim()}"
+                    : $"{marca} {modelo}".Trim();
+        if (string.IsNullOrWhiteSpace(numero)) numero = $"#{vehiculoId}";
+        return $"{tipoTexto} — {numero}";
+    }
+
+    private static void CompletarEtiquetaUnidad(AsignacionMantenimientoDto dto)
+        => dto.Unidad = ConstruirEtiquetaUnidad(
+            dto.TipoUnidad, dto.NoUnidad, dto.Codigo, dto.Placa, dto.Marca, dto.Modelo, dto.VehiculoId);
+
+    private static async Task<string> ObtenerTipoYNumeroUnidadAsync(
+        DbConnection connection, DbTransaction transaction, int vehiculoId)
+    {
+        var v = await connection.QueryFirstOrDefaultAsync<UnidadEtiqueta>(@"
+            SELECT t.nombre AS Tipo, v.no_unidad AS NoUnidad, v.codigo AS Codigo,
+                   v.placa AS Placa, v.marca AS Marca, v.modelo AS Modelo
+            FROM vehiculos v
+            LEFT JOIN cat_tipos_vehiculo t ON t.tipo_vehiculo_id = v.tipo_id
+            WHERE v.vehiculo_id = @Id",
+            new { Id = vehiculoId }, transaction);
+
+        return ConstruirEtiquetaUnidad(
+            v?.Tipo, v?.NoUnidad, v?.Codigo, v?.Placa, v?.Marca, v?.Modelo, vehiculoId);
+    }
+
+    private static async Task<string> ObtenerNombreUsuarioAsync(
+        DbConnection connection, DbTransaction transaction, Guid usuarioId)
+    {
+        var nombre = await connection.QueryFirstOrDefaultAsync<string>(@"
+            SELECT COALESCE(
+                NULLIF(TRIM(CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre,
+                                          p.primer_apellido, p.segundo_apellido)), ''),
+                u.username)
+            FROM usuarios u
+            LEFT JOIN personal p ON p.personal_id = u.personal_id
+            WHERE u.usuario_id = @Id",
+            new { Id = usuarioId }, transaction);
+
+        return string.IsNullOrWhiteSpace(nombre) ? "El usuario" : nombre!.Trim();
+    }
+
+    // Vincula automáticamente la hoja de mantenimiento recién creada con la
+    // asignación abierta del mismo vehículo, piloto/usuario y fecha vigente.
+    private static async Task VincularAsignacionAsync(
+        DbConnection connection, DbTransaction transaction, int vehiculoId,
+        DateTime fechaIngreso, int mantenimientoId, Guid usuarioId)
+    {
+        if (usuarioId == Guid.Empty) return;
+
+        await connection.ExecuteAsync(@"
+            UPDATE asignaciones_mantenimiento
+            SET mantenimiento_id = @MantenimientoId, completada_en = CURRENT_TIMESTAMP
+            WHERE asignacion_id = (
+                SELECT asignacion_id
+                FROM asignaciones_mantenimiento
+                WHERE vehiculo_id = @VehiculoId
+                  AND mantenimiento_id IS NULL
+                  AND piloto_usuario_id = @UsuarioId
+                  AND (fecha_programada = @FechaIngreso::date OR fecha_programada >= CURRENT_DATE)
+                ORDER BY fecha_programada ASC, asignacion_id ASC
+                LIMIT 1
+            )",
+            new
+            {
+                MantenimientoId = mantenimientoId,
+                VehiculoId = vehiculoId,
+                UsuarioId = usuarioId,
+                FechaIngreso = fechaIngreso.Date
+            }, transaction);
+    }
+
     private static string? ValidarMantenimiento(VehiculoMantenimientoCreateDto dto)
     {
         if (dto.FechaIngreso == default) return "La fecha de ingreso es obligatoria.";
         if (string.IsNullOrWhiteSpace(dto.Tipo)) return "El tipo de mantenimiento es obligatorio.";
-        if (!EstadosMantenimiento.Contains(dto.Estado)) return "El estado del mantenimiento no es válido.";
+        if (string.IsNullOrWhiteSpace(dto.TipoAceite)) return "El tipo de aceite es obligatorio.";
+        if (!dto.Kilometraje.HasValue) return "El kilometraje actual es obligatorio.";
+        if (!dto.KilometrajeProximoServicio.HasValue) return "El kilometraje próximo de servicio es obligatorio.";
+        if (!EstadosMantenimiento.Contains(dto.Estado)) return "El estado del mantenimiento no es vǭlido.";
         if (dto.Costo < 0) return "El costo no puede ser negativo.";
         return null;
     }
@@ -1044,5 +1451,64 @@ public class VehiculoService : IVehiculoService
             "finalizado" => "Finalizado",
             _ => valor.Trim()
         };
+    }
+
+    public async Task<List<AlertaMantenimientoDto>> GetAlertasMantenimientoAsync()
+    {
+        using var connection = AbrirConexion();
+
+        var umbralKm = 500;
+        var diasPrevios = 7;
+
+        var filas = await connection.QueryAsync<AlertaMantenimientoDto>(@"
+            SELECT
+                v.vehiculo_id,
+                v.codigo,
+                v.no_unidad,
+                v.marca,
+                v.modelo,
+                v.placa,
+                v.kilometraje,
+                lm.kilometraje_proximo_servicio,
+                lm.fecha_siguiente_mantenimiento
+            FROM vehiculos v
+            LEFT JOIN LATERAL (
+                SELECT m.kilometraje_proximo_servicio, m.fecha_siguiente_mantenimiento
+                FROM vehiculo_mantenimientos m
+                WHERE m.vehiculo_id = v.vehiculo_id
+                ORDER BY m.fecha_ingreso DESC, m.mantenimiento_id DESC
+                LIMIT 1
+            ) lm ON TRUE
+            WHERE v.estado = 'Activo'
+              AND (
+                (lm.kilometraje_proximo_servicio IS NOT NULL AND v.kilometraje >= lm.kilometraje_proximo_servicio - @UmbralKm)
+                OR (lm.fecha_siguiente_mantenimiento IS NOT NULL AND lm.fecha_siguiente_mantenimiento <= CURRENT_DATE + @DiasPrevios)
+              )",
+            new { UmbralKm = umbralKm, DiasPrevios = diasPrevios });
+
+        var resultado = new List<AlertaMantenimientoDto>();
+        var hoy = DateTime.Today;
+        foreach (var fila in filas)
+        {
+            var unidad = fila.NoUnidad ?? fila.Codigo ?? $"{fila.Marca} {fila.Modelo}".Trim();
+            var vencida = fila.FechaSiguienteMantenimiento.HasValue && fila.FechaSiguienteMantenimiento.Value.Date < hoy;
+
+            if (fila.FechaSiguienteMantenimiento.HasValue && fila.FechaSiguienteMantenimiento.Value.Date <= hoy.AddDays(diasPrevios))
+            {
+                fila.Tipo = vencida ? "fecha_vencida" : "fecha_proxima";
+                fila.Mensaje = vencida
+                    ? $"Unidad {unidad}: mantenimiento vencido ({fila.FechaSiguienteMantenimiento.Value:dd/MM/yyyy})."
+                    : $"Unidad {unidad}: mantenimiento programado para {fila.FechaSiguienteMantenimiento.Value:dd/MM/yyyy}.";
+                resultado.Add(fila);
+            }
+            else if (fila.KilometrajeProximoServicio.HasValue)
+            {
+                fila.Tipo = "km";
+                fila.Mensaje = $"Unidad {unidad}: {fila.Kilometraje:N0} km, próximo servicio a {fila.KilometrajeProximoServicio:N0} km.";
+                resultado.Add(fila);
+            }
+        }
+
+        return resultado;
     }
 }

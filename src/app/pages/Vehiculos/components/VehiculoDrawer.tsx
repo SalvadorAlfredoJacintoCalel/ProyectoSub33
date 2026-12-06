@@ -1,4 +1,5 @@
-﻿import { Ban, FileText, Info, Pencil, Plus, Printer, RotateCcw, Ticket, Wrench } from "lucide-react";
+﻿import { useState } from "react";
+import { Ban, Info, Pencil, Plus, Printer, RotateCcw, Ticket, Wrench } from "lucide-react";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { Drawer } from "@/app/components/ui/drawer";
@@ -25,8 +26,8 @@ interface Props {
   onToggleEstado: (v: Vehiculo) => void;
   onCambioEstadoOperativo: (v: Vehiculo, estado: EstadoOperativo) => void;
   onAddMantenimiento: (v: Vehiculo) => void;
+  onAsignarMantenimiento?: (v: Vehiculo) => void;
   onEditMantenimiento?: (m: VehiculoMantenimiento) => void;
-  onPrintMantenimiento?: (m: VehiculoMantenimiento) => void;
 }
 
 export function VehiculoDrawer({
@@ -37,10 +38,11 @@ export function VehiculoDrawer({
   onToggleEstado,
   onCambioEstadoOperativo,
   onAddMantenimiento,
+  onAsignarMantenimiento,
   onEditMantenimiento,
-  onPrintMantenimiento,
 }: Props) {
-  const { vehiculos: permisosVehiculos } = usePermisos();
+  const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
+  const [activeTab, setActiveTab] = useState("info");
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
   const printDetail = usePrintDetail({
@@ -78,6 +80,18 @@ export function VehiculoDrawer({
   const v = vehiculo;
   const mantenimientoEnProceso = v.mantenimientos?.some((m) => m.estado === "En proceso") ?? false;
 
+  const tituloUnidad = v.noUnidad
+    ? `Unidad ${v.noUnidad}`
+    : v.codigo
+      ? `#${v.codigo}`
+      : v.placa
+        ? `Placa ${v.placa}`
+        : "Vehículo";
+  const subtituloUnidad = `${v.marca} ${v.modelo}${v.anio ? ` ${v.anio}` : ""}`;
+  const kmActual = v.kilometraje ?? 0;
+  const kmProx = v.kilometrajeProximoServicio ?? null;
+  const faltanServicio = kmProx != null ? kmProx - kmActual : null;
+
   const infoContent = (
     <div className="flex flex-col gap-6">
       <section>
@@ -97,6 +111,38 @@ export function VehiculoDrawer({
           <InfoField label="Kilometraje" value={`${v.kilometraje.toLocaleString("es-GT")} km`} />
           <InfoField label="Condición de llantas" value={v.condicionLlantas || "—"} />
           <InfoField label="Volante / Sistema de Dirección" value={v.volanteDireccion || "—"} />
+        </div>
+      </section>
+
+      <section>
+        <h3 className="mb-3 text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>
+          Odómetro y mantenimiento
+        </h3>
+        <div
+          className="grid grid-cols-1 gap-4 rounded-xl p-3 sm:grid-cols-2"
+          style={{ background: "var(--bg-hover)", border: "1px solid var(--divider)" }}
+        >
+          <InfoField label="Kilometraje actual (odómetro)" value={<strong>{kmActual.toLocaleString("es-GT")} km</strong>} />
+          <InfoField
+            label="Próximo servicio (km)"
+            value={kmProx != null ? `${kmProx.toLocaleString("es-GT")} km` : "—"}
+          />
+          <InfoField
+            label="Falta para el servicio"
+            value={
+              faltanServicio == null
+                ? "—"
+                : faltanServicio > 0
+                  ? `${faltanServicio.toLocaleString("es-GT")} km`
+                  : faltanServicio === 0
+                    ? "Debido ahora"
+                    : `Vencido por ${Math.abs(faltanServicio).toLocaleString("es-GT")} km`
+            }
+          />
+          <InfoField
+            label="Fecha próximo servicio"
+            value={v.fechaSiguienteMantenimiento ? formatFechaCorta(v.fechaSiguienteMantenimiento) : "—"}
+          />
         </div>
       </section>
 
@@ -165,12 +211,20 @@ export function VehiculoDrawer({
         <h3 className="text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>
           Mantenimientos ({v.mantenimientos?.length ?? 0})
         </h3>
-        {(v.mantenimientos?.length ?? 0) > 0 && permisosVehiculos.mantenimientos && (
-          <Button size="sm" variant="brand-outline" onClick={() => onAddMantenimiento(v)}>
-            <Plus size={14} />
-            Registrar
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && onAsignarMantenimiento && (
+            <Button size="sm" variant="outline" onClick={() => onAsignarMantenimiento(v)}>
+              <Wrench size={14} />
+              Asignar
+            </Button>
+          )}
+          {permisosVehiculos.mantenimientos && (
+            <Button size="sm" variant="brand-outline" onClick={() => onAddMantenimiento(v)}>
+              <Plus size={14} />
+              Registrar
+            </Button>
+          )}
+        </div>
       </div>
       {(v.mantenimientos?.length ?? 0) === 0 ? (
         <div
@@ -180,12 +234,20 @@ export function VehiculoDrawer({
           <p className="text-sm" style={{ color: "var(--text-3)" }}>
             Sin mantenimientos registrados.
           </p>
-          {permisosVehiculos.mantenimientos && (
-            <Button size="sm" variant="brand-outline" onClick={() => onAddMantenimiento(v)}>
-              <Plus size={14} />
-              Registrar mantenimiento
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {isAdmin && onAsignarMantenimiento && (
+              <Button size="sm" variant="outline" onClick={() => onAsignarMantenimiento(v)}>
+                <Wrench size={14} />
+                Asignar mantenimiento
+              </Button>
+            )}
+            {permisosVehiculos.mantenimientos && (
+              <Button size="sm" variant="brand-outline" onClick={() => onAddMantenimiento(v)}>
+                <Plus size={14} />
+                Registrar mantenimiento
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -208,26 +270,15 @@ export function VehiculoDrawer({
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <Badge variant={m.estado === "Finalizado" ? "success" : "warning"}>{m.estado}</Badge>
-                  {onEditMantenimiento && permisosVehiculos.mantenimientos && (
+                  {isAdmin && onEditMantenimiento && (
                     <button
                       type="button"
                       onClick={() => onEditMantenimiento(m)}
                       className="rounded-lg p-1.5"
                       style={{ color: "var(--text-2)" }}
-                      title={m.estado === "En proceso" ? "Completar / finalizar" : "Ver hoja de control"}
+                      title="Editar mantenimiento"
                     >
-                      {m.estado === "En proceso" ? <FileText size={14} /> : <Pencil size={14} />}
-                    </button>
-                  )}
-                  {onPrintMantenimiento && permisosVehiculos.imprimirMantenimiento && (
-                    <button
-                      type="button"
-                      onClick={() => onPrintMantenimiento(m)}
-                      className="rounded-lg p-1.5"
-                      style={{ color: "var(--text-2)" }}
-                      title="Imprimir hoja"
-                    >
-                      <Printer size={14} />
+                      <Pencil size={14} />
                     </button>
                   )}
                 </div>
@@ -307,7 +358,8 @@ export function VehiculoDrawer({
         onClose={onClose}
         side="right"
         size="xl"
-        title={`${v.marca} ${v.modelo}${v.anio ? ` ${v.anio}` : ""}`}
+        title={tituloUnidad}
+      subtitle={subtituloUnidad}
       icon={<Wrench size={18} />}
       statusBadge={
         <div className="flex flex-wrap gap-1.5">
@@ -324,10 +376,10 @@ export function VehiculoDrawer({
             <Printer size={16} />
             Imprimir
           </Button>
-          {permisosVehiculos.crud && (
+          {isAdmin && activeTab === "info" && (
             <Button variant="brand-outline" onClick={() => onEdit(v)}>
               <Pencil size={16} />
-              Editar
+              Editar ficha
             </Button>
           )}
           {permisosVehiculos.crud && (
@@ -349,7 +401,7 @@ export function VehiculoDrawer({
       }
     >
       <div className="lg:p-5">
-        <Tabs variant="glass" tabs={detailTabs} />
+        <Tabs variant="glass" tabs={detailTabs} value={activeTab} onChange={setActiveTab} />
       </div>
       </Drawer>
 

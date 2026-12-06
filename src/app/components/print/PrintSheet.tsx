@@ -1,6 +1,9 @@
 import type { CSSProperties } from "react";
 import logoIzquierdo from "@/imports/image-1.png";
 import logoDerecho from "@/imports/image-2.png";
+import { buildPageCss, type PrintOrientation, type PrintSize } from "./printFormat";
+import type { FirmaOficial } from "./firmasOficiales";
+import { FirmaDirectivaBlock } from "./FirmaDirectivaBlock";
 
 export interface PrintSheetProps {
   titulo: string;
@@ -9,20 +12,23 @@ export interface PrintSheetProps {
   columnas: string[];
   filas: string[][];
   totalRegistros: number;
+  size?: PrintSize;
+  orientation?: PrintOrientation;
+  firmas?: FirmaOficial[];
 }
 
 const celda = (style?: CSSProperties): CSSProperties => ({
   border: "1px solid #333",
-  padding: "6px 8px",
   textAlign: "center",
   verticalAlign: "middle",
-  whiteSpace: "nowrap",
-  fontSize: 13,
+  whiteSpace: "normal",
+  wordBreak: "break-word",
+  overflowWrap: "anywhere",
   ...style,
 });
 
 const celdaHeader = (): CSSProperties =>
-  celda({ background: "#bfbfbf", fontWeight: 700, textTransform: "uppercase", fontSize: 12 });
+  celda({ background: "#bfbfbf", fontWeight: 700, textTransform: "uppercase" });
 
 function fechaImpresion(): string {
   return new Date().toLocaleString("es-GT", {
@@ -34,35 +40,56 @@ function fechaImpresion(): string {
   });
 }
 
-export function PrintSheet({ titulo, filtros, impresoPor, columnas, filas, totalRegistros }: PrintSheetProps) {
+export function PrintSheet({
+  titulo,
+  filtros,
+  impresoPor,
+  columnas,
+  filas,
+  totalRegistros,
+  size = "letter",
+  orientation = "landscape",
+  firmas,
+}: PrintSheetProps) {
+  const cellPadding = "6px 7px";
+
   return (
     <>
       <style>{`
-        .excel-table { border-collapse: collapse; width: 100%; font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #000; }
-        .excel-table th, .excel-table td { border: 1px solid #333; padding: 6px 8px; vertical-align: middle; white-space: nowrap; }
+        .excel-table { border-collapse: collapse; width: 100%; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.45; color: #000; table-layout: fixed; }
+        .excel-table th, .excel-table td { border: 1px solid #333; padding: ${cellPadding}; vertical-align: middle; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
         .excel-table thead { display: table-header-group; }
-        .excel-table tr { page-break-inside: avoid; }
-        .excel-table td, .excel-table th { page-break-inside: avoid; }
-        @media print {
-          @page { size: Letter landscape; margin: 10mm 12mm; }
-        }
+        .excel-table tr { page-break-inside: avoid; break-inside: avoid; }
+        .excel-table td, .excel-table th { page-break-inside: avoid; break-inside: avoid; }
+        ${buildPageCss(size, orientation)}
       `}</style>
 
-      <div style={{ background: "#ffffff", color: "#000", fontFamily: "Arial, Helvetica, sans-serif", padding: "16px 20px", textAlign: "center" }}>
+      <div
+        style={{
+          background: "#ffffff",
+          color: "#000",
+          fontFamily: "Arial, Helvetica, sans-serif",
+          padding: "10mm 12mm",
+          textAlign: "center",
+          width: "100%",
+          maxWidth: "100%",
+          boxSizing: "border-box",
+        }}
+      >
         <header style={{ borderBottom: "3px solid #111", paddingBottom: "8px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <img src={logoIzquierdo} alt="Insignia" style={{ height: 72, width: 72, objectFit: "contain", background: "#fff" }} />
+          <img src={logoIzquierdo} alt="Insignia" style={{ height: 62, width: 62, objectFit: "contain", background: "#fff" }} />
           <div style={{ flex: 1, textAlign: "center" }}>
-            <div style={{ fontSize: "20px", fontWeight: 800, letterSpacing: "0.03em" }}>SUBESTACIÓN 33</div>
+            <div style={{ fontSize: "17px", fontWeight: 800, letterSpacing: "0.03em" }}>SUBESTACIÓN 33</div>
             <div style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px", color: "#333" }}>
               Bomberos Voluntarios · San Lucas Tolimán, Sololá
             </div>
           </div>
-          <img src={logoDerecho} alt="Insignia" style={{ height: 72, width: 72, objectFit: "contain", background: "#fff" }} />
+          <img src={logoDerecho} alt="Insignia" style={{ height: 62, width: 62, objectFit: "contain", background: "#fff" }} />
         </header>
 
-        <h2 style={{ margin: "14px 0 0", fontSize: "18px", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em" }}>{titulo}</h2>
+        <h2 style={{ margin: "14px 0 0", fontSize: "17px", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em" }}>{titulo}</h2>
 
-        <div style={{ marginTop: "8px", fontSize: "12px", color: "#222" }}>
+        <div style={{ marginTop: "8px", fontSize: "12.5px", color: "#222" }}>
           {filtros ? <div><strong>Filtros:</strong> {filtros}</div> : null}
           <div style={{ marginTop: filtros ? "2px" : 0 }}><strong>Total registros:</strong> {totalRegistros}</div>
           <div style={{ marginTop: "2px" }}><strong>Impreso por:</strong> {impresoPor} · <strong>Fecha de impresión:</strong> {fechaImpresion()}</div>
@@ -87,7 +114,13 @@ export function PrintSheet({ titulo, filtros, impresoPor, columnas, filas, total
           </tbody>
         </table>
 
-        <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "4px", fontSize: "10px", color: "#444" }}>
+        {firmas && firmas.length > 0 && (
+          <div style={{ marginTop: "16px", borderTop: "2px solid #111", paddingTop: "10px" }}>
+            <FirmaDirectivaBlock firmas={firmas} />
+          </div>
+        )}
+
+        <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "6px", fontSize: "11px", color: "#444" }}>
           SUBESTACIÓN 33 · Documento generado desde el sistema · {fechaImpresion()}
         </footer>
       </div>

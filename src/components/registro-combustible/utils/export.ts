@@ -67,7 +67,7 @@ export async function buildWorkbook(data: ExportData) {
 
   const ws = wb.addWorksheet("Registro", {
     pageSetup: {
-      paperSize: 1,
+      paperSize: 1 as never,
       orientation: "landscape",
       scale: 90,
       horizontalCentered: true,

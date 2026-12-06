@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Ban,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Fuel,
   Gift,
   History,
@@ -32,6 +32,7 @@ import { vehiculosService } from "@/services/vehiculosService";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import { usePrintList } from "@/app/components/print/usePrintList";
 import type {
+  AsignarMantenimiento,
   EstadoOperativo,
   Vehiculo,
   VehiculoCreate,
@@ -45,14 +46,18 @@ import { VehiculoFormModal } from "./components/VehiculoFormModal";
 import { VehiculoDrawer } from "./components/VehiculoDrawer";
 import { VehiculoCard } from "./components/VehiculoCard";
 import { MantenimientoModal } from "./components/MantenimientoModal";
-import { MantenimientoPrintSheet } from "./components/MantenimientoPrintSheet";
+import { AsignarMantenimientoModal } from "./components/AsignarMantenimientoModal";
+import { MantenimientoPrintModal } from "./components/MantenimientoPrintModal";
+import { AceptarAsignacionModal } from "./components/AceptarAsignacionModal";
+import { AsignacionesTab } from "./components/AsignacionesTab";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { CARD_STYLE, ESTADOS_OPERATIVOS } from "./components/vehiculoHelpers";
 
 type KpiFiltro = "unidades" | "operativas" | "mantenimiento" | "donados" | "bajas" | "valor";
 
 export function VehiculosPage() {
   const { alert, toast } = useAlert();
-  const { vehiculos: permisosVehiculos } = usePermisos();
+  const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
   const {
     vehiculos,
     paginacion,
@@ -72,6 +77,7 @@ export function VehiculosPage() {
     crearMantenimiento,
     actualizarMantenimiento,
     eliminarMantenimiento,
+    reactivarMantenimiento,
   } = useVehiculos();
 
   const [stats, setStats] = useState<Vehiculo[]>([]);
@@ -81,11 +87,13 @@ export function VehiculosPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mantenimientoOpen, setMantenimientoOpen] = useState(false);
   const [mantenimientoVehiculo, setMantenimientoVehiculo] = useState<Vehiculo | null>(null);
+  const [asignarOpen, setAsignarOpen] = useState(false);
+  const [asignarVehiculo, setAsignarVehiculo] = useState<Vehiculo | null>(null);
   const [mantenimientoTarget, setMantenimientoTarget] = useState<VehiculoMantenimiento | null>(null);
+  const [aceptarAsignacionId, setAceptarAsignacionId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState("flota");
   const [kpiFiltro, setKpiFiltro] = useState<KpiFiltro | null>(null);
   const [printTarget, setPrintTarget] = useState<{ vehiculo: Vehiculo; mantenimiento: VehiculoMantenimiento } | null>(null);
-  const [imprimirMantenimiento, setImprimirMantenimiento] = useState(false);
 
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
@@ -116,8 +124,19 @@ export function VehiculosPage() {
       if (key.startsWith("mantenimiento.")) {
         toast.info("Abre el vehículo correspondiente para retomar este borrador.");
       }
+      if (key === "asignaciones") {
+        setActiveTab("asignaciones");
+        return;
+      }
+      if (key.startsWith("asignacion.")) {
+        const id = Number(key.slice("asignacion.".length));
+        if (!Number.isNaN(id)) {
+          setActiveTab("flota");
+          setAceptarAsignacionId(id);
+        }
+      }
     },
-    [vehiculos, toast]
+    [vehiculos, stats, toast]
   );
 
   useEffect(() => {
@@ -305,6 +324,51 @@ export function VehiculosPage() {
     setMantenimientoOpen(true);
   }
 
+  function abrirAsignarMantenimiento(v: Vehiculo) {
+    setAsignarVehiculo(v);
+    setAsignarOpen(true);
+  }
+
+  function abrirAsignarDesdeCabecera() {
+    setAsignarVehiculo(null);
+    setAsignarOpen(true);
+  }
+
+  async function registrarDesdeAsignacion(vehiculoId: number) {
+    try {
+      const v = await vehiculosService.getVehiculoById(vehiculoId);
+      setAceptarAsignacionId(null);
+      setMantenimientoVehiculo(v);
+      setMantenimientoTarget(null);
+      setMantenimientoOpen(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo abrir la unidad");
+    }
+  }
+
+  async function verMantenimientoAsignacion(vehiculoId: number, mantenimientoId: number) {
+    try {
+      const v = await vehiculosService.getVehiculoById(vehiculoId);
+      const listado = await cargarMantenimientos(vehiculoId, true);
+      const m = listado.find((x) => x.mantenimientoId === mantenimientoId) ?? null;
+      setMantenimientoVehiculo(v);
+      setMantenimientoTarget(m);
+      setMantenimientoOpen(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo abrir el mantenimiento");
+    }
+  }
+
+  async function asignarMantenimiento(data: AsignarMantenimiento) {
+    try {
+      await vehiculosService.asignarMantenimiento(data);
+      toast.success("Servicio asignado y notificado al usuario.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo asignar el servicio");
+      throw e;
+    }
+  }
+
   function abrirHojaMantenimiento(m: VehiculoMantenimiento) {
     if (!detalle) return;
     setMantenimientoVehiculo(detalle);
@@ -314,38 +378,28 @@ export function VehiculosPage() {
 
   function abrirImpresion(vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) {
     setPrintTarget({ vehiculo, mantenimiento });
-    setImprimirMantenimiento(true);
   }
 
-  useEffect(() => {
-    if (!imprimirMantenimiento || !printTarget) return;
-    const timer = setTimeout(() => {
-      window.print();
-      setImprimirMantenimiento(false);
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [imprimirMantenimiento, printTarget]);
-
-  useEffect(() => {
-    const clear = () => setPrintTarget(null);
-    window.addEventListener("afterprint", clear);
-    return () => window.removeEventListener("afterprint", clear);
-  }, []);
-
   async function guardarMantenimientoDesdeDetalle(data: VehiculoMantenimientoCreate) {
-    if (!mantenimientoVehiculo) return;
+    const { vehiculoId, ...payload } = data;
+    const vehiculoDestino = vehiculoId ?? mantenimientoVehiculo?.vehiculoId;
+    if (!vehiculoDestino) return;
     try {
-      if (mantenimientoTarget) {
-        await actualizarMantenimiento(mantenimientoTarget.mantenimientoId, data);
-        toast.success(data.estado === "Finalizado" ? "Mantenimiento finalizado" : "Hoja de mantenimiento actualizada");
-      } else {
-        await crearMantenimiento(mantenimientoVehiculo.vehiculoId, data);
-        toast.success("Ingreso de mantenimiento registrado");
-      }
-      const actualizado = await vehiculosService.getVehiculoById(mantenimientoVehiculo.vehiculoId);
+      const guardado = mantenimientoTarget
+        ? await actualizarMantenimiento(mantenimientoTarget.mantenimientoId, payload)
+        : await crearMantenimiento(vehiculoDestino, payload);
+      toast.success(
+        data.estado === "Finalizado"
+          ? "Mantenimiento finalizado"
+          : mantenimientoTarget
+            ? "Hoja de mantenimiento actualizada"
+            : "Ingreso de mantenimiento registrado",
+      );
+      const actualizado = await vehiculosService.getVehiculoById(vehiculoDestino);
       setDetalle(actualizado);
       setMantenimientoVehiculo(actualizado);
       await cargarStats();
+      return guardado;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo guardar la hoja de mantenimiento");
       throw e;
@@ -422,10 +476,22 @@ export function VehiculosPage() {
             >
               Limpiar
             </Button>
+            <FiltroEliminados
+              visible={isAdmin}
+              checked={filtros.estado === "Inactivo"}
+              onChange={(v) => aplicarFiltros({ estado: v ? "Inactivo" : undefined, pagina: 1 })}
+              label="Papelera (bajas)"
+            />
             <Button variant="outline" onClick={() => void printList.imprimir()}>
               <Printer size={16} />
               Imprimir
             </Button>
+            {isAdmin && (
+              <Button variant="brand-outline" onClick={abrirAsignarDesdeCabecera}>
+                <Wrench size={16} />
+                Asignar unidad a servicio
+              </Button>
+            )}
             {permisosVehiculos.crud && (
               <Button
                 onClick={() => {
@@ -524,12 +590,37 @@ export function VehiculosPage() {
             await cargarStats();
           }}
           onImprimir={abrirImpresion}
+          onEditar={(v, m) => {
+            setMantenimientoVehiculo(v);
+            setMantenimientoTarget(m);
+            setMantenimientoOpen(true);
+          }}
           onEliminar={async (_vehiculoId, m) => {
             await eliminarMantenimiento(m.mantenimientoId);
+          }}
+          onReactivar={async (m) => {
+            await reactivarMantenimiento(m.mantenimientoId);
           }}
         />
       ),
     },
+    ...(isAdmin
+      ? [
+          {
+            id: "asignaciones",
+            label: "Asignaciones",
+            icon: <ClipboardList size={16} />,
+            content: (
+              <AsignacionesTab
+                onVerMantenimiento={(vehiculoId, mantenimientoId) =>
+                  void verMantenimientoAsignacion(vehiculoId, mantenimientoId)
+                }
+                onRegistrar={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
+              />
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -619,8 +710,19 @@ export function VehiculosPage() {
         onToggleEstado={toggleEstado}
         onCambioEstadoOperativo={cambiarEstadoOperativoRapido}
         onAddMantenimiento={abrirNuevoMantenimiento}
+        onAsignarMantenimiento={abrirAsignarMantenimiento}
         onEditMantenimiento={abrirHojaMantenimiento}
-        onPrintMantenimiento={(m) => detalle && abrirImpresion(detalle, m)}
+      />
+
+      <AsignarMantenimientoModal
+        open={asignarOpen}
+        vehiculos={stats.length > 0 ? stats : vehiculos}
+        vehiculoInicial={asignarVehiculo}
+        onClose={() => {
+          setAsignarOpen(false);
+          setAsignarVehiculo(null);
+        }}
+        onSubmit={asignarMantenimiento}
       />
 
       <MantenimientoModal
@@ -632,23 +734,34 @@ export function VehiculosPage() {
         vehiculo={mantenimientoVehiculo}
         mantenimiento={mantenimientoTarget}
         talleres={talleres}
+        vehiculos={stats.length > 0 ? stats : vehiculos}
         onSubmit={guardarMantenimientoDesdeDetalle}
         onTallerCreado={() => void recargarTalleres()}
       />
 
-      {printTarget &&
-        createPortal(
-          <div className="print-area">
-            <MantenimientoPrintSheet vehiculo={printTarget.vehiculo} mantenimiento={printTarget.mantenimiento} />
-          </div>,
-          document.body,
-        )}
+      <MantenimientoPrintModal
+        open={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+        vehiculo={printTarget?.vehiculo ?? null}
+        mantenimiento={printTarget?.mantenimiento ?? null}
+      />
+
+      <AceptarAsignacionModal
+        open={aceptarAsignacionId != null}
+        asignacionId={aceptarAsignacionId}
+        onClose={() => setAceptarAsignacionId(null)}
+        onRegistrarMantenimiento={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
+        onAceptada={() => {
+          void cargarStats();
+        }}
+      />
 
       <PrintSheetHost
         titulo={printList.titulo}
         impresoPor={printList.impresoPor}
         filtros={printList.filtros}
         state={printList.state}
+        onClose={printList.clear}
       />
     </div>
   );

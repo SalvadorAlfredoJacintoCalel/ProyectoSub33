@@ -55,6 +55,7 @@ interface UseEmergenciasReturn {
   actualizarEmergencia: (id: number, data: EmergenciaUpdate) => Promise<Emergencia | null>;
   cambiarEstado: (id: number, estado: EstadoEmergencia) => Promise<boolean>;
   getSiguienteIncidente: () => Promise<string | null>;
+  contarUsosHoyPorVehiculo: (vehiculoId: number, unidadNombre?: string) => Promise<number>;
   limpiarError: () => void;
 }
 
@@ -139,7 +140,8 @@ export function useEmergencias(): UseEmergenciasReturn {
       } catch (err) {
         const mensaje = err instanceof Error ? err.message : "Error al crear emergencia";
         setError(mensaje);
-        return null;
+        // Se propaga para que el formulario muestre el motivo real del backend.
+        throw err;
       } finally {
         setLoading(false);
       }
@@ -158,7 +160,8 @@ export function useEmergencias(): UseEmergenciasReturn {
       } catch (err) {
         const mensaje = err instanceof Error ? err.message : "Error al actualizar emergencia";
         setError(mensaje);
-        return null;
+        // Se propaga para que el formulario muestre el motivo real del backend.
+        throw err;
       } finally {
         setLoading(false);
       }
@@ -197,6 +200,12 @@ export function useEmergencias(): UseEmergenciasReturn {
     }
   }, []);
 
+  const contarUsosHoyPorVehiculo = useCallback(
+    (vehiculoId: number, unidadNombre?: string): Promise<number> =>
+      emergenciaService.contarUsosHoyPorVehiculo(vehiculoId, unidadNombre),
+    []
+  );
+
   return {
     emergencias,
     loading,
@@ -210,6 +219,7 @@ export function useEmergencias(): UseEmergenciasReturn {
     actualizarEmergencia,
     cambiarEstado,
     getSiguienteIncidente,
+    contarUsosHoyPorVehiculo,
     limpiarError,
   };
 }

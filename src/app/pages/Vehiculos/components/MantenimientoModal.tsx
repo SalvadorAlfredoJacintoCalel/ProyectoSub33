@@ -3,8 +3,9 @@ import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
-import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { useAuth } from "@/context/AuthContext";
 import { useAlert } from "@/app/components/ui/AlertSystem";
@@ -25,11 +26,13 @@ interface FormState {
   fechaIngreso: string;
   fechaRetorno: string;
   kilometraje: string;
+  tipoAceite: string;
+  kilometrajeProximoCambioAceite: string;
+  kilometrajeProximoServicio: string;
+  fechaSiguienteMantenimiento: string;
   descripcion: string;
   costo: string;
   estado: EstadoMantenimiento;
-  combustibleEntrada: string;
-  combustibleSalida: string;
   pedalesClutch: string;
   pedalesFrenos: string;
   pedalesAcelerador: string;
@@ -60,11 +63,13 @@ const EMPTY: FormState = {
   fechaIngreso: "",
   fechaRetorno: "",
   kilometraje: "",
+  tipoAceite: "",
+  kilometrajeProximoCambioAceite: "",
+  kilometrajeProximoServicio: "",
+  fechaSiguienteMantenimiento: "",
   descripcion: "",
   costo: "0",
   estado: "En proceso",
-  combustibleEntrada: "",
-  combustibleSalida: "",
   pedalesClutch: "",
   pedalesFrenos: "",
   pedalesAcelerador: "",
@@ -96,11 +101,13 @@ function fromMantenimiento(m: VehiculoMantenimiento): FormState {
     fechaIngreso: m.fechaIngreso.slice(0, 10),
     fechaRetorno: m.fechaRetorno ? m.fechaRetorno.slice(0, 10) : "",
     kilometraje: m.kilometraje != null ? String(m.kilometraje) : "",
+    tipoAceite: m.tipoAceite ?? "",
+    kilometrajeProximoCambioAceite: m.kilometrajeProximoCambioAceite != null ? String(m.kilometrajeProximoCambioAceite) : "",
+    kilometrajeProximoServicio: m.kilometrajeProximoServicio != null ? String(m.kilometrajeProximoServicio) : "",
+    fechaSiguienteMantenimiento: m.fechaSiguienteMantenimiento ? m.fechaSiguienteMantenimiento.slice(0, 10) : "",
     descripcion: m.descripcion ?? "",
     costo: String(m.costo ?? 0),
     estado: m.estado,
-    combustibleEntrada: m.combustibleEntrada ?? "",
-    combustibleSalida: m.combustibleSalida ?? "",
     pedalesClutch: m.pedalesClutch ?? "",
     pedalesFrenos: m.pedalesFrenos ?? "",
     pedalesAcelerador: m.pedalesAcelerador ?? "",
@@ -143,13 +150,24 @@ function fechaHoy() {
   return `${ahora.getFullYear()}-${mes}-${dia}`;
 }
 
+function formatUnidad(v: Vehiculo): string {
+  return [
+    v.noUnidad ? `Unidad ${v.noUnidad}` : v.codigo ? `Código ${v.codigo}` : null,
+    `${v.marca} ${v.modelo}${v.anio ? ` ${v.anio}` : ""}`.trim(),
+    v.placa ? `Placa ${v.placa}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 interface Props {
   open: boolean;
   onClose: () => void;
   vehiculo: Vehiculo | null;
   mantenimiento: VehiculoMantenimiento | null;
   talleres: CatalogoItem[];
-  onSubmit: (data: VehiculoMantenimientoCreate) => Promise<void>;
+  vehiculos?: Vehiculo[];
+  onSubmit: (data: VehiculoMantenimientoCreate) => Promise<VehiculoMantenimiento | void>;
   onTallerCreado?: () => void;
 }
 
@@ -159,16 +177,23 @@ export function MantenimientoModal({
   vehiculo,
   mantenimiento,
   talleres,
+  vehiculos = [],
   onSubmit,
   onTallerCreado,
 }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [tiposMantenimiento, setTiposMantenimiento] = useState<CatalogoItem[]>([]);
+  const [vehiculoIdSel, setVehiculoIdSel] = useState<number | null>(null);
   const finalizeRef = useRef(false);
+  const unidadKmRef = useRef<number | null>(null);
   const formId = useId();
   const { toast } = useAlert();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  const isAdmin = role === "admin";
+  const puedeElegirUnidad = isAdmin && !mantenimiento;
+  const submitLock = useSubmitLock();
   const baselineRef = useRef<FormState>(EMPTY);
   const draftKey = mantenimiento
     ? `mantenimiento.edit.${mantenimiento.mantenimientoId}`
@@ -187,16 +212,31 @@ export function MantenimientoModal({
 
   useEffect(() => {
     if (!open) return;
+    getCatalogo("tipos-mantenimiento")
+      .then((lista) => setTiposMantenimiento(lista))
+      .catch(() => undefined);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     if (mantenimiento) {
       const base = fromMantenimiento(mantenimiento);
       baselineRef.current = base;
       setForm(readDraftValue<FormState>(`mantenimiento.edit.${mantenimiento.mantenimientoId}`) ?? base);
     } else {
-      baselineRef.current = EMPTY;
-      setForm(readDraftValue<FormState>("mantenimiento.create") ?? EMPTY);
+      const guardado = readDraftValue<FormState>("mantenimiento.create") ?? EMPTY;
+      const nombrePiloto = (user?.name ?? user?.username ?? "").trim();
+      const inicial =
+        nombrePiloto && !guardado.pilotoPermanente
+          ? { ...guardado, pilotoPermanente: nombrePiloto }
+          : guardado;
+      baselineRef.current = inicial;
+      setForm(inicial);
     }
+    setVehiculoIdSel(vehiculo?.vehiculoId ?? null);
     setError(null);
     finalizeRef.current = false;
+    unidadKmRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mantenimiento]);
 
@@ -233,13 +273,58 @@ export function MantenimientoModal({
     }
   }
 
+  const opcionesVehiculo = useMemo(() => {
+    const activos = vehiculos.filter((v) => v.estado === "Activo");
+    if (vehiculo && !activos.some((v) => v.vehiculoId === vehiculo.vehiculoId)) {
+      return [vehiculo, ...activos];
+    }
+    return activos;
+  }, [vehiculos, vehiculo]);
+
+  const vehiculoActual = useMemo(() => {
+    if (!puedeElegirUnidad) return vehiculo;
+    if (vehiculoIdSel == null) return null;
+    const encontrado = vehiculos.find((v) => v.vehiculoId === vehiculoIdSel);
+    if (encontrado) return encontrado;
+    return vehiculo && vehiculo.vehiculoId === vehiculoIdSel ? vehiculo : null;
+  }, [puedeElegirUnidad, vehiculo, vehiculos, vehiculoIdSel]);
+
+  // Prellena el kilometraje actual con el odómetro de la unidad seleccionada al
+  // crear la hoja y cada vez que el administrador cambia de unidad. Queda editable.
+  useEffect(() => {
+    if (!open || mantenimiento) return;
+    if (!vehiculoActual) return;
+    const km = String(vehiculoActual.kilometraje ?? 0);
+    if (unidadKmRef.current === vehiculoActual.vehiculoId) return;
+    unidadKmRef.current = vehiculoActual.vehiculoId;
+    baselineRef.current = { ...baselineRef.current, kilometraje: km };
+    setForm((p) => ({ ...p, kilometraje: km }));
+  }, [open, mantenimiento, vehiculoActual]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.fechaIngreso) {
       setError("La fecha de registro es obligatoria.");
       return;
     }
+    if (puedeElegirUnidad && !vehiculoActual) {
+      setError("Selecciona la unidad a la que se le registrará el mantenimiento.");
+      return;
+    }
+    if (!form.tipoAceite.trim()) {
+      setError("El tipo de aceite es obligatorio.");
+      return;
+    }
+    if (!form.kilometraje.trim()) {
+      setError("El kilometraje actual es obligatorio.");
+      return;
+    }
+    if (!form.kilometrajeProximoServicio.trim()) {
+      setError("El kilometraje próximo de servicio es obligatorio.");
+      return;
+    }
     setError(null);
+    if (!submitLock.tryLock()) return;
     setSaving(true);
     const finalizando = finalizeRef.current;
     try {
@@ -247,26 +332,32 @@ export function MantenimientoModal({
       try {
         tallerId = await resolverTallerId();
       } catch (error) {
-        setError(error instanceof Error ? error.message : "No se pudo guardar el taller.");
+        setError(getErrorMessage(error, "No se pudo guardar el taller. Intenta de nuevo."));
         return;
       }
 
-      await onSubmit({
+      const guardado = await onSubmit({
+        vehiculoId: vehiculoActual?.vehiculoId ?? null,
         tallerId,
         tipo: form.tipo,
         fechaIngreso: form.fechaIngreso,
         fechaRetorno: finalizando ? form.fechaRetorno || fechaHoy() : form.fechaRetorno || null,
         kilometraje: form.kilometraje ? Number(form.kilometraje) : null,
+        tipoAceite: nil(form.tipoAceite),
+        kilometrajeProximoCambioAceite: form.kilometrajeProximoCambioAceite
+          ? Number(form.kilometrajeProximoCambioAceite)
+          : null,
+        kilometrajeProximoServicio: form.kilometrajeProximoServicio
+          ? Number(form.kilometrajeProximoServicio)
+          : null,
+        fechaSiguienteMantenimiento: form.fechaSiguienteMantenimiento || null,
         descripcion: nil(form.descripcion),
         costo: Number(form.costo) || 0,
         estado: finalizando ? "Finalizado" : (mantenimiento?.estado ?? "En proceso"),
-        combustibleEntrada: nil(form.combustibleEntrada),
-        combustibleSalida: nil(form.combustibleSalida),
         pedalesClutch: nil(form.pedalesClutch),
         pedalesFrenos: nil(form.pedalesFrenos),
         pedalesAcelerador: nil(form.pedalesAcelerador),
         aceiteMotor: nil(form.aceiteMotor),
-        estadoBateria: nil(form.estadoBateria),
         nivelRefrigerante: nil(form.nivelRefrigerante),
         sistemaDireccion: nil(form.sistemaDireccion),
         torretaLuces: nil(form.torretaLuces),
@@ -279,19 +370,22 @@ export function MantenimientoModal({
         faroDerecho: nil(form.faroDerecho),
         recomendaciones: nil(form.recomendaciones),
         pilotoPermanente: nil(form.pilotoPermanente),
-        pilotoVoluntario: nil(form.pilotoVoluntario),
-        escuadra: nil(form.escuadra),
         horarioTurno: form.turnoInicio || form.turnoFin
           ? `${form.turnoInicio}${form.turnoFin ? ` - ${form.turnoFin}` : ""}`
           : null,
-        jefeServicio: nil(form.jefeServicio),
       });
-      if (finalizando && mantenimiento && Number(form.costo) > 0) {
+
+      const mantenimientoId = (guardado && guardado.mantenimientoId) ?? mantenimiento?.mantenimientoId;
+      const costo = Number(form.costo) || 0;
+      if (costo > 0 && mantenimientoId) {
+        const nombreUnidad = vehiculoActual
+          ? (vehiculoActual.noUnidad ?? vehiculoActual.placa ?? `${vehiculoActual.marca} ${vehiculoActual.modelo}`.trim())
+          : "vehículo";
         try {
           await finanzasService.crearGastoDesdeMantenimiento(
-            mantenimiento.mantenimientoId,
-            Number(form.costo),
-            `Mantenimiento #${mantenimiento.mantenimientoId} - ${vehiculo ? `${vehiculo.marca} ${vehiculo.modelo}` : "vehículo"}`,
+            mantenimientoId,
+            costo,
+            `Mantenimiento - ${nombreUnidad}`,
           );
         } catch {
           toast.warning("El gasto de mantenimiento no pudo registrarse en Finanzas.");
@@ -300,9 +394,10 @@ export function MantenimientoModal({
       clear();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo guardar la hoja de mantenimiento.");
+      setError(getErrorMessage(e, "No se pudo guardar la hoja de mantenimiento. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
+      submitLock.unlock();
       finalizeRef.current = false;
     }
   }
@@ -312,12 +407,12 @@ export function MantenimientoModal({
     onClose();
   }
 
-  const unidad = vehiculo
+  const unidad = vehiculoActual
     ? [
-        vehiculo.noUnidad ? `Unidad ${vehiculo.noUnidad}` : vehiculo.codigo ? `Código ${vehiculo.codigo}` : null,
-        `${vehiculo.marca} ${vehiculo.modelo}${vehiculo.anio ? ` ${vehiculo.anio}` : ""}`,
-        vehiculo.placa ? `Placa ${vehiculo.placa}` : null,
-        vehiculo.chasis ? `Chasis ${vehiculo.chasis}` : null,
+        vehiculoActual.noUnidad ? `Unidad ${vehiculoActual.noUnidad}` : vehiculoActual.codigo ? `Código ${vehiculoActual.codigo}` : null,
+        `${vehiculoActual.marca} ${vehiculoActual.modelo}${vehiculoActual.anio ? ` ${vehiculoActual.anio}` : ""}`,
+        vehiculoActual.placa ? `Placa ${vehiculoActual.placa}` : null,
+        vehiculoActual.chasis ? `Chasis ${vehiculoActual.chasis}` : null,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -330,7 +425,7 @@ export function MantenimientoModal({
       size="full"
       title={mantenimiento ? "Editar hoja de mantenimiento" : "Hoja de control y reporte de mantenimiento"}
       description={
-        vehiculo
+        vehiculoActual
           ? `${unidad}. ${
               mantenimiento?.estado === "En proceso"
                 ? "Hoja en proceso: guarda el ingreso y completa los resultados cuando el taller los entregue."
@@ -341,8 +436,13 @@ export function MantenimientoModal({
           : undefined
       }
       footer={
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="outline" type="button" onClick={handleCancel}>
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
+          <Button
+            variant="outline"
+            type="button"
+            onClick={handleCancel}
+            className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
+          >
             Cancelar
           </Button>
           <Button
@@ -352,6 +452,7 @@ export function MantenimientoModal({
             onClick={() => {
               finalizeRef.current = false;
             }}
+            className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
           >
             {mantenimiento
               ? mantenimiento.estado === "En proceso"
@@ -361,13 +462,14 @@ export function MantenimientoModal({
           </Button>
           {mantenimiento?.estado === "En proceso" && (
             <Button
-              variant="outline"
+              variant="brand"
               type="submit"
               form={formId}
               loading={saving}
               onClick={() => {
                 finalizeRef.current = true;
               }}
+              className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
             >
               Finalizar mantenimiento
             </Button>
@@ -377,6 +479,7 @@ export function MantenimientoModal({
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-5">
         <DraftBanner draft={draft} online={online} onDiscard={clear} />
+
         <Section
           number="1"
           title="Datos de identificación y encabezado"
@@ -384,36 +487,58 @@ export function MantenimientoModal({
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="sm:col-span-2">
-              <Input label="Unidad / vehículo" value={unidad} disabled readOnly />
+              {puedeElegirUnidad ? (
+                <>
+                  <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                    Unidad / vehículo <span style={{ color: "var(--brand-600)" }}>*</span>
+                  </label>
+                  <select
+                    value={vehiculoIdSel ?? ""}
+                    onChange={(e) => setVehiculoIdSel(e.target.value ? Number(e.target.value) : null)}
+                    className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
+                    style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+                  >
+                    <option value="">Seleccionar unidad...</option>
+                    {opcionesVehiculo.map((v) => (
+                      <option key={v.vehiculoId} value={v.vehiculoId}>{formatUnidad(v)}</option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <Input label="Unidad / vehículo" value={unidad} disabled readOnly />
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Fecha de registro <span style={{ color: "var(--brand-600)" }}>*</span>
               </label>
-              <Input
-                type="date"
-                value={form.fechaIngreso}
-                onChange={(e) => set("fechaIngreso", e.target.value)}
-              />
+              <Input type="date" value={form.fechaIngreso} onChange={(e) => set("fechaIngreso", e.target.value)} />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Fecha de retorno
               </label>
-              <Input
-                type="date"
-                value={form.fechaRetorno}
-                onChange={(e) => set("fechaRetorno", e.target.value)}
-              />
+              <Input type="date" value={form.fechaRetorno} onChange={(e) => set("fechaRetorno", e.target.value)} />
             </div>
-            <CatalogAutocomplete
-              tipo="tipos-mantenimiento"
-              label="Tipo de mantenimiento"
-              valueIsName
-              value={form.tipo}
-              onChange={(v) => set("tipo", v)}
-              placeholder="Selecciona o crea tipo"
-            />
+            <div>
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                Tipo de mantenimiento
+              </label>
+              <select
+                value={form.tipo}
+                onChange={(e) => set("tipo", e.target.value as TipoMantenimiento)}
+                className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
+                style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+              >
+                <option value="">Seleccionar tipo...</option>
+                {!tiposMantenimiento.some((t) => t.nombre === form.tipo) && form.tipo && (
+                  <option value={form.tipo}>{form.tipo}</option>
+                )}
+                {tiposMantenimiento.map((t) => (
+                  <option key={t.id} value={t.nombre}>{t.nombre}</option>
+                ))}
+              </select>
+            </div>
             <Input
               label="Taller"
               list="talleres-opciones"
@@ -423,12 +548,12 @@ export function MantenimientoModal({
               hint="Si no existe, se registrará automáticamente."
               maxLength={120}
             />
-            <Input
-              label="Kilometraje"
-              type="number"
-              value={form.kilometraje}
-              onChange={(e) => set("kilometraje", e.target.value)}
-            />
+            <div>
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                Kilometraje actual <span style={{ color: "var(--brand-600)" }}>*</span>
+              </label>
+              <Input type="number" value={form.kilometraje} onChange={(e) => set("kilometraje", e.target.value)} />
+            </div>
             <Input
               label="Costo (Q)"
               type="number"
@@ -436,6 +561,24 @@ export function MantenimientoModal({
               value={form.costo}
               onChange={(e) => set("costo", e.target.value)}
             />
+            <div>
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                Kilometraje próximo servicio <span style={{ color: "var(--brand-600)" }}>*</span>
+              </label>
+              <Input type="number" value={form.kilometrajeProximoServicio} onChange={(e) => set("kilometrajeProximoServicio", e.target.value)} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                Fecha siguiente mantenimiento
+              </label>
+              <Input type="date" value={form.fechaSiguienteMantenimiento} onChange={(e) => set("fechaSiguienteMantenimiento", e.target.value)} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                Tipo de aceite <span style={{ color: "var(--brand-600)" }}>*</span>
+              </label>
+              <Input value={form.tipoAceite} onChange={(e) => set("tipoAceite", e.target.value)} placeholder="Ej. 15W-40" />
+            </div>
             <div className="flex items-center gap-2 rounded-lg border px-3 py-2 sm:col-span-2 lg:col-span-4" style={{ borderColor: "var(--border)", background: "var(--bg-subtle)" }}>
               <span className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Estado de la hoja:
@@ -454,30 +597,10 @@ export function MantenimientoModal({
             ))}
           </datalist>
         </Section>
+        
 
         <Section
           number="2"
-          title="Registros de entrada y salida"
-          description="Anota el nivel o litros de combustible al recibir y al entregar la unidad."
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              label="Combustible a la entrada (nivel / litros)"
-              value={form.combustibleEntrada}
-              onChange={(e) => set("combustibleEntrada", e.target.value)}
-              placeholder="Ej. 1/2 tanque · 20 L"
-            />
-            <Input
-              label="Combustible a la salida (nivel / litros)"
-              value={form.combustibleSalida}
-              onChange={(e) => set("combustibleSalida", e.target.value)}
-              placeholder="Ej. 3/4 tanque · 30 L"
-            />
-          </div>
-        </Section>
-
-        <Section
-          number="3"
           title="Reporte descriptivo por sistemas"
           description="Describe el estado, hallazgos, ruidos, fugas o trabajos realizados en cada componente."
         >
@@ -485,6 +608,7 @@ export function MantenimientoModal({
             <div>
               <SubTitle>Pedales y controles</SubTitle>
               <div className="grid gap-3 sm:grid-cols-3">
+                
                 <TextAreaField
                   label="Clutch"
                   value={form.pedalesClutch}
@@ -514,12 +638,6 @@ export function MantenimientoModal({
                   value={form.aceiteMotor}
                   onChange={(v) => set("aceiteMotor", v)}
                   placeholder="Nivel, color, fugas, cambio realizado..."
-                />
-                <TextAreaField
-                  label="Estado de batería"
-                  value={form.estadoBateria}
-                  onChange={(v) => set("estadoBateria", v)}
-                  placeholder="Voltaje, bornes, carga, sulfatación..."
                 />
                 <TextAreaField
                   label="Nivel de refrigerante / radiador"
@@ -557,7 +675,7 @@ export function MantenimientoModal({
         </Section>
 
         <Section
-          number="4"
+          number="3"
           title="Inspección estética y carrocería"
           description="Registra el estado y daños por lado, con espacio para observaciones."
         >
@@ -604,7 +722,7 @@ export function MantenimientoModal({
         </Section>
 
         <Section
-          number="5"
+          number="4"
           title="Bitácora de servicio y recomendaciones"
           description="Fallas detectadas, trabajos realizados, piezas a reemplazar y mantenimientos pendientes."
         >
@@ -627,29 +745,19 @@ export function MantenimientoModal({
         </Section>
 
         <Section
-          number="6"
+          number="5"
           title="Control de personal"
           description="Responsables del servicio y conformidad de la unidad."
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Input
-              label="Piloto permanente"
+              label="Nombre piloto"
               value={form.pilotoPermanente}
-              onChange={(e) => set("pilotoPermanente", e.target.value)}
-            />
-            <Input
-              label="Piloto voluntario"
-              value={form.pilotoVoluntario}
-              onChange={(e) => set("pilotoVoluntario", e.target.value)}
-            />
-            <Input
-              label="Escuadra"
-              value={form.escuadra}
-              onChange={(e) => set("escuadra", e.target.value)}
+              readOnly
             />
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-                Horario de turno (inicio)
+                Horario envío a mantenimiento
               </label>
               <Input
                 type="time"
@@ -659,7 +767,7 @@ export function MantenimientoModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-                Horario de turno (fin)
+                Horario retorno del mantenimiento
               </label>
               <Input
                 type="time"
@@ -667,11 +775,6 @@ export function MantenimientoModal({
                 onChange={(e) => set("turnoFin", e.target.value)}
               />
             </div>
-            <Input
-              label="Jefe de servicio a cargo"
-              value={form.jefeServicio}
-              onChange={(e) => set("jefeServicio", e.target.value)}
-            />
           </div>
         </Section>
 

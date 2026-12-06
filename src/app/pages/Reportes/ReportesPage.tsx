@@ -1,11 +1,22 @@
-﻿import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Printer, Search, RotateCcw } from "lucide-react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, Search, RotateCcw } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
+import logoIzquierdo from "@/imports/image-1.png";
+import logoDerecho from "@/imports/image-2.png";
 import { PrintSheet } from "@/app/components/print/PrintSheet";
+import {
+  EstadisticaServiciosSheet,
+  type EstadisticaFila,
+  type EstadisticaMes,
+} from "@/app/components/print/EstadisticaServiciosSheet";
+import { type PrintOrientation } from "@/app/components/print/printFormat";
+import { PrintFlow } from "@/app/components/print/PrintFlow";
+import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import { getPersonal } from "@/services/personalService";
+import { getParametros } from "@/services/configuracionService";
 import { emergenciaService } from "@/services/emergenciaService";
+import type { EmergenciaListItem, TipoEmergencia } from "@/types/emergencia";
 import { inventarioService } from "@/services/inventarioService";
 import { donacionService } from "@/services/donacionService";
 import { vehiculosService } from "@/services/vehiculosService";
@@ -15,14 +26,94 @@ type ModuloId = "personal" | "emergencias" | "inventario" | "donaciones" | "vehi
 
 const MODULOS: { id: ModuloId; label: string }[] = [
   { id: "personal", label: "Personal" },
-  { id: "emergencias", label: "Emergencias" },
+  { id: "emergencias", label: "Servicios" },
   { id: "inventario", label: "Inventario" },
   { id: "donaciones", label: "Donaciones" },
   { id: "vehiculos", label: "Vehículos" },
   { id: "finanzas", label: "Finanzas" },
 ];
 
+const MESES_ABREV_PDF = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+
+function abrevMesPdf(mes: EstadisticaMes, abreviar: boolean): string {
+  if (!abreviar) return mes.label.toUpperCase();
+  const idx = Number(mes.key.slice(5, 7)) - 1;
+  return MESES_ABREV_PDF[idx] ?? mes.label.slice(0, 3).toUpperCase();
+}
+
+async function imgToDataUrl(src: string): Promise<string> {
+  const res = await fetch(src);
+  const blob = await res.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 interface Categoria { id: number; nombre: string }
+
+const MESES_LABEL = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+const TIPOS_SERVICIO_OFICIALES = [
+  "Maternidad",
+  "Accidente de tránsito",
+  "Enfermedad común",
+  "Traslados a Escuintla",
+  "Traslados a Mazatenango",
+  "Traslados a Sololá",
+  "Traslados a Capital",
+  "Suicidios",
+  "Traslados locales",
+  "Quemaduras",
+  "Accidente laboral",
+  "AB",
+  "Emergencia por lluvias",
+  "Conatos / incendios",
+  "Asesinatos / o muerte natural",
+  "Traslados IGSS Patulul",
+  "Traslados a Panajachel",
+  "Llamadas falsas",
+  "Búsquedas y rescates",
+];
+
+function mesKey(iso?: string | null): string {
+  const m = (iso ?? "").match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}` : "";
+}
+
+function buildMeses(desde: string, hasta: string): EstadisticaMes[] {
+  const now = new Date();
+  const dMatch = desde.match(/^(\d{4})-(\d{2})/);
+  const hMatch = hasta.match(/^(\d{4})-(\d{2})/);
+
+  let startY = dMatch ? Number(dMatch[1]) : hMatch ? Number(hMatch[1]) : now.getFullYear();
+  let startM = dMatch ? Number(dMatch[2]) - 1 : 0;
+  let endY = hMatch ? Number(hMatch[1]) : dMatch ? Number(dMatch[1]) : now.getFullYear();
+  let endM = hMatch ? Number(hMatch[2]) - 1 : 11;
+
+  if (startY > endY || (startY === endY && startM > endM)) {
+    [startY, startM, endY, endM] = [endY, endM, startY, startM];
+  }
+
+  const meses: EstadisticaMes[] = [];
+  let y = startY;
+  let m = startM;
+  for (let guard = 0; guard < 120; guard += 1) {
+    meses.push({ key: `${y}-${String(m + 1).padStart(2, "0")}`, label: MESES_LABEL[m] });
+    if (y === endY && m === endM) break;
+    m += 1;
+    if (m > 11) {
+      m = 0;
+      y += 1;
+    }
+  }
+  return meses;
+}
 
 function fechaCorta(v?: string | null): string {
   if (!v) return "—";
@@ -80,13 +171,39 @@ export function ReportesPage() {
   const [totalRegistros, setTotalRegistros] = useState(0);
   const [loading, setLoading] = useState(false);
 
+  const [emergenciasRaw, setEmergenciasRaw] = useState<EmergenciaListItem[]>([]);
+  const [tiposServicio, setTiposServicio] = useState<TipoEmergencia[]>([]);
+  const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
+  const [pdfGenerando, setPdfGenerando] = useState(false);
+
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
+
+  useEffect(() => {
+    let mounted = true;
+    getParametros()
+      .then((params) => {
+        if (mounted) setFirmas(buildFirmasOficiales(params));
+      })
+      .catch(() => {
+        if (mounted) setFirmas([]);
+      });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     if (modulo === "inventario") {
       inventarioService.getCategoriasInventario().then(setCategorias).catch(() => setCategorias([]));
     }
   }, [modulo]);
+
+  useEffect(() => {
+    let mounted = true;
+    emergenciaService
+      .getTiposEmergencia()
+      .then((r) => { if (mounted) setTiposServicio(r ?? []); })
+      .catch(() => { if (mounted) setTiposServicio([]); });
+    return () => { mounted = false; };
+  }, []);
 
   const resetFiltros = useCallback(() => {
     setBusqueda("");
@@ -99,6 +216,7 @@ export function ReportesPage() {
 
   const cargar = useCallback(async () => {
     setLoading(true);
+    setEmergenciasRaw([]);
     try {
       let cols: string[] = [];
       let rows: string[][] = [];
@@ -124,9 +242,10 @@ export function ReportesPage() {
       } else if (modulo === "emergencias") {
         const res = await emergenciaService.getEmergencias({
           pagina: 1, tamanoPagina: 1000,
-          busqueda: busqueda || undefined, estado: estado || undefined,
+          busqueda: busqueda || undefined,
           desde: desde || undefined, hasta: hasta || undefined,
         });
+        setEmergenciasRaw(res.items ?? []);
         cols = ["No. incidente", "Fecha", "Paciente", "Edad", "Género", "Ubicación", "Hospital", "Unidad", "Personal asignado", "Registrado por"];
         rows = res.items.map((e) => [
           e.numeroIncidente, fechaCorta(e.fecha), e.paciente,
@@ -220,6 +339,196 @@ export function ReportesPage() {
     return partes.length ? partes.join(" · ") : "Todos los registros";
   })();
 
+  const meses = useMemo(() => buildMeses(desde, hasta), [desde, hasta]);
+
+  const anio = useMemo(() => {
+    const y0 = meses[0]?.key.slice(0, 4) ?? String(new Date().getFullYear());
+    const y1 = meses[meses.length - 1]?.key.slice(0, 4) ?? y0;
+    return y0 === y1 ? y0 : `${y0}–${y1}`;
+  }, [meses]);
+
+  const tiposOrdenados = useMemo(() => {
+    const base: TipoEmergencia[] = tiposServicio.length
+      ? tiposServicio
+      : TIPOS_SERVICIO_OFICIALES.map((nombre, i) => ({ id: -(i + 1), nombre }));
+    return [...base].sort((a, b) => {
+      const ia = TIPOS_SERVICIO_OFICIALES.indexOf(a.nombre);
+      const ib = TIPOS_SERVICIO_OFICIALES.indexOf(b.nombre);
+      if (ia === -1 && ib === -1) return a.nombre.localeCompare(b.nombre, "es");
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+  }, [tiposServicio]);
+
+  const estadistica = useMemo(() => {
+    const claves = new Set(meses.map((m) => m.key));
+    const index = new Map<number, Map<string, number>>();
+    for (const e of emergenciasRaw) {
+      if (e.tipoEmergenciaId == null) continue;
+      const key = mesKey(e.fecha);
+      if (!claves.has(key)) continue;
+      let porMes = index.get(e.tipoEmergenciaId);
+      if (!porMes) {
+        porMes = new Map<string, number>();
+        index.set(e.tipoEmergenciaId, porMes);
+      }
+      porMes.set(key, (porMes.get(key) ?? 0) + 1);
+    }
+    const filasStats: EstadisticaFila[] = tiposOrdenados.map((t, i) => ({
+      numero: i + 1,
+      tipo: t.nombre,
+      conteos: meses.map((m) => index.get(t.id)?.get(m.key) ?? 0),
+    }));
+    const totales = meses.map((_, mi) => filasStats.reduce((s, r) => s + r.conteos[mi], 0));
+    return { filasStats, totales };
+  }, [emergenciasRaw, tiposOrdenados, meses]);
+
+  const renderHoja = (orientation: PrintOrientation) => {
+    if (modulo === "emergencias") {
+      return (
+        <EstadisticaServiciosSheet
+          anio={anio}
+          meses={meses}
+          filas={estadistica.filasStats}
+          totales={estadistica.totales}
+          firmas={firmas}
+          size="letter"
+          orientation={orientation}
+        />
+      );
+    }
+    return (
+      <PrintSheet
+        titulo={`Reporte de ${MODULOS.find((m) => m.id === modulo)?.label ?? ""}`}
+        filtros={filtrosResumen}
+        impresoPor={impresoPor}
+        columnas={columnas}
+        filas={filas}
+        totalRegistros={totalRegistros}
+        size="letter"
+        orientation={orientation}
+      />
+    );
+  };
+
+  const descargarPdf = async () => {
+    if (modulo !== "emergencias") return;
+    setPdfGenerando(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const [logoIzq, logoDer] = await Promise.all([
+        imgToDataUrl(logoIzquierdo),
+        imgToDataUrl(logoDerecho),
+      ]);
+
+      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" });
+      const pageW = doc.internal.pageSize.getWidth();
+      const margin = 12;
+      const abreviar = meses.length > 4;
+
+      // ── Encabezado ──
+      doc.addImage(logoIzq, "PNG", margin, margin - 4, 18, 18);
+      doc.addImage(logoDer, "PNG", pageW - margin - 18, margin - 4, 18, 18);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text(`Estadística de servicios atendidos año ${anio},`, pageW / 2, margin + 2, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.text("Sub Estación 33 Bomberos Voluntarios San Lucas Tolimán.", pageW / 2, margin + 7, { align: "center" });
+
+      // ── Tabla ──
+      const n = meses.length || 1;
+      const colNo = 10;
+      const colTipo = 60;
+      const colMes = (pageW - 2 * margin - colNo - colTipo) / n;
+      const rowH = 6.4;
+      const tableTop = margin + 14;
+      const xNo = margin;
+      const xTipo = margin + colNo;
+      const xMes = margin + colNo + colTipo;
+
+      doc.setFillColor(217, 217, 217);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.rect(xNo, tableTop, colNo, rowH, "FD");
+      doc.text("No.", xNo + colNo / 2, tableTop + rowH - 2, { align: "center" });
+      doc.rect(xTipo, tableTop, colTipo, rowH, "FD");
+      doc.text("TIPO DE SERVICIOS", xTipo + 2, tableTop + rowH - 2);
+      meses.forEach((m, i) => {
+        const mx = xMes + i * colMes;
+        doc.rect(mx, tableTop, colMes, rowH, "FD");
+        doc.text(abrevMesPdf(m, abreviar), mx + colMes / 2, tableTop + rowH - 2, { align: "center" });
+      });
+
+      let y = tableTop + rowH;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      estadistica.filasStats.forEach((fila) => {
+        doc.rect(xNo, y, colNo, rowH);
+        doc.text(String(fila.numero), xNo + colNo / 2, y + rowH - 1.8, { align: "center" });
+        doc.rect(xTipo, y, colTipo, rowH);
+        doc.text(fila.tipo, xTipo + 2, y + rowH - 1.8);
+        fila.conteos.forEach((v, i) => {
+          const mx = xMes + i * colMes;
+          doc.rect(mx, y, colMes, rowH);
+          doc.text(String(v), mx + colMes / 2, y + rowH - 1.8, { align: "center" });
+        });
+        y += rowH;
+      });
+
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(185, 28, 28);
+      doc.rect(xNo, y, colNo + colTipo, rowH);
+      doc.text("TOTAL DE SERVICIOS", xTipo + 2, y + rowH - 1.8);
+      estadistica.totales.forEach((v, i) => {
+        const mx = xMes + i * colMes;
+        doc.rect(mx, y, colMes, rowH);
+        doc.text(String(v), mx + colMes / 2, y + rowH - 1.8, { align: "center" });
+      });
+      doc.setTextColor(0, 0, 0);
+
+      // ── Firmas oficiales (3 arriba + 1 abajo) ──
+      const sigY = y + rowH + 10;
+      const colFirma = (pageW - 2 * margin) / 3;
+      firmas.slice(0, 3).forEach((f, i) => {
+        const sx = margin + i * colFirma;
+        const cx = sx + colFirma / 2;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.text("F)", sx, sigY);
+        doc.line(sx + 6, sigY, sx + colFirma - 4, sigY);
+        doc.text(f.nombre, cx, sigY + 5, { align: "center" });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.text(f.cargo.toUpperCase(), cx, sigY + 9, { align: "center" });
+        if (f.registro) doc.text(f.registro, cx, sigY + 12.5, { align: "center" });
+      });
+      const tesorero = firmas[3];
+      if (tesorero) {
+        const sx = margin + colFirma;
+        const cx = sx + colFirma / 2;
+        const by = sigY + 20;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.text("F)", sx, by);
+        doc.line(sx + 6, by, sx + colFirma - 4, by);
+        doc.text(tesorero.nombre, cx, by + 5, { align: "center" });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.text(tesorero.cargo.toUpperCase(), cx, by + 9, { align: "center" });
+        if (tesorero.registro) doc.text(tesorero.registro, cx, by + 12.5, { align: "center" });
+      }
+
+      const nombreArchivo = `Estadistica_Servicios_33Cia_${anio.replace(/[^0-9A-Za-z-]/g, "_")}.pdf`;
+      doc.save(nombreArchivo);
+    } catch (err) {
+      console.error("Error generando PDF:", err);
+    } finally {
+      setPdfGenerando(false);
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col gap-4 overflow-y-auto px-4 py-6 sm:px-8 lg:px-10 animate-page-enter">
       <div className="flex items-start justify-between gap-3">
@@ -264,18 +573,6 @@ export function ReportesPage() {
               <select value={estado} onChange={(e) => setEstado(e.target.value)} style={inputStyle}>
                 <option value="">Todos</option>
                 <option value="Activo">Activo</option>
-                <option value="Inactivo">Inactivo</option>
-              </select>
-            </div>
-          )}
-
-          {modulo === "emergencias" && (
-            <div className="flex flex-col gap-1">
-              <label style={labelStyle}>Estado</label>
-              <select value={estado} onChange={(e) => setEstado(e.target.value)} style={inputStyle}>
-                <option value="">Todos</option>
-                <option value="En proceso">En proceso</option>
-                <option value="Terminado">Terminado</option>
                 <option value="Inactivo">Inactivo</option>
               </select>
             </div>
@@ -368,9 +665,24 @@ export function ReportesPage() {
             <Button variant="outline" size="sm" onClick={resetFiltros}>
               <RotateCcw size={14} /> Limpiar
             </Button>
-            <Button variant="brand" size="sm" onClick={() => window.print()} disabled={loading || filas.length === 0}>
-              <Printer size={15} /> Imprimir
-            </Button>
+            {modulo === "emergencias" && (
+              <Button
+                variant="brand-outline"
+                size="sm"
+                onClick={descargarPdf}
+                disabled={pdfGenerando || loading}
+              >
+                <Download size={15} /> {pdfGenerando ? "Generando..." : "Descargar PDF"}
+              </Button>
+            )}
+            <PrintFlow
+              key={modulo}
+              orientation="landscape"
+              renderSheet={renderHoja}
+              buttonVariant="brand"
+              label="Imprimir"
+              disabled={loading || (modulo !== "emergencias" && filas.length === 0)}
+            />
           </div>
         </div>
       </div>
@@ -413,21 +725,6 @@ export function ReportesPage() {
           </table>
         </div>
       </div>
-
-      {/* ── Hoja imprimible (solo impresión, portal) ── */}
-      {createPortal(
-        <div className="print-sheet">
-          <PrintSheet
-            titulo={`Reporte de ${MODULOS.find((m) => m.id === modulo)?.label ?? ""}`}
-            filtros={filtrosResumen}
-            impresoPor={impresoPor}
-            columnas={columnas}
-            filas={filas}
-            totalRegistros={totalRegistros}
-          />
-        </div>,
-        document.body,
-      )}
     </div>
   );
 }

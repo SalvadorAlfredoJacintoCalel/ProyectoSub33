@@ -2,6 +2,7 @@ export interface ApiErrorResponse {
   message?: string;
   mensaje?: string;
   detalle?: string;
+  codigo?: string;
   [key: string]: unknown;
 }
 
@@ -23,7 +24,7 @@ export class ApiError extends Error {
 }
 
 export interface RequestOptions extends RequestInit {
-  params?: Record<string, string | number | boolean | undefined | null>;
+  params?: object;
 }
 
 export interface ApiClientConfig {

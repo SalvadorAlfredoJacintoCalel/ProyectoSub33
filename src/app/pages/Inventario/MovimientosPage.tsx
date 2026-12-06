@@ -3,6 +3,8 @@ import { ArrowLeftRight, Download, X, SlidersHorizontal, AlertTriangle } from "l
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
@@ -19,6 +21,7 @@ import { InfoField } from "@/app/pages/Inventario/components/InfoField";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { FormErrorSummary } from "@/app/pages/Inventario/components/FormErrorSummary";
 import { formatFecha, toCsv, descargarCsv } from "@/app/pages/Inventario/components/format";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import type { InventarioMovimiento, InventarioMovimientoCreate } from "@/types/inventario";
 
 const PAGE_SIZE = 15;
@@ -50,6 +53,7 @@ export function MovimientosPage() {
   const { toast } = useAlert();
   const { user } = useAuth();
   const { inventario: permisosInventario } = usePermisos();
+  const submitLock = useSubmitLock();
 
   const [itemFilter, setItemFilter] = useState("");
   const [tipoFilter, setTipoFilter] = useState("");
@@ -175,7 +179,7 @@ export function MovimientosPage() {
         m.responsableNombre || "",
       ]),
     );
-    descargarCsv(`movimientos_inventario_${new Date().toISOString().slice(0, 10)}.csv`, csv);
+    descargarCsv(`movimientos_inventario_${guatemalaTodayISO()}.csv`, csv);
   }
 
   function openAjuste() {
@@ -211,10 +215,16 @@ export function MovimientosPage() {
     }
 
     if (!tipoAjuste) {
-      setErrors({ tipo: "No se encontró el tipo de movimiento Ajuste" });
+      setErrors({ tipo: "No se encontró el tipo de movimiento Ajuste. Recarga la página e intenta de nuevo." });
       return;
     }
 
+    if (!items.some((i) => String(i.itemId) === form.itemId)) {
+      setErrors({ itemId: "El item seleccionado ya no existe. Recarga la lista y elige otro." });
+      return;
+    }
+
+    if (!submitLock.tryLock()) return;
     setSubmitting(true);
     try {
       const dto: InventarioMovimientoCreate = {
@@ -231,10 +241,10 @@ export function MovimientosPage() {
       clear();
       recargar();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al registrar el ajuste";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo registrar el ajuste. Revisa los datos e intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 

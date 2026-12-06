@@ -1,20 +1,23 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
-  X, ArrowLeft, Lock, Phone, User, MapPin, ChevronDown, Truck, Heart, Loader2, Package,
+  X, ArrowLeft, Lock, Phone, User, MapPin, ChevronDown, Truck, Heart, Loader2, Package, AlertTriangle,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
+import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
 import { useFormDraft } from "@/hooks/useFormDraft";
-import { readDraftValue } from "@/services/drafts/draftRegistry";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { DRAFT_SCHEMA_VERSION, readDraftValue } from "@/services/drafts/draftRegistry";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { useEmergencias } from "@/hooks/useEmergencias";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import { inventarioService } from "@/services/inventarioService";
 import { vehiculosService } from "@/services/vehiculosService";
 import { emergenciaService } from "@/services/emergenciaService";
-import { HospitalAutocomplete } from "./components/HospitalAutocomplete";
-import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
 import type { PersonalAsignado } from "@/types/emergencia";
 import type { InventarioItem } from "@/types/inventario";
 import type { Vehiculo } from "@/types/vehiculos";
@@ -41,7 +44,7 @@ const sectionLabel: React.CSSProperties = {
 };
 
 const inputBase: React.CSSProperties = {
-  background: "var(--bg-input)",
+  backgroundColor: "var(--bg-input)",
   border: "1px solid var(--border)",
   borderRadius: 8,
   color: "var(--text-1)",
@@ -72,6 +75,10 @@ const errorField = (bad?: boolean): React.CSSProperties =>
     : {};
 
 const OpcionesGenero = ["Masculino", "Femenino"];
+
+// Valor centinela para el destino cuando el paciente no fue trasladado a un
+// hospital o centro asistencial (no es un id real de cat_hospitales).
+const SIN_TRASLADO = "__sin_traslado__";
 
 function getNow() {
   const now = new Date();
@@ -120,6 +127,7 @@ interface EmergenciaDraft {
   horaToma: string;
   estadoEntrega: string;
   vehiculoId: string;
+  kilometrajeRecorrido: string;
   personalSeleccionado: PersonalSel[];
   resumen: string;
   fecha: string;
@@ -128,7 +136,7 @@ interface EmergenciaDraft {
 
 export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props) {
   const isEdit = mode === "edit";
-  const { catalogos, cargarCatalogos, getSiguienteIncidente, obtenerEmergencia, crearEmergencia, actualizarEmergencia } =
+  const { catalogos, cargarCatalogos, getSiguienteIncidente, obtenerEmergencia, crearEmergencia, actualizarEmergencia, contarUsosHoyPorVehiculo } =
     useEmergencias();
   const { toast } = useAlert();
   const { user } = useAuth();
@@ -141,7 +149,6 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   const [tipoEmergenciaId, setTipoEmergenciaId] = useState("");
   const [tipoEmergenciaTexto, setTipoEmergenciaTexto] = useState("");
   const [tiposAsistencia, setTiposAsistencia] = useState<string[]>([]);
-  const [nuevoTipoAsistencia, setNuevoTipoAsistencia] = useState("");
   const [ubicacion, setUbicacion] = useState("");
   const [hospitalDestinoId, setHospitalDestinoId] = useState("");
   const [nombrePaciente, setNombrePaciente] = useState("");
@@ -158,10 +165,12 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   const [horaToma, setHoraToma] = useState(() => getNow());
   const [estadoEntrega, setEstadoEntrega] = useState("");
   const [vehiculoId, setVehiculoId] = useState("");
+  const [kilometrajeRecorrido, setKilometrajeRecorrido] = useState("");
   const [vehiculoAnexo, setVehiculoAnexo] = useState<Vehiculo | null>(null);
   const [personalSeleccionado, setPersonalSeleccionado] = useState<PersonalSel[]>([]);
+  const [personalParaAgregar, setPersonalParaAgregar] = useState("");
   const [resumen, setResumen] = useState("");
-  const [fecha, setFecha] = useState(() => new Date().toISOString().split("T")[0]);
+  const [fecha, setFecha] = useState(() => guatemalaTodayISO());
   const [insumos, setInsumos] = useState<{ itemId: number; cantidad: number }[]>([]);
   const [itemsDisponibles, setItemsDisponibles] = useState<InventarioItem[]>([]);
 
@@ -171,10 +180,35 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   const [submitting, setSubmitting] = useState(false);
   const [formuladoPorIdOriginal, setFormuladoPorIdOriginal] = useState<string | null>(null);
   const [creadoPorNombreOriginal, setCreadoPorNombreOriginal] = useState("");
+  const [catalogosReady, setCatalogosReady] = useState(false);
+  const [itemsReady, setItemsReady] = useState(false);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [solicitudOpen, setSolicitudOpen] = useState(false);
+  const restoredDraftRef = useRef<EmergenciaDraft | null>(null);
+  const reconciledRef = useRef(false);
+  const submitLock = useSubmitLock();
+  const kmConfirmadoRef = useRef(false);
+  const kmInputRef = useRef<HTMLInputElement | null>(null);
+  const [kmAdvertencia, setKmAdvertencia] = useState<{ mensaje: string } | null>(null);
+
+  const [usosHoy, setUsosHoy] = useState(0);
+  const [signosAdvertenciaOpen, setSignosAdvertenciaOpen] = useState(false);
+  const signosConfirmadoRef = useRef(false);
+  const signosSectionRef = useRef<HTMLElement | null>(null);
+  const presionInputRef = useRef<HTMLInputElement | null>(null);
 
   const puedeEditar = isEdit
     ? permisosEmergencias.editarPropia(formuladoPorIdOriginal)
     : permisosEmergencias.crear;
+
+  // "No fue trasladado" usa un valor centinela que no debe enviarse como id.
+  const sinTrasladoHospital = !hospitalDestinoId || hospitalDestinoId === SIN_TRASLADO;
+
+  useEffect(() => {
+    if (isEdit && !loading && !puedeEditar && serviceId) {
+      setSolicitudOpen(true);
+    }
+  }, [isEdit, loading, puedeEditar, serviceId]);
 
   const [baselineDraft, setBaselineDraft] = useState<EmergenciaDraft | null>(null);
 
@@ -201,6 +235,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       horaToma,
       estadoEntrega,
       vehiculoId,
+      kilometrajeRecorrido,
       personalSeleccionado,
       resumen,
       fecha,
@@ -228,6 +263,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       horaToma,
       estadoEntrega,
       vehiculoId,
+      kilometrajeRecorrido,
       personalSeleccionado,
       resumen,
       fecha,
@@ -247,6 +283,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     entityId: isEdit && serviceId ? String(serviceId) : null,
     username: user?.username ?? null,
     dirty: draftDirty,
+    version: DRAFT_SCHEMA_VERSION,
   });
 
   const applyDraftToState = useCallback((d: EmergenciaDraft) => {
@@ -271,6 +308,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     setHoraToma(d.horaToma);
     setEstadoEntrega(d.estadoEntrega);
     setVehiculoId(d.vehiculoId);
+    setKilometrajeRecorrido(d.kilometrajeRecorrido ?? "");
     setPersonalSeleccionado(d.personalSeleccionado);
     setResumen(d.resumen);
     setFecha(d.fecha);
@@ -280,8 +318,11 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   useEffect(() => {
     if (isEdit) return;
     setBaselineDraft({ ...draftValue });
-    const saved = readDraftValue<EmergenciaDraft>("emergencia.create");
-    if (saved) applyDraftToState(saved);
+    const saved = readDraftValue<EmergenciaDraft>("emergencia.create", DRAFT_SCHEMA_VERSION);
+    if (saved) {
+      restoredDraftRef.current = saved;
+      applyDraftToState(saved);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -299,6 +340,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     (async () => {
       try {
         await cargarCatalogos();
+        if (mounted) setCatalogosReady(true);
 
       if (isEdit && serviceId) {
         const em = await obtenerEmergencia(serviceId);
@@ -349,13 +391,14 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             horaToma: em.signosVitales?.horaToma ?? getNow(),
             estadoEntrega: em.estadoEntrega ?? "",
             vehiculoId: em.vehiculoId ? String(em.vehiculoId) : "",
+            kilometrajeRecorrido: em.kilometrajeRecorrido != null ? String(em.kilometrajeRecorrido) : "",
             personalSeleccionado: (em.personalAsignado ?? []).map((p) => ({
               personalId: p.personalId ?? null,
               nombre: p.nombrePersonal,
               rolServicioId: p.rolServicioId ?? null,
             })),
             resumen: em.resumen ?? "",
-            fecha: em.fecha ? em.fecha.split("T")[0] : new Date().toISOString().split("T")[0],
+            fecha: em.fecha ? em.fecha.split("T")[0] : guatemalaTodayISO(),
             insumos: (ins ?? []).map((x) => ({ itemId: x.itemId, cantidad: x.cantidad })),
           };
 
@@ -386,15 +429,106 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     inventarioService
       .getItems({ pagina: 1, tamanio: 200 })
       .then((r) => {
-        if (mounted) setItemsDisponibles(r.items);
+        if (mounted) {
+          setItemsDisponibles(r.items);
+          setItemsReady(true);
+        }
       })
       .catch(() => {
-        if (mounted) setItemsDisponibles([]);
+        if (mounted) {
+          setItemsDisponibles([]);
+          setItemsReady(true);
+        }
       });
     return () => {
       mounted = false;
     };
   }, []);
+
+  // Al restaurar un borrador se reconcilia contra los catálogos y el stock
+  // actuales del servidor: el vehículo pudo quedar en servicio, el insumo pudo
+  // agotarse o un bombero pudo quedar inactivo por acción de otro usuario.
+  useEffect(() => {
+    if (isEdit || reconciledRef.current) return;
+    const restored = restoredDraftRef.current;
+    if (!restored || !catalogosReady || !itemsReady) return;
+
+    reconciledRef.current = true;
+    restoredDraftRef.current = null;
+
+    const corregido: EmergenciaDraft = { ...restored };
+    const cambios: string[] = [];
+    const camposInvalidos: Record<string, boolean> = {};
+
+    if (corregido.vehiculoId) {
+      const sigueDisponible = catalogos.vehiculosDisponibles.some(
+        (v) => String(v.vehiculoId) === corregido.vehiculoId
+      );
+      if (!sigueDisponible) {
+        corregido.vehiculoId = "";
+        camposInvalidos.vehiculoId = true;
+        cambios.push("el vehículo ya no está disponible (puede estar en servicio)");
+      }
+    }
+
+    if (
+      corregido.tipoEmergenciaId &&
+      !catalogos.tiposEmergencia.some((t) => String(t.id) === corregido.tipoEmergenciaId)
+    ) {
+      corregido.tipoEmergenciaId = "";
+      camposInvalidos.tipoEmergenciaId = true;
+      cambios.push("el tipo de emergencia ya no existe");
+    }
+
+    if (
+      corregido.hospitalDestinoId &&
+      corregido.hospitalDestinoId !== SIN_TRASLADO &&
+      !catalogos.hospitales.some((h) => String(h.id) === corregido.hospitalDestinoId)
+    ) {
+      corregido.hospitalDestinoId = "";
+      camposInvalidos.hospitalDestinoId = true;
+      cambios.push("el hospital seleccionado ya no existe");
+    }
+
+    const personalValido = corregido.personalSeleccionado.filter(
+      (p) => !p.personalId || catalogos.personal.some((x) => x.personalId === p.personalId)
+    );
+    if (personalValido.length !== corregido.personalSeleccionado.length) {
+      corregido.personalSeleccionado = personalValido;
+      camposInvalidos.personalAsignado = true;
+      cambios.push("se quitaron bomberos que ya no están disponibles");
+    }
+
+    const insumosValidos = corregido.insumos
+      .map((ins) => {
+        const item = itemsDisponibles.find((x) => x.itemId === ins.itemId);
+        if (!item || item.stockActual <= 0) return null;
+        const cantidad = Math.min(ins.cantidad, item.stockActual);
+        return cantidad !== ins.cantidad ? { ...ins, cantidad } : ins;
+      })
+      .filter((ins): ins is { itemId: number; cantidad: number } => ins !== null);
+
+    const insumosCambiaron =
+      insumosValidos.length !== corregido.insumos.length ||
+      insumosValidos.some((ins, i) => ins.cantidad !== corregido.insumos[i]?.cantidad);
+    if (insumosCambiaron) {
+      corregido.insumos = insumosValidos;
+      camposInvalidos.insumos = true;
+      cambios.push("se ajustaron insumos sin stock suficiente");
+    }
+
+    if (cambios.length === 0) return;
+
+    applyDraftToState(corregido);
+    if (Object.keys(camposInvalidos).length > 0) {
+      setErrors((prev) => ({ ...prev, ...camposInvalidos }));
+    }
+    const aviso = `Actualizamos tu borrador porque ${cambios.join(", ")}. Revisa los campos marcados antes de guardar.`;
+    setDraftNotice(aviso);
+    toast.warning(aviso);
+    // El efecto de guardado persiste el borrador ya corregido.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit, catalogosReady, itemsReady, catalogos, itemsDisponibles]);
 
   useEffect(() => {
     if (!tipoEmergenciaId) return;
@@ -403,50 +537,6 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       setTipoEmergenciaTexto(match.nombre);
     }
   }, [tipoEmergenciaId, catalogos.tiposEmergencia, tipoEmergenciaTexto]);
-
-  function toggleTipoAsistencia(tipo: string) {
-    setTiposAsistencia((prev) =>
-      prev.includes(tipo) ? prev.filter((t) => t !== tipo) : [...prev, tipo]
-    );
-    setErrors((prev) => ({ ...prev, tiposAsistencia: false }));
-  }
-
-  function agregarTipoAsistencia() {
-    const valor = nuevoTipoAsistencia.trim();
-    if (!valor) return;
-    if (!tiposAsistencia.includes(valor)) {
-      setTiposAsistencia([...tiposAsistencia, valor]);
-    }
-    setNuevoTipoAsistencia("");
-    setErrors((prev) => ({ ...prev, tiposAsistencia: false }));
-  }
-
-  async function confirmarTipoEmergencia(valor: string) {
-    const texto = valor.trim();
-    if (!texto) return;
-
-    const coincidencia = catalogos.tiposEmergencia.find(
-      (t) => t.nombre.toLowerCase() === texto.toLowerCase()
-    );
-    if (coincidencia) {
-      setTipoEmergenciaId(String(coincidencia.id));
-      setTipoEmergenciaTexto(coincidencia.nombre);
-      setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
-      return;
-    }
-
-    try {
-      const nuevo = await emergenciaService.crearTipoEmergencia(texto);
-      await cargarCatalogos();
-      setTipoEmergenciaId(String(nuevo.id));
-      setTipoEmergenciaTexto(nuevo.nombre);
-      setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
-      toast.success("Tipo de emergencia agregado.");
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "No se pudo crear el tipo de emergencia.";
-      toast.error(msg);
-    }
-  }
 
   function togglePersonal(personalId: string, nombre: string) {
     setPersonalSeleccionado((prev) => {
@@ -485,11 +575,110 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     return [...base, ...extra];
   }, [catalogos.personal, personalSeleccionado]);
 
+  const personalDisponibleParaAgregar = useMemo(
+    () => personalLista.filter((p) => !selectedIds.has(p.personalId)),
+    [personalLista, selectedIds]
+  );
+
   const vehiculosOpciones = useMemo(() => {
     const base = catalogos.vehiculosDisponibles;
     if (!vehiculoAnexo || base.some((v) => v.vehiculoId === vehiculoAnexo.vehiculoId)) return base;
     return [...base, vehiculoAnexo];
   }, [catalogos.vehiculosDisponibles, vehiculoAnexo]);
+
+  const vehiculoSeleccionado = useMemo(() => {
+    if (!vehiculoId) return null;
+    return vehiculosOpciones.find((v) => String(v.vehiculoId) === vehiculoId) ?? null;
+  }, [vehiculoId, vehiculosOpciones]);
+
+  const odometroActual = vehiculoSeleccionado?.kilometraje ?? 0;
+  const proximoServicio = vehiculoSeleccionado?.kilometrajeProximoServicio ?? null;
+  const kmRecorridoNum = Number(kilometrajeRecorrido);
+  const kmRecorridoValido =
+    kilometrajeRecorrido !== "" && !Number.isNaN(kmRecorridoNum) && kmRecorridoNum >= 0;
+  const odometroFinal = kmRecorridoValido ? odometroActual + kmRecorridoNum : null;
+
+  function buildKmAdvertencia(): { mensaje: string } | null {
+    if (!vehiculoSeleccionado || !kmRecorridoValido || kmRecorridoNum <= 0 || odometroFinal == null) {
+      return null;
+    }
+    if (proximoServicio == null || odometroFinal <= proximoServicio) {
+      return null;
+    }
+    const nombre = nombreVehiculo(vehiculoSeleccionado);
+    return {
+      mensaje: `La unidad ${nombre} sobrepasa el kilometraje de su próximo servicio con el recorrido ingresado. Recomendación: realizar mantenimiento.`,
+    };
+  }
+
+  // Si cambia la unidad o el kilometraje, se vuelve a pedir confirmación en el
+  // siguiente intento de guardado (evita confirmar una vez y reutilizarla).
+  useEffect(() => {
+    kmConfirmadoRef.current = false;
+  }, [kilometrajeRecorrido, vehiculoId]);
+
+  // Recordatorio de variación de unidades: cuenta los servicios de hoy de la
+  // unidad seleccionada (fecha de Guatemala). No bloquea el guardado.
+  useEffect(() => {
+    let cancelado = false;
+    const v = vehiculoSeleccionado;
+    if (!v) {
+      setUsosHoy(0);
+      return;
+    }
+    contarUsosHoyPorVehiculo(v.vehiculoId, nombreVehiculo(v))
+      .then((n) => {
+        if (cancelado) return;
+        const esRegistroActual =
+          isEdit && vehiculoAnexo?.vehiculoId === v.vehiculoId && fecha === guatemalaTodayISO();
+        setUsosHoy(Math.max(0, n - (esRegistroActual ? 1 : 0)));
+      })
+      .catch(() => {
+        if (!cancelado) setUsosHoy(0);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [vehiculoSeleccionado, isEdit, vehiculoAnexo, fecha, contarUsosHoyPorVehiculo]);
+
+  // Si cambian los signos vitales o el estado de fallecido, se vuelve a pedir la
+  // recomendación en el siguiente intento de guardado.
+  useEffect(() => {
+    signosConfirmadoRef.current = false;
+  }, [presionArterial, frecuenciaCardiaca, frecuenciaRespiratoria, saturacion, fallecido]);
+
+  function signosVitalesVacios(): boolean {
+    return (
+      presionArterial.trim() === "" &&
+      frecuenciaCardiaca.trim() === "" &&
+      frecuenciaRespiratoria.trim() === "" &&
+      saturacion.trim() === ""
+    );
+  }
+
+  function continuarSinSignos() {
+    signosConfirmadoRef.current = true;
+    setSignosAdvertenciaOpen(false);
+    void handleSubmit();
+  }
+
+  function irASignosVitales() {
+    setSignosAdvertenciaOpen(false);
+    signosSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    presionInputRef.current?.focus();
+  }
+
+  function confirmarKilometraje() {
+    kmConfirmadoRef.current = true;
+    setKmAdvertencia(null);
+    void handleSubmit();
+  }
+
+  function corregirKilometraje() {
+    kmConfirmadoRef.current = false;
+    setKmAdvertencia(null);
+    kmInputRef.current?.focus();
+  }
 
   async function handleSubmit() {
     if (!puedeEditar) {
@@ -505,6 +694,11 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     if (!nombrePaciente.trim()) newErrors.nombrePaciente = true;
     if (!hospitalDestinoId) newErrors.hospitalDestinoId = true;
     if (!vehiculoId) newErrors.vehiculoId = true;
+
+    const kmRecorridoNum = Number(kilometrajeRecorrido);
+    if (kilometrajeRecorrido !== "" && (Number.isNaN(kmRecorridoNum) || kmRecorridoNum < 0)) {
+      newErrors.kilometrajeRecorrido = true;
+    }
 
     const edadNum = Number(edad);
     if (edad && (Number.isNaN(edadNum) || edadNum < 0 || edadNum > 120)) newErrors.edad = true;
@@ -555,8 +749,70 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       return;
     }
 
+    // Recomendación (no obligatoria) de signos vitales. Se omite si el paciente
+    // falleció y no bloquea el guardado: el usuario puede continuar sin ellos.
+    if (!fallecido && !signosConfirmadoRef.current && signosVitalesVacios()) {
+      setSignosAdvertenciaOpen(true);
+      return;
+    }
+
+    if (!kmConfirmadoRef.current) {
+      const adv = buildKmAdvertencia();
+      if (adv) {
+        setKmAdvertencia(adv);
+        return;
+      }
+    }
+
+    if (!submitLock.tryLock()) return;
     setSubmitting(true);
     try {
+      // Revalidación contra el estado actual del servidor: otro usuario pudo
+      // tomar el vehículo, agotar un insumo o desactivar a un bombero.
+      const [vehiculosFresh, personalFresh, itemsFresh] = await Promise.all([
+        emergenciaService.getVehiculosDisponibles(),
+        emergenciaService.getPersonalDisponible(),
+        inventarioService.getItems({ pagina: 1, tamanio: 200 }).then((r) => r.items),
+      ]);
+
+      const erroresFrescos: Record<string, boolean> = {};
+      const vehiculoOriginalId = isEdit && vehiculoAnexo ? String(vehiculoAnexo.vehiculoId) : null;
+
+      if (
+        vehiculoId &&
+        vehiculoId !== vehiculoOriginalId &&
+        !vehiculosFresh.some((v) => String(v.vehiculoId) === vehiculoId)
+      ) {
+        erroresFrescos.vehiculoId = true;
+        toast.warning("El vehículo seleccionado ya está en servicio o no está operativo. Elige otro vehículo.");
+      }
+
+      if (
+        personalSeleccionado.some(
+          (p) => p.personalId && !personalFresh.some((x) => x.personalId === p.personalId)
+        )
+      ) {
+        erroresFrescos.personalAsignado = true;
+        toast.warning("Uno de los bomberos asignados ya no está disponible. Actualiza el personal.");
+      }
+
+      const insumoInvalido = insumos.find((ins) => {
+        const item = itemsFresh.find((x) => x.itemId === ins.itemId);
+        return !item || item.stockActual < ins.cantidad;
+      });
+      if (insumoInvalido) {
+        erroresFrescos.insumos = true;
+        const item = itemsFresh.find((x) => x.itemId === insumoInvalido.itemId);
+        toast.warning(
+          `El insumo ${item?.nombre ?? `#${insumoInvalido.itemId}`} no tiene stock suficiente. Ajusta la cantidad.`
+        );
+      }
+
+      if (Object.keys(erroresFrescos).length > 0) {
+        setErrors((prev) => ({ ...prev, ...erroresFrescos }));
+        return;
+      }
+
       const personalAsignado: PersonalAsignado[] = personalSeleccionado.map((p) => ({
         personalId: p.personalId ?? null,
         nombrePersonal: p.nombre,
@@ -572,7 +828,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
         tipoEmergenciaId: Number(tipoEmergenciaId),
         tiposAsistencia,
         ubicacion: ubicacion.trim(),
-        hospitalDestinoId: Number(hospitalDestinoId),
+        hospitalDestinoId: sinTrasladoHospital ? undefined : Number(hospitalDestinoId),
         paciente: nombrePaciente.trim(),
         edad: edadNum || undefined,
         genero: genero || undefined,
@@ -582,6 +838,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
         domicilio: domicilio || undefined,
         estadoEntrega: estadoEntrega || undefined,
         vehiculoId: Number(vehiculoId),
+        kilometrajeRecorrido: kilometrajeRecorrido !== "" ? Number(kilometrajeRecorrido) : undefined,
         formuladoPorId: isEdit ? (formuladoPorIdOriginal ?? undefined) : (user?.personalId ?? undefined),
         creadoPorNombre: isEdit
           ? (creadoPorNombreOriginal || undefined)
@@ -608,7 +865,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
           onSaved?.();
           onClose();
         } else {
-          toast.error("No se pudieron guardar los cambios. Intente nuevamente.");
+          toast.error("No se pudieron guardar los cambios. Revisa los datos e intenta de nuevo.");
         }
       } else {
         const resultado = await crearEmergencia(dto);
@@ -618,14 +875,14 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
           onSaved?.();
           onClose();
         } else {
-          toast.error("No se pudo registrar la emergencia. Intente nuevamente.");
+          toast.error("No se pudo registrar la emergencia. Revisa los datos e intenta de nuevo.");
         }
       }
     } catch (err) {
-      const mensaje = err instanceof Error ? err.message : "Error desconocido";
-      toast.error(mensaje);
+      toast.error(getErrorMessage(err, "No se pudo registrar la emergencia. Revisa los datos e intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 
@@ -728,7 +985,16 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             gap: 20,
           }}
         >
-          <DraftBanner draft={draft} online={online} onDiscard={clear} />
+          <DraftBanner
+            draft={draft}
+            online={online}
+            onDiscard={() => {
+              clear();
+              setDraftNotice(null);
+            }}
+            savedAt={savedAt}
+            notice={draftNotice}
+          />
 
           {/* 1. Código de Emergencia */}
           <section>
@@ -792,75 +1058,44 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             </div>
           </section>
 
-          {/* 3. Tipo de Emergencia */}
+          {/* 3. Tipo de Servicio */}
           <section>
             <p style={sectionLabel}>
-              Tipo de Emergencia
+              Tipo de Servicio
               <span style={{ color: "var(--red)", fontSize: 13, marginLeft: 4 }}>*</span>
             </p>
-            <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
-              <input
-                list="tiposEmergenciaList"
-                value={tipoEmergenciaTexto}
+            <div style={{ position: "relative" }}>
+              <select
+                value={tipoEmergenciaId}
                 onChange={(e) => {
                   const valor = e.target.value;
-                  setTipoEmergenciaTexto(valor);
-                  const coincidencia = catalogos.tiposEmergencia.find(
-                    (t) => t.nombre.toLowerCase() === valor.trim().toLowerCase()
-                  );
-                  if (coincidencia) {
-                    setTipoEmergenciaId(String(coincidencia.id));
-                    setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
-                  } else {
-                    setTipoEmergenciaId("");
-                  }
+                  setTipoEmergenciaId(valor);
+                  const match = catalogos.tiposEmergencia.find((t) => String(t.id) === valor);
+                  setTipoEmergenciaTexto(match?.nombre ?? "");
+                  setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
                 }}
-                onBlur={() => {
-                  const valor = tipoEmergenciaTexto.trim();
-                  if (valor) void confirmarTipoEmergencia(valor);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    const valor = tipoEmergenciaTexto.trim();
-                    if (valor) void confirmarTipoEmergencia(valor);
-                  }
-                }}
-                placeholder="Escriba o seleccione el tipo de emergencia..."
-                style={{ ...inputBase, ...errorField(errors.tipoEmergenciaId) }}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const valor = tipoEmergenciaTexto.trim();
-                  if (valor) void confirmarTipoEmergencia(valor);
-                }}
-                disabled={!tipoEmergenciaTexto.trim()}
-                style={{
-                  flexShrink: 0,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  padding: "0 14px",
-                  borderRadius: 8,
-                  border: "1px solid var(--brand-500)",
-                  background: "var(--brand-50)",
-                  color: "var(--brand-600)",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  opacity: tipoEmergenciaTexto.trim() ? 1 : 0.5,
-                }}
+                style={{ ...selectBase, paddingRight: 32, ...errorField(errors.tipoEmergenciaId) }}
               >
-                + Agregar
-              </button>
+                <option value="">Seleccionar tipo de emergencia...</option>
+                {catalogos.tiposEmergencia.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nombre}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                style={{
+                  position: "absolute",
+                  right: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: 14,
+                  height: 14,
+                  color: "var(--text-3)",
+                  pointerEvents: "none",
+                }}
+              />
             </div>
-            <datalist id="tiposEmergenciaList">
-              {catalogos.tiposEmergencia.map((t) => (
-                <option key={t.id} value={t.nombre} />
-              ))}
-            </datalist>
           </section>
 
           {/* 4. Tiempos de Atención */}
@@ -903,7 +1138,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             </div>
           </section>
 
-          {/* 5. Tipos de Asistencia — Input libre con sugerencias */}
+          {/* 5. Tipos de Asistencia — Dropdown cerrado del catálogo */}
           <section>
             <p style={sectionLabel}>
               Tipos de Asistencia
@@ -911,93 +1146,74 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             </p>
 
             {/* Tags seleccionados */}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-              {tiposAsistencia.map((tipo, i) => (
-                <span
-                  key={i}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    background: "var(--red)",
-                    color: "#fff",
-                    fontSize: 12,
-                    fontWeight: 500,
-                  }}
-                >
-                  {tipo}
-                  <button
-                    onClick={() => setTiposAsistencia(tiposAsistencia.filter((_, j) => j !== i))}
-                    style={{ background: "none", border: "none", color: "#fff", cursor: "pointer", padding: 0 }}
+            {tiposAsistencia.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                {tiposAsistencia.map((tipo, i) => (
+                  <span
+                    key={i}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      background: "var(--red)",
+                      color: "#fff",
+                      fontSize: 12,
+                      fontWeight: 500,
+                    }}
                   >
-                    <X size={12} />
-                  </button>
-                </span>
-              ))}
-            </div>
+                    {tipo}
+                    <button
+                      onClick={() => setTiposAsistencia(tiposAsistencia.filter((_, j) => j !== i))}
+                      style={{ background: "none", border: "none", color: "#fff", cursor: "pointer", padding: 0 }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
 
-            {/* Input con autocomplete automático */}
-            <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
-              <input
-                list="tiposAsistenciaList"
-                value={nuevoTipoAsistencia}
+            <div style={{ position: "relative" }}>
+              <select
+                value=""
                 onChange={(e) => {
                   const valor = e.target.value;
-                  setNuevoTipoAsistencia(valor);
-                  const coincidencia = catalogos.tiposAsistencia.find(
-                    (t) => t.nombre.toLowerCase() === valor.toLowerCase()
-                  );
-                  if (coincidencia && !tiposAsistencia.includes(coincidencia.nombre)) {
-                    setTiposAsistencia([...tiposAsistencia, coincidencia.nombre]);
-                    setNuevoTipoAsistencia("");
-                    setErrors((prev) => ({ ...prev, tiposAsistencia: false }));
+                  if (!valor) return;
+                  if (!tiposAsistencia.includes(valor)) {
+                    setTiposAsistencia([...tiposAsistencia, valor]);
                   }
+                  setErrors((prev) => ({ ...prev, tiposAsistencia: false }));
                 }}
-                onBlur={() => {
-                  if (nuevoTipoAsistencia.trim()) agregarTipoAsistencia();
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && nuevoTipoAsistencia.trim()) {
-                    e.preventDefault();
-                    agregarTipoAsistencia();
-                  }
-                }}
-                placeholder="Escriba o seleccione..."
-                style={{ ...inputBase, ...errorField(errors.tiposAsistencia) }}
-              />
-              <button
-                type="button"
-                onClick={agregarTipoAsistencia}
-                disabled={!nuevoTipoAsistencia.trim()}
-                style={{
-                  flexShrink: 0,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  padding: "0 14px",
-                  borderRadius: 8,
-                  border: "1px solid var(--brand-500)",
-                  background: "var(--brand-50)",
-                  color: "var(--brand-600)",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  opacity: nuevoTipoAsistencia.trim() ? 1 : 0.5,
-                }}
+                style={{ ...selectBase, paddingRight: 32, ...errorField(errors.tiposAsistencia) }}
               >
-                + Agregar
-              </button>
+                <option value="">
+                  {catalogos.tiposAsistencia.length === 0
+                    ? "No hay tipos de asistencia configurados"
+                    : "Seleccionar tipo de asistencia..."}
+                </option>
+                {catalogos.tiposAsistencia
+                  .filter((t) => !tiposAsistencia.includes(t.nombre))
+                  .map((t) => (
+                    <option key={t.id} value={t.nombre}>
+                      {t.nombre}
+                    </option>
+                  ))}
+              </select>
+              <ChevronDown
+                style={{
+                  position: "absolute",
+                  right: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: 14,
+                  height: 14,
+                  color: "var(--text-3)",
+                  pointerEvents: "none",
+                }}
+              />
             </div>
-            <datalist id="tiposAsistenciaList">
-              {catalogos.tiposAsistencia
-                .filter((t) => !tiposAsistencia.includes(t.nombre))
-                .map((t) => (
-                  <option key={t.id} value={t.nombre} />
-                ))}
-            </datalist>
           </section>
 
           {/* 6. Ubicación */}
@@ -1042,20 +1258,39 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
               Hospital de Destino
               <span style={{ color: "var(--red)", fontSize: 13, marginLeft: 4 }}>*</span>
             </p>
-            <HospitalAutocomplete
-              value={hospitalDestinoId}
-              onChange={(id) => {
-                setHospitalDestinoId(id);
-                setErrors((prev) => ({ ...prev, hospitalDestinoId: false }));
-              }}
-              hospitales={catalogos.hospitales}
-              error={errors.hospitalDestinoId}
-              onCreate={async (nombre) => {
-                const nuevo = await emergenciaService.crearHospital(nombre);
-                await cargarCatalogos();
-                return nuevo;
-              }}
-            />
+            <div style={{ position: "relative" }}>
+              <select
+                value={hospitalDestinoId}
+                onChange={(e) => {
+                  setHospitalDestinoId(e.target.value);
+                  setErrors((prev) => ({ ...prev, hospitalDestinoId: false }));
+                }}
+                style={{ ...selectBase, paddingRight: 32, ...errorField(errors.hospitalDestinoId) }}
+              >
+                <option value="">Seleccionar hospital de destino...</option>
+                <option value={SIN_TRASLADO}>No fue trasladado</option>
+                {catalogos.hospitales.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.nombre}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                style={{
+                  position: "absolute",
+                  right: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: 14,
+                  height: 14,
+                  color: "var(--text-3)",
+                  pointerEvents: "none",
+                }}
+              />
+            </div>
+            <p style={{ fontSize: 11, color: "var(--text-3)", marginTop: 6 }}>
+              Los hospitales se administran en Configuración → Listas maestras.
+            </p>
           </section>
 
           {/* 8. Datos del Paciente */}
@@ -1182,7 +1417,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
           </section>
 
           {/* 9. Evaluación / Signos Vitales */}
-          <section>
+          <section ref={signosSectionRef}>
             <p style={sectionLabel}>
               <Heart style={{ width: 13, height: 13, color: "var(--red)" }} />
               Evaluación del Paciente / Signos Vitales
@@ -1192,7 +1427,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 <label style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
                   Presión Arterial (mmHg)
                 </label>
-                <input type="text" value={presionArterial} onChange={(e) => setPresionArterial(e.target.value)} placeholder="120/80" style={inputBase} />
+                <input type="text" value={presionArterial} onChange={(e) => setPresionArterial(e.target.value)} placeholder="120/80" style={inputBase} ref={presionInputRef} />
               </div>
               <div>
                 <label style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
@@ -1206,6 +1441,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     setFrecuenciaCardiaca(e.target.value);
                     setErrors((prev) => ({ ...prev, frecuenciaCardiaca: false }));
                   }}
+                  onWheel={(e) => e.currentTarget.blur()}
                   placeholder="72"
                   style={{
                     ...inputBase,
@@ -1225,6 +1461,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     setFrecuenciaRespiratoria(e.target.value);
                     setErrors((prev) => ({ ...prev, frecuenciaRespiratoria: false }));
                   }}
+                  onWheel={(e) => e.currentTarget.blur()}
                   placeholder="16"
                   style={{ ...inputBase, ...errorField(errors.frecuenciaRespiratoria) }}
                 />
@@ -1241,6 +1478,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     setSaturacion(e.target.value);
                     setErrors((prev) => ({ ...prev, saturacion: false }));
                   }}
+                  onWheel={(e) => e.currentTarget.blur()}
                   placeholder="98"
                   style={{
                     ...inputBase,
@@ -1260,13 +1498,30 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 <label style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
                   Estado al Entregar en Hospital
                 </label>
-                <CatalogAutocomplete
-                  tipo="estados-entrega"
-                  valueIsName
-                  value={estadoEntrega}
-                  onChange={(nombre) => setEstadoEntrega(nombre)}
-                  placeholder="Seleccionar o crear estado..."
-                />
+                <div style={{ position: "relative" }}>
+                  <select
+                    value={estadoEntrega}
+                    onChange={(e) => setEstadoEntrega(e.target.value)}
+                    style={{ ...selectBase, paddingRight: 32 }}
+                  >
+                    <option value="">Seleccionar estado...</option>
+                    {["Grave", "Estable", "Normal"].map((op) => (
+                      <option key={op} value={op}>{op}</option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    style={{
+                      position: "absolute",
+                      right: 10,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      width: 14,
+                      height: 14,
+                      color: "var(--text-3)",
+                      pointerEvents: "none",
+                    }}
+                  />
+                </div>
               </div>
             </div>
           </section>
@@ -1320,80 +1575,135 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 />
               </div>
             </div>
+            {vehiculoSeleccionado && usosHoy >= 2 && (
+              <div className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+                <strong>Recomendación de uso de unidades:</strong> La unidad{" "}
+                {nombreVehiculo(vehiculoSeleccionado)} ya realizó varios servicios hoy. Se recomienda variar
+                las unidades en los próximos turnos para que todas trabajen parejo.
+              </div>
+            )}
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
+                Kilometraje recorrido (km)
+              </label>
+              <input
+                ref={kmInputRef}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={kilometrajeRecorrido}
+                onChange={(e) => {
+                  setKilometrajeRecorrido(e.target.value);
+                  setErrors((prev) => ({ ...prev, kilometrajeRecorrido: false }));
+                }}
+                onWheel={(e) => e.currentTarget.blur()}
+                placeholder="0"
+                style={{ ...inputBase, width: 160, ...errorField(errors.kilometrajeRecorrido) }}
+              />
+            </div>
             <div>
               <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 6 }}>
                 Personal <span style={{ color: "var(--red)", marginLeft: 4 }}>*</span>
               </label>
-              {personalLista.length === 0 ? (
-                <p style={{ color: "var(--text-2)", fontSize: 12, margin: "8px 0" }}>Sin personal disponible</p>
+                            <div style={{ position: "relative", marginBottom: 8 }}>
+                <select
+                  value={personalParaAgregar}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setPersonalParaAgregar("");
+                    if (!id) return;
+                    const p = personalLista.find((x) => x.personalId === id);
+                    if (p) togglePersonal(p.personalId, p.nombreCompleto);
+                  }}
+                  disabled={personalDisponibleParaAgregar.length === 0}
+                  style={{ ...selectBase, paddingRight: 32 }}
+                >
+                  <option value="">
+                    {personalDisponibleParaAgregar.length === 0 ? "No hay mas personal disponible" : "Agregar personal..."}
+                  </option>
+                  {personalDisponibleParaAgregar.map((p) => (
+                    <option key={p.personalId} value={p.personalId}>{p.nombreCompleto}</option>
+                  ))}
+                </select>
+                <ChevronDown
+                  style={{
+                    position: "absolute",
+                    right: 10,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    width: 14,
+                    height: 14,
+                    color: "var(--text-3)",
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+              {personalSeleccionado.length === 0 ? (
+                <p style={{ color: "var(--text-2)", fontSize: 12, margin: "8px 0" }}>Sin personal asignado</p>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {personalLista.map((p) => {
-                    const selected = selectedIds.has(p.personalId);
-                    return (
-                      <div
-                        key={p.personalId}
+                  {personalSeleccionado.map((p) => (
+                    <div
+                      key={p.personalId ?? p.nombre}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "6px 10px",
+                        borderRadius: 8,
+                        border: "1px solid var(--border)",
+                        background: "var(--bg-input)",
+                      }}
+                    >
+                      <span style={{ flex: 1, fontSize: 13, fontWeight: 500, color: "var(--text-1)" }}>
+                        {p.nombre}
+                      </span>
+                      <div style={{ position: "relative", width: 170 }}>
+                        <select
+                          value={p.rolServicioId ?? ""}
+                          onChange={(e) => setRolPersonal(p.personalId ?? "", e.target.value ? Number(e.target.value) : null)}
+                          style={{ ...selectBase, paddingRight: 28 }}
+                        >
+                          <option value="">Rol...</option>
+                          {catalogos.rolesServicio.map((r) => (
+                            <option key={r.id} value={r.id}>{r.nombre}</option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          style={{
+                            position: "absolute",
+                            right: 8,
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            width: 13,
+                            height: 13,
+                            color: "var(--text-3)",
+                            pointerEvents: "none",
+                          }}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => { if (p.personalId) togglePersonal(p.personalId, p.nombre); }}
+                        aria-label="Quitar personal"
                         style={{
-                          display: "flex",
+                          width: 28,
+                          height: 28,
+                          display: "inline-flex",
                           alignItems: "center",
-                          gap: 10,
-                          padding: "6px 10px",
-                          borderRadius: 8,
-                          border: selected ? "1px solid var(--red)" : "1px solid var(--border)",
-                          background: selected ? "var(--brand-50)" : "var(--bg-input)",
-                          ...errorField(errors.personalAsignado && !selected),
+                          justifyContent: "center",
+                          borderRadius: 6,
+                          border: "1px solid var(--border)",
+                          background: "transparent",
+                          color: "var(--red)",
+                          cursor: "pointer",
+                          flexShrink: 0,
                         }}
                       >
-                        <button
-                          onClick={() => togglePersonal(p.personalId, p.nombreCompleto)}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            flex: 1,
-                            background: "transparent",
-                            border: "none",
-                            cursor: "pointer",
-                            textAlign: "left",
-                            padding: 0,
-                            color: "var(--text-1)",
-                            fontSize: 13,
-                            fontWeight: 500,
-                            fontFamily: "inherit",
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: 16,
-                              height: 16,
-                              borderRadius: 4,
-                              border: "1px solid var(--border)",
-                              background: selected ? "var(--red)" : "transparent",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              color: "#fff",
-                              fontSize: 11,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {selected ? "✓" : ""}
-                          </span>
-                          {p.nombreCompleto}
-                        </button>
-                        {selected && (
-                          <div style={{ position: "relative", width: 160 }}>
-                            <CatalogAutocomplete
-                              tipo="roles-servicio"
-                              value={personalSeleccionado.find((s) => s.personalId === p.personalId)?.rolServicioId ? String(personalSeleccionado.find((s) => s.personalId === p.personalId)?.rolServicioId) : ""}
-                              onChange={(id) => setRolPersonal(p.personalId, id ? Number(id) : null)}
-                              placeholder="Rol…"
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
               {errors.personalAsignado && personalMsg && (
@@ -1427,16 +1737,32 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                   </select>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     value={ins.cantidad}
                     onChange={(e) =>
                       setInsumos(insumos.map((x, j) => (j === i ? { ...x, cantidad: Number(e.target.value) } : x)))
                     }
+                    onWheel={(e) => e.currentTarget.blur()}
                     style={{ ...inputBase, width: 80 }}
                   />
                   <button
+                    type="button"
                     onClick={() => setInsumos(insumos.filter((_, j) => j !== i))}
-                    style={{ background: "none", border: "none", color: "var(--red)", cursor: "pointer" }}
+                    aria-label="Quitar insumo"
+                    style={{
+                      width: 28,
+                      height: 28,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 6,
+                      border: "1px solid var(--border)",
+                      background: "transparent",
+                      color: "var(--red)",
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
                   >
                     <X size={16} />
                   </button>
@@ -1499,6 +1825,58 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
           </Button>
         </div>
       </div>
+
+      <SolicitarEdicionModal
+        open={solicitudOpen}
+        modulo="emergencias"
+        entidadId={serviceId ?? 0}
+        onClose={() => setSolicitudOpen(false)}
+      />
+
+      <Modal
+        open={kmAdvertencia != null}
+        onClose={corregirKilometraje}
+        size="sm"
+        title="Confirmar kilometraje y unidad"
+        icon={<AlertTriangle size={22} />}
+        footer={
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={corregirKilometraje}>
+              Corregir dato
+            </Button>
+            <Button variant="brand" onClick={confirmarKilometraje}>
+              Confirmar y guardar
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm" style={{ color: "var(--text-1)" }}>
+          {kmAdvertencia?.mensaje}
+        </p>
+      </Modal>
+
+      <Modal
+        open={signosAdvertenciaOpen}
+        onClose={() => setSignosAdvertenciaOpen(false)}
+        size="sm"
+        title="Signos vitales sin registrar"
+        icon={<Heart size={22} />}
+        footer={
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={irASignosVitales}>
+              Completar signos vitales
+            </Button>
+            <Button variant="brand" onClick={continuarSinSignos}>
+              Continuar y guardar
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm" style={{ color: "var(--text-1)" }}>
+          No se registraron signos vitales en esta atención. Se recomienda llenarlos para llevar un mejor
+          control del paciente.
+        </p>
+      </Modal>
     </>
   );
 }

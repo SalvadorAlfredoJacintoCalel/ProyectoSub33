@@ -19,13 +19,17 @@ import {
   BookOpen,
   List,
   Printer,
+  RotateCcw,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft, requestOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { Drawer } from "@/app/components/ui/drawer";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { Tabs, type TabItem } from "@/app/components/ui/tabs";
 import { Modal } from "@/app/components/ui/modal";
 import { Badge, type BadgeVariant } from "@/app/components/ui/badge";
@@ -39,6 +43,7 @@ import { useDataChanged } from "@/hooks/useDataChanged";
 import { usePermisos } from "@/hooks/usePermisos";
 import { finanzasService } from "@/services/finanzasService";
 import { donacionService } from "@/services/donacionService";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import { useAuth } from "@/context/AuthContext";
 import { LibroDonacionesTab } from "./LibroDonacionesTab";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
@@ -89,7 +94,7 @@ function generateRecibo(): string {
 }
 
 function todayISO(): string {
-  return new Date().toISOString().split("T")[0];
+  return guatemalaTodayISO();
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -155,7 +160,7 @@ function DField({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function DetailModal({ donacion, onClose, onEdit }: { donacion: Donacion; onClose: () => void; onEdit?: () => void }) {
+function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Donacion; onClose: () => void; onEdit?: () => void; onReactivar?: () => void }) {
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
   const printDetail = usePrintDetail({
@@ -274,6 +279,11 @@ function DetailModal({ donacion, onClose, onEdit }: { donacion: Donacion; onClos
             <Button variant="outline" onClick={() => void printDetail.print()}>
               <Printer size={15} /> Imprimir
             </Button>
+            {onReactivar && (
+              <Button variant="brand" onClick={onReactivar}>
+                <RotateCcw className="size-4" /> Reactivar
+              </Button>
+            )}
             {onEdit && (
               <Button variant="brand" onClick={onEdit}>
                 <Pencil className="size-4" /> Editar
@@ -640,12 +650,14 @@ function DonacionModal({
 export function DonacionesPage() {
   const { donaciones, paginacion, loading, loadDonaciones, createDonacion, updateDonacion, deleteDonacion } = useDonaciones();
   const { alert, toast } = useAlert();
-  const { donaciones: permisosDonaciones } = usePermisos();
+  const { donaciones: permisosDonaciones, isAdmin } = usePermisos();
+  const submitLock = useSubmitLock();
 
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState<FilterTab>("Todos");
   const [page, setPage] = useState(1);
   const [vista, setVista] = useState<"registros" | "libro">("registros");
+  const [mostrarEliminados, setMostrarEliminados] = useState(false);
 
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState<Donacion | null>(null);
@@ -679,8 +691,8 @@ export function DonacionesPage() {
         const data = await donacionService.getDonacionById(id);
         setEditTarget(data);
         setShowForm(true);
-      } catch {
-        toast.error("No se pudo abrir la donación del borrador.");
+      } catch (err) {
+        toast.error(getErrorMessage(err, "No se pudo abrir la donación del borrador. Puede haber sido eliminada."));
       }
     },
     [donaciones, toast]
@@ -740,10 +752,11 @@ export function DonacionesPage() {
         tamanio: PAGE_SIZE,
         busqueda: search || undefined,
         categoria: activeTab === "Todos" ? undefined : activeTab,
+        incluirEliminados: mostrarEliminados,
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [search, activeTab, page, loadDonaciones]);
+  }, [search, activeTab, page, mostrarEliminados, loadDonaciones]);
 
   useDataChanged("donaciones", () => {
     loadDonaciones({
@@ -751,6 +764,7 @@ export function DonacionesPage() {
       tamanio: PAGE_SIZE,
       busqueda: search || undefined,
       categoria: activeTab === "Todos" ? undefined : activeTab,
+      incluirEliminados: mostrarEliminados,
     });
   });
 
@@ -778,6 +792,7 @@ export function DonacionesPage() {
     }
     const monto = form.tipo === "Monetaria" ? Number(form.monto) : form.materiales.reduce((s, m) => s + Number(m.valorEstimado), 0);
 
+    if (!submitLock.tryLock()) return false;
     setSaving(true);
     try {
       if (editTarget) {
@@ -831,11 +846,11 @@ export function DonacionesPage() {
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, categoria: activeTab === "Todos" ? undefined : activeTab });
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al guardar la donación";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo guardar la donación. Revisa los datos e intenta de nuevo."));
       return false;
     } finally {
       setSaving(false);
+      submitLock.unlock();
     }
   }
 
@@ -850,8 +865,7 @@ export function DonacionesPage() {
       toast.success("Donación eliminada.");
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, categoria: activeTab === "Todos" ? undefined : activeTab });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al eliminar";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo eliminar la donación. Intenta de nuevo."));
     }
   }
 
@@ -868,8 +882,17 @@ export function DonacionesPage() {
       setEditTarget(null);
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, categoria: activeTab === "Todos" ? undefined : activeTab });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al eliminar";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo eliminar la donación. Intenta de nuevo."));
+    }
+  }
+
+  async function handleReactivar(d: Donacion) {
+    try {
+      await donacionService.reactivarDonacion(d.donacionId);
+      toast.success("Donación reactivada.");
+      loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, categoria: activeTab === "Todos" ? undefined : activeTab, incluirEliminados: true });
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo reactivar la donación. Intenta de nuevo."));
     }
   }
 
@@ -930,25 +953,40 @@ export function DonacionesPage() {
       className: "text-center",
       cell: (d) => (
         <div className="flex justify-center gap-1">
-          {permisosDonaciones.editar && (
-            <button
-              title="Editar"
-              onClick={(e) => { e.stopPropagation(); setEditTarget(d); setShowForm(true); }}
-              className="rounded-lg p-1.5"
-              style={{ background: "var(--info-50)", color: "var(--info-700)" }}
-            >
-              <Pencil size={15} />
-            </button>
-          )}
-          {permisosDonaciones.eliminar && (
-            <button
-              title="Eliminar"
-              onClick={(e) => { e.stopPropagation(); requestDelete(d); }}
-              className="rounded-lg p-1.5"
-              style={{ background: "var(--brand-50)", color: RED }}
-            >
-              <Trash2 size={15} />
-            </button>
+          {mostrarEliminados ? (
+            isAdmin && (
+              <button
+                title="Reactivar"
+                onClick={(e) => { e.stopPropagation(); handleReactivar(d); }}
+                className="rounded-lg p-1.5"
+                style={{ background: "var(--success-50)", color: "var(--success-700)" }}
+              >
+                <RotateCcw size={15} />
+              </button>
+            )
+          ) : (
+            <>
+              {permisosDonaciones.editar && (
+                <button
+                  title="Editar"
+                  onClick={(e) => { e.stopPropagation(); setEditTarget(d); setShowForm(true); }}
+                  className="rounded-lg p-1.5"
+                  style={{ background: "var(--info-50)", color: "var(--info-700)" }}
+                >
+                  <Pencil size={15} />
+                </button>
+              )}
+              {permisosDonaciones.eliminar && (
+                <button
+                  title="Eliminar"
+                  onClick={(e) => { e.stopPropagation(); requestDelete(d); }}
+                  className="rounded-lg p-1.5"
+                  style={{ background: "var(--brand-50)", color: RED }}
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </>
           )}
         </div>
       ),
@@ -1064,6 +1102,13 @@ export function DonacionesPage() {
                 </button>
               ))}
             </div>
+
+            <FiltroEliminados
+              visible={isAdmin}
+              checked={mostrarEliminados}
+              onChange={(v) => { setMostrarEliminados(v); setPage(1); }}
+              label="Papelera (eliminadas)"
+            />
           </div>
         }
       />
@@ -1082,7 +1127,8 @@ export function DonacionesPage() {
         <DetailModal
           donacion={viewTarget}
           onClose={() => setViewTarget(null)}
-          onEdit={permisosDonaciones.editar ? () => { setEditTarget(viewTarget); setViewTarget(null); setShowForm(true); } : undefined}
+          onEdit={!mostrarEliminados && permisosDonaciones.editar ? () => { setEditTarget(viewTarget); setViewTarget(null); setShowForm(true); } : undefined}
+          onReactivar={mostrarEliminados && isAdmin ? () => handleReactivar(viewTarget) : undefined}
         />
       )}
         </>

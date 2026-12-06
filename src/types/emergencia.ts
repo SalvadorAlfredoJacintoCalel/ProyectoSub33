@@ -63,6 +63,7 @@ export interface Emergencia {
   unidadAsignadaId?: number | null;
   unidadAsignadaNombre?: string | null;
   vehiculoId?: number | null;
+  kilometrajeRecorrido?: number | null;
   formuladoPorId?: string | null;
   creadoPorNombre?: string;
   resumen?: string | null;
@@ -85,9 +86,11 @@ export interface EmergenciaListItem {
   edad?: number | null;
   genero?: string;
   ubicacion: string;
+  tipoEmergenciaId?: number | null;
   hospitalDestinoNombre?: string | null;
   unidadAsignadaNombre?: string | null;
   vehiculoId?: number | null;
+  kilometrajeRecorrido?: number | null;
   estado: EstadoEmergencia;
   tiposAsistencia: string[];
   formuladoPorId?: string | null;
@@ -114,6 +117,7 @@ export interface EmergenciaCreate {
   estadoEntrega?: string;
   unidadAsignadaId?: number;
   vehiculoId?: number;
+  kilometrajeRecorrido?: number;
   formuladoPorId?: string | null;
   creadoPorNombre?: string;
   resumen?: string;
@@ -142,6 +146,7 @@ export interface EmergenciaUpdate {
   estadoEntrega?: string;
   unidadAsignadaId?: number;
   vehiculoId?: number;
+  kilometrajeRecorrido?: number;
   formuladoPorId?: string | null;
   creadoPorNombre?: string;
   resumen?: string;

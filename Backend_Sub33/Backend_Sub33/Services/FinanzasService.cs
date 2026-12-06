@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Backend_Sub33.Common;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Finanzas;
@@ -29,11 +30,10 @@ namespace Backend_Sub33.Services
 
         private System.Data.Common.DbConnection AbrirConexion()
         {
-            var connection = _context.Database.GetDbConnection();
-            if (connection.State != ConnectionState.Open)
-            {
-                connection.Open();
-            }
+            var connectionString = _context.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+            var connection = new NpgsqlConnection(connectionString);
+            connection.Open();
             return connection;
         }
 
@@ -138,6 +138,15 @@ namespace Backend_Sub33.Services
                     parameters.Add("Busqueda", $"%{filtros.Busqueda}%");
                 }
 
+                if (filtros.IncluirEliminados)
+                {
+                    where.Add("eliminado_en IS NOT NULL");
+                }
+                else
+                {
+                    where.Add("eliminado_en IS NULL");
+                }
+
                 var whereClause = string.Join(" AND ", where);
 
                 var total = await connection.ExecuteScalarAsync<int>(
@@ -197,7 +206,7 @@ namespace Backend_Sub33.Services
             {
                 using var connection = AbrirConexion();
 
-                var where = new List<string> { "1=1" };
+                var where = new List<string> { "1=1", "eliminado_en IS NULL" };
                 var parameters = new DynamicParameters();
 
                 if (desde.HasValue)
@@ -335,29 +344,52 @@ namespace Backend_Sub33.Services
             }
         }
 
-        public async Task<ServiceResult> EliminarTransaccionAsync(long id)
+    public async Task<ServiceResult> EliminarTransaccionAsync(long id)
+    {
+        try
         {
-            try
+            using var connection = AbrirConexion();
+
+            var existe = await connection.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM finanzas_transacciones WHERE transaccion_id = @Id", new { Id = id });
+            if (existe == 0)
             {
-                using var connection = AbrirConexion();
-
-                var existe = await connection.ExecuteScalarAsync<int>(
-                    "SELECT COUNT(*) FROM finanzas_transacciones WHERE transaccion_id = @Id", new { Id = id });
-                if (existe == 0)
-                {
-                    return ServiceResult.NotFound("Transacción no encontrada.");
-                }
-
-                await connection.ExecuteAsync(
-                    "DELETE FROM finanzas_transacciones WHERE transaccion_id = @Id", new { Id = id });
-
-                return ServiceResult.Success();
+                return ServiceResult.NotFound("Transacción no encontrada.");
             }
-            catch (Exception ex)
-            {
-                return ServiceResult.Internal($"Error al eliminar transacción: {ex.Message}");
-            }
+
+            await connection.ExecuteAsync(
+                "UPDATE finanzas_transacciones SET eliminado_en = CURRENT_TIMESTAMP WHERE transaccion_id = @Id", new { Id = id });
+
+            return ServiceResult.Success();
         }
+        catch (Exception ex)
+        {
+            return ServiceResult.Internal($"Error al eliminar transacción: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> ReactivarTransaccionAsync(long id)
+    {
+        try
+        {
+            using var connection = AbrirConexion();
+
+            var filas = await connection.ExecuteAsync(
+                "UPDATE finanzas_transacciones SET eliminado_en = NULL WHERE transaccion_id = @Id AND eliminado_en IS NOT NULL",
+                new { Id = id });
+
+            if (filas == 0)
+            {
+                return ServiceResult.NotFound("Transacción no encontrada o no está eliminada.");
+            }
+
+            return ServiceResult.Success();
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult.Internal($"Error al reactivar transacción: {ex.Message}");
+        }
+    }
 
         public async Task<ServiceResult<TransaccionDto>> CrearGastoDesdeMantenimientoAsync(
             int mantenimientoId, decimal costo, string descripcion, Guid responsableId, string responsableNombre)

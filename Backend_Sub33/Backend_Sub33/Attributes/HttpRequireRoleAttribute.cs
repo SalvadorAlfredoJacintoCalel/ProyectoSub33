@@ -30,11 +30,25 @@ public class HttpRequireRoleAttribute : AuthorizeAttribute, IAuthorizationFilter
             return;
         }
 
-        bool tieneRol = usuario.Claims.Any(c => c.Type == ClaimTypes.Role && c.Value == _rol);
+        bool tieneRol = usuario.Claims.Any(c => c.Type == ClaimTypes.Role && RolCoincide(c.Value, _rol));
 
         if (!tieneRol)
         {
             context.Result = new ForbidResult();
         }
+    }
+
+    // Acepta "Admin" y "Administrador" como equivalentes (la BD usa "Admin"
+    // en algunas instalaciones y "Administrador" en otras).
+    private static bool RolCoincide(string? claim, string requerido)
+    {
+        if (string.IsNullOrWhiteSpace(claim)) return false;
+        if (string.Equals(claim, requerido, StringComparison.OrdinalIgnoreCase)) return true;
+
+        static bool EsAdmin(string valor) =>
+            valor.Equals("admin", StringComparison.OrdinalIgnoreCase) ||
+            valor.Equals("administrador", StringComparison.OrdinalIgnoreCase);
+
+        return EsAdmin(claim) && EsAdmin(requerido);
     }
 }

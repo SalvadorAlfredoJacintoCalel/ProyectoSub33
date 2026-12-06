@@ -11,14 +11,18 @@ import {
   type ReactNode,
 } from "react";
 import { Modal } from "@/app/components/ui/modal";
+import { useAlert } from "@/app/components/ui/AlertSystem";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError, crearCatalogo, getCatalogo } from "@/services/configuracionService";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import type {
   CatalogoItem,
   EstadoOperativo,
@@ -132,6 +136,8 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const { user } = useAuth();
+  const { toast } = useAlert();
+  const submitLock = useSubmitLock();
   const baselineRef = useRef<FormState>(EMPTY);
   const draftKey = vehiculo ? `vehiculo.edit.${vehiculo.vehiculoId}` : "vehiculo.create";
   const dirty = useMemo(
@@ -180,7 +186,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
   };
 
   const esDonado = form.origen === "Donado";
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = guatemalaTodayISO();
   const opcionesLlantas = LLANTAS.includes(form.condicionLlantas) || !form.condicionLlantas
     ? LLANTAS.map((v) => ({ value: v, label: v }))
     : [...LLANTAS.map((v) => ({ value: v, label: v })), { value: form.condicionLlantas, label: form.condicionLlantas }];
@@ -215,6 +221,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
+    if (!submitLock.tryLock()) return;
     setSaving(true);
     try {
       let tipoId: number | null = null;
@@ -258,8 +265,11 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
       await onSubmit(payload);
       clear();
       onClose();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "No se pudo guardar el vehículo. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
+      submitLock.unlock();
     }
   }
 

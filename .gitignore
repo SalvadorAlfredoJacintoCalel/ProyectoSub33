@@ -6,12 +6,17 @@ dist/
 bin/
 obj/
 publish/
+.vs/
+*.user
 
 # ── IDE / sistema ──
-.vs/
 .vscode/
-*.user
+.idea/
 Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln.docstates
 
 # ── Certificados locales (NUNCA subir) ──
 *.pfx
@@ -21,21 +26,32 @@ Thumbs.db
 *.log
 *.err.log
 
-# ── Variables de entorno (NUNCA subir secretos) ──
+# ── Variables de entorno y configuración local (NUNCA subir secretos) ──
 .env
 .env.*
-!.env.example
-
-# ── Config local con secretos (SMTP, conexión, etc.) — NO subir a git ──
-# Regla de base: cualquier appsettings de entorno puede llevar credenciales.
-# Solo se conserva appsettings.json (sin secretos).
 **/appsettings.Development.json
 **/appsettings.Production.json
 **/appsettings.Staging.json
 **/appsettings.Local.json
 
-# ── Dump de base de datos (contiene datos reales, NO subir) ──
+# ── Documentación y notas internas (no forman parte del código puro) ──
+*.md
+!README.md
+*.doc
+*.docx
+*.pdf
+*.txt
+CAMBIOS_SISTEMA.md
+
+# ── Scripts auxiliares y respaldos de base de datos (NUNCA subir) ──
+*.sql
+*.dump
+*.backup
+*.db
+*.sqlite
+*.sqlite3
+docs/
+scripts/
 init.sql
 datos_sub33.sql
-*.dump
-*.sql.backup
+backup_*.dump

@@ -190,7 +190,7 @@ export const getPersonal = async (
 ): Promise<PersonalPaginated> => {
   try {
     const res = await apiClient.get<BackendEnvelope<PersonalPaginated> | PersonalResponse[]>("/personal", { params, signal });
-    const payload = res.data;
+    const payload = Array.isArray(res) ? res : res.data;
     if (Array.isArray(payload)) {
       return { items: payload, total: payload.length, totalPaginas: 1, pagina: 1, tamanio: payload.length };
     }

@@ -1,9 +1,10 @@
 ﻿import { useState, useEffect } from "react";
-import { Plus, Pencil, Trash2, DollarSign, Receipt, Printer } from "lucide-react";
+import { Plus, Pencil, Trash2, DollarSign, Receipt, Printer, RotateCcw } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { Badge, type BadgeVariant } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { Drawer } from "@/app/components/ui/drawer";
 import { useFinanzas } from "@/hooks/useFinanzas";
 import { useDataChanged } from "@/hooks/useDataChanged";
@@ -64,9 +65,10 @@ export function FinanzasPage() {
   const [editTarget, setEditTarget] = useState<Transaccion | null>(null);
   const [saving, setSaving] = useState(false);
   const [detailTarget, setDetailTarget] = useState<Transaccion | null>(null);
+  const [mostrarEliminados, setMostrarEliminados] = useState(false);
 
   const { user } = useAuth();
-  const { finanzas } = usePermisos();
+  const { finanzas, isAdmin } = usePermisos();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
   const printDetail = usePrintDetail({
@@ -129,6 +131,7 @@ export function FinanzasPage() {
       fechaDesde: filtros.fechaDesde || undefined,
       fechaHasta: filtros.fechaHasta || undefined,
       busqueda: filtros.busqueda || undefined,
+      incluirEliminados: mostrarEliminados,
     });
     loadResumen(filtros.fechaDesde || undefined, filtros.fechaHasta || undefined);
   };
@@ -142,11 +145,12 @@ export function FinanzasPage() {
         fechaDesde: filtros.fechaDesde || undefined,
         fechaHasta: filtros.fechaHasta || undefined,
         busqueda: filtros.busqueda || undefined,
+        incluirEliminados: mostrarEliminados,
       });
       loadResumen(filtros.fechaDesde || undefined, filtros.fechaHasta || undefined);
     }, 300);
     return () => clearTimeout(timer);
-  }, [page, filtros, loadTransacciones, loadResumen]);
+  }, [page, filtros, mostrarEliminados, loadTransacciones, loadResumen]);
 
   useDataChanged("finanzas", () => {
     recargar();
@@ -211,6 +215,17 @@ export function FinanzasPage() {
       recargar();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Error al eliminar");
+    }
+  }
+
+  async function handleReactivar(t: Transaccion) {
+    try {
+      await finanzasService.reactivarTransaccion(t.transaccionId);
+      toast.success("Transacción reactivada.");
+      setDetailTarget(null);
+      recargar();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al reactivar");
     }
   }
 
@@ -319,7 +334,17 @@ export function FinanzasPage() {
         emptyIcon={Receipt}
         emptyTitle="No se encontraron registros"
         emptyDescription="Ajuste los filtros o registre una nueva transacción."
-        toolbar={<FinanzasFilters filtros={filtros} onChange={handleFiltrosChange} />}
+        toolbar={
+          <div className="flex flex-wrap items-end gap-2">
+            <FinanzasFilters filtros={filtros} onChange={handleFiltrosChange} />
+            <FiltroEliminados
+              visible={isAdmin}
+              checked={mostrarEliminados}
+              onChange={(v) => { setMostrarEliminados(v); setPage(1); }}
+              label="Papelera (eliminadas)"
+            />
+          </div>
+        }
       />
 
       <TransaccionModal
@@ -350,15 +375,25 @@ export function FinanzasPage() {
             <Button variant="outline" onClick={() => void printDetail.print()}>
               <Printer size={15} /> Imprimir
             </Button>
-            {finanzas.eliminar && (
-              <Button variant="brand-outline" onClick={() => detailTarget && requestDelete(detailTarget)}>
-                <Trash2 size={15} /> Eliminar
-              </Button>
-            )}
-            {finanzas.editar && (
-              <Button variant="brand" onClick={handleEditFromDetail}>
-                <Pencil size={15} /> Editar
-              </Button>
+            {mostrarEliminados ? (
+              isAdmin && (
+                <Button variant="brand" onClick={() => detailTarget && handleReactivar(detailTarget)}>
+                  <RotateCcw size={15} /> Reactivar
+                </Button>
+              )
+            ) : (
+              <>
+                {finanzas.eliminar && (
+                  <Button variant="brand-outline" onClick={() => detailTarget && requestDelete(detailTarget)}>
+                    <Trash2 size={15} /> Eliminar
+                  </Button>
+                )}
+                {finanzas.editar && (
+                  <Button variant="brand" onClick={handleEditFromDetail}>
+                    <Pencil size={15} /> Editar
+                  </Button>
+                )}
+              </>
             )}
           </div>
         }

@@ -41,6 +41,7 @@ export type CatalogoTipo =
   | "roles"
   | "tipos-emergencia"
   | "hospitales"
+  | "tipos-asistencia"
   | "tipos-unidad"
   | "roles-servicio"
   | "tipos-mantenimiento"

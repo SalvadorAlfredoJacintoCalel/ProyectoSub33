@@ -7,8 +7,9 @@ import { Shield, ChevronDown, Bell, Camera, UserCircle, LogOut, CheckCircle2, Me
 import { useAuth } from "@/context/AuthContext";
 import { ROLE_LABELS, ROLE_BADGE } from "@/constants/roles";
 import type { UserRole } from "@/constants/roles";
-
-const NOTIFICATIONS = [] as const;
+import { notificacionesService } from "@/services/notificacionesService";
+import type { Notificacion } from "@/types/notificaciones";
+import { SolicitudesEdicionAdminModal } from "@/app/components/SolicitudesEdicionAdminModal";
 
 interface TopbarProps {
   currentPageLabel: string;
@@ -42,6 +43,9 @@ export function Topbar({
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileDropOpen, setProfileDropOpen] = useState(false);
   const [roleDropOpen, setRoleDropOpen] = useState(false);
+  const [solicitudesOpen, setSolicitudesOpen] = useState(false);
+  const [notificaciones, setNotificaciones] = useState<Notificacion[]>([]);
+  const [noLeidas, setNoLeidas] = useState(0);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileDRef = useRef<HTMLDivElement>(null);
@@ -49,6 +53,32 @@ export function Topbar({
   const avatarInput = useRef<HTMLInputElement>(null);
 
   const isHidden = isDrawerOpen || isModalOpen;
+
+  useEffect(() => {
+    let mounted = true;
+    notificacionesService
+      .getNotificaciones()
+      .then((r) => {
+        if (mounted) {
+          setNotificaciones(r.items ?? []);
+          setNoLeidas(r.noLeidas ?? 0);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  async function handleMarcarTodas() {
+    try {
+      await notificacionesService.marcarTodasLeidas();
+      setNoLeidas(0);
+      setNotificaciones((prev) => prev.map((n) => ({ ...n, leida: true })));
+    } catch {
+      // Silencioso: la campana no debe interrumpir al usuario.
+    }
+  }
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -143,6 +173,19 @@ export function Topbar({
         )}
       </div>
 
+      {role === "admin" && (
+        <button
+          type="button"
+          onClick={() => setSolicitudesOpen(true)}
+          aria-label="Solicitudes de edición"
+          className="relative flex items-center justify-center p-2 rounded-xl mr-1 transition-colors"
+          onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--bg-hover)")}
+          onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "")}
+        >
+          <Shield style={{ width: 17, height: 17, color: "var(--text-2)" }} />
+        </button>
+      )}
+
       <div ref={notifRef} className="relative hidden sm:block">
         <button
           onClick={() => setNotifOpen((o) => !o)}
@@ -156,7 +199,14 @@ export function Topbar({
           }}
         >
           <Bell style={{ width: 17, height: 17, color: notifOpen ? "var(--brand-600)" : "var(--text-2)" }} />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full animate-pulse" style={{ background: "var(--brand-600)" }} />
+          {noLeidas > 0 && (
+            <span
+              className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center"
+              style={{ background: "var(--brand-600)" }}
+            >
+              {noLeidas > 99 ? "99+" : noLeidas}
+            </span>
+          )}
         </button>
         {notifOpen && (
           <div
@@ -167,36 +217,49 @@ export function Topbar({
                 Alertas
               </span>
               <span className="text-white text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--brand-600)" }}>
-                {NOTIFICATIONS.length}
+                {noLeidas}
               </span>
             </div>
             <div className="max-h-96 overflow-y-auto">
-              {NOTIFICATIONS.map((n) => (
-                <div
-                  key={n.id}
-                  className="flex items-start gap-3 px-5 py-3.5 border-b transition-colors cursor-default"
-                  style={{ borderColor: "var(--divider)" }}
-                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--bg-hover)")}
-                  onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "")}
-                >
-                  <div className="w-2 h-2 rounded-full mt-1.5 shrink-0" style={{ background: (n as { dot: string }).dot }} />
-                  <div className="min-w-0">
-                    <p className="font-bold text-[12px] leading-tight" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-1)" }}>
-                      {(n as { title: string }).title}
-                    </p>
-                    <p className="text-[11px] mt-0.5 truncate" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-2)" }}>
-                      {(n as { body: string }).body}
-                    </p>
-                    <p className="text-[10px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-3)" }}>
-                      {(n as { time: string }).time}
-                    </p>
+              {notificaciones.length === 0 ? (
+                <p className="px-5 py-8 text-center text-[12px]" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-3)" }}>
+                  No tienes alertas pendientes.
+                </p>
+              ) : (
+                notificaciones.map((n) => (
+                  <div
+                    key={n.notificacionId}
+                    className="flex items-start gap-3 px-5 py-3.5 border-b transition-colors"
+                    style={{ borderColor: "var(--divider)", background: n.leida ? undefined : "var(--brand-50)" }}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--bg-hover)")}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = n.leida ? "var(--brand-50)" : "")}
+                  >
+                    <div
+                      className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                      style={{ background: n.leida ? "var(--border)" : "var(--brand-600)" }}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bold text-[12px] leading-tight" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-1)" }}>
+                        {n.titulo}
+                      </p>
+                      <p className="text-[11px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-2)" }}>
+                        {n.mensaje}
+                      </p>
+                      <p className="text-[10px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-3)" }}>
+                        {new Date(n.createdAt).toLocaleString()}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
             <div className="px-5 py-3">
-              <button className="w-full text-center font-bold text-[11px] tracking-wide uppercase transition-opacity hover:opacity-70" style={{ fontFamily: "Inter, sans-serif", color: "var(--brand-600)" }}>
-                Ver todas
+              <button
+                onClick={handleMarcarTodas}
+                className="w-full text-center font-bold text-[11px] tracking-wide uppercase transition-opacity hover:opacity-70"
+                style={{ fontFamily: "Inter, sans-serif", color: "var(--brand-600)" }}
+              >
+                Marcar todas como leídas
               </button>
             </div>
           </div>
@@ -273,6 +336,8 @@ export function Topbar({
           </div>
         )}
       </div>
+
+      <SolicitudesEdicionAdminModal open={solicitudesOpen} onClose={() => setSolicitudesOpen(false)} />
     </motion.header>
   );
 }

@@ -13,7 +13,7 @@ const API_BASE = "/finanzas";
 
 export const finanzasService = {
   getTransacciones: async (filtros: TransaccionFiltros): Promise<TransaccionListResponse> => {
-    const params: Record<string, string | number> = {
+    const params: Record<string, string | number | boolean> = {
       pagina: filtros.pagina,
       tamanio: filtros.tamanio,
     };
@@ -21,6 +21,7 @@ export const finanzasService = {
     if (filtros.fechaDesde) params.fechaDesde = filtros.fechaDesde;
     if (filtros.fechaHasta) params.fechaHasta = filtros.fechaHasta;
     if (filtros.busqueda) params.busqueda = filtros.busqueda;
+    if (filtros.incluirEliminados) params.incluirEliminados = true;
 
     const res = await apiClient.get<ApiEnvelope<TransaccionListResponse>>(API_BASE, { params });
     return res.data;
@@ -47,6 +48,10 @@ export const finanzasService = {
 
   deleteTransaccion: async (id: number): Promise<void> => {
     await apiClient.delete<ApiEnvelope<unknown>>(`${API_BASE}/${id}`);
+  },
+
+  reactivarTransaccion: async (id: number): Promise<void> => {
+    await apiClient.post<ApiEnvelope<unknown>>(`${API_BASE}/${id}/reactivar`, {});
   },
 
   crearGastoDesdeMantenimiento: async (

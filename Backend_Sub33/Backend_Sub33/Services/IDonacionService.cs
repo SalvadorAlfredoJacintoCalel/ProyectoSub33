@@ -11,4 +11,5 @@ public interface IDonacionService
     Task<ServiceResult<DonacionDto>> UpdateAsync(int id, DonacionUpdateDto dto);
     Task<ServiceResult> ChangeEstadoAsync(int id, string estado);
     Task<ServiceResult> DeleteAsync(int id);
+    Task<ServiceResult> ReactivarAsync(int id);
 }

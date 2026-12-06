@@ -6,7 +6,8 @@ export type DataModule =
   | "donaciones"
   | "inventario"
   | "seguridad"
-  | "dashboard";
+  | "dashboard"
+  | "notificaciones";
 
 export const DATA_CHANGED_EVENT = "sub33:data-changed";
 

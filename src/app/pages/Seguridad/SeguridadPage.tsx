@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Shield, Lock, Plus, X, Pencil, Trash2, Save, ChevronDown } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertContext";
 import { Button } from "@/app/components/ui/button";
 import { DataTable } from "@/app/components/ui/data-table";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import {
   getParametros,
   guardarParametros,
@@ -24,6 +26,7 @@ import {
   type CatalogoTipo,
   type CatalogoItem,
 } from "../../../services/configuracionService";
+import { FIRMAS_OFICIALES, FIRMA_CLAVES } from "@/app/components/print/firmasOficiales";
 import {
   listarPermisosPorRol,
   listarPermisosPorUsuario,
@@ -36,6 +39,7 @@ import {
 } from "@/services/seguridadService";
 import { actualizarAccesoSistema } from "../../../services/personalService";
 import { emitDataChanged } from "@/services/refresh/dataRefresh";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { useDataChanged } from "@/hooks/useDataChanged";
 
 const RED = "var(--red)";
@@ -73,8 +77,9 @@ const PARAMETROS_PREDEFINIDOS: { clave: string; label: string; required: boolean
 const CATALOGOS_OPCIONES: { key: CatalogoTipo; label: string }[] = [
   { key: "rangos", label: "Rangos" },
   { key: "roles", label: "Roles del Sistema" },
-  { key: "tipos-emergencia", label: "Tipos de Emergencia" },
+  { key: "tipos-emergencia", label: "Tipos de Servicio" },
   { key: "hospitales", label: "Hospitales" },
+  { key: "tipos-asistencia", label: "Tipos de Asistencia" },
   { key: "tipos-unidad", label: "Tipos de Unidad" },
   { key: "roles-servicio", label: "Roles de Servicio" },
   { key: "tipos-mantenimiento", label: "Tipos de Mantenimiento" },
@@ -189,19 +194,20 @@ function inputStyle(hasError = false): React.CSSProperties {
 }
 
 function Modal({ children, width = 440, onClose }: { children: ReactNode; width?: number; onClose: () => void }) {
-  return (
+  return createPortal(
     <div
-      style={{ position: "fixed", inset: 0, background: "radial-gradient(circle at center, rgba(211,47,47,0.12), transparent 70%), rgba(0,0,0,0.55)", backdropFilter: "blur(24px)", WebkitBackdropFilter: "blur(24px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: "var(--z-modal)", padding: 16 }}
+      style={{ position: "fixed", inset: 0, background: "radial-gradient(circle at center, rgba(211,47,47,0.12), transparent 70%), rgba(0,0,0,0.55)", backdropFilter: "blur(24px)", WebkitBackdropFilter: "blur(24px)", display: "flex", alignItems: "flex-start", justifyContent: "center", zIndex: "var(--z-modal)", padding: 16, overflowY: "auto" }}
       onClick={onClose}
     >
       <div
         className="animate-morph-enter"
-        style={{ background: "var(--bg-card)", borderRadius: 16, padding: 24, width, maxWidth: `min(calc(100vw - 2rem), ${width}px)`, boxShadow: "var(--elevation-brand-3)" }}
+        style={{ background: "var(--bg-card)", borderRadius: 16, padding: 24, width, maxWidth: `min(calc(100vw - 2rem), ${width}px)`, maxHeight: "90vh", overflowY: "auto", margin: "auto", boxShadow: "var(--elevation-brand-3)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -287,6 +293,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [usuarios, setUsuarios] = useState<UsuarioConfig[]>([]);
   const [roles, setRoles] = useState<RolItem[]>([]);
   const [loadingUsuarios, setLoadingUsuarios] = useState(true);
+  const [mostrarUsuariosInactivos, setMostrarUsuariosInactivos] = useState(false);
 
   const [modalUsername, setModalUsername] = useState<UsuarioConfig | null>(null);
   const [nuevoUsername, setNuevoUsername] = useState("");
@@ -473,7 +480,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   };
 
   const parametrosExtra = parametros.filter(
-    (p) => !PARAMETROS_PREDEFINIDOS.some((pre) => pre.clave === p.clave)
+    (p) => !PARAMETROS_PREDEFINIDOS.some((pre) => pre.clave === p.clave) && !FIRMA_CLAVES.includes(p.clave)
   );
 
   const handleGuardarParametros = async () => {
@@ -593,7 +600,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       emitDataChanged("seguridad", "personal", "emergencias", "vehiculos", "inventario");
       await cargarCatalogo(catalogoTipo);
     } catch (error) {
-      toast.error("Error al eliminar el catálogo.");
+      toast.error(getErrorMessage(error, "No se pudo eliminar el registro. Es posible que tenga registros asociados en otros módulos."));
     }
   };
 
@@ -921,11 +928,54 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                 ))}
               </div>
             )}
+
+            <div style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 20 }}>
+              <p style={{ fontSize: 15, fontWeight: 800, color: "var(--text-1)", margin: "0 0 4px" }}>Directiva / Firmas Oficiales</p>
+              <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>Cargos de la directiva para las impresiones de Servicios, Cupones e Inventario (se actualizan cada 12 meses).</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {FIRMAS_OFICIALES.map((f) => (
+                  <div key={f.clave} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                    <Field label={`${f.cargo} — Nombre`}>
+                      <input
+                        type="text"
+                        value={getValor(f.clave)}
+                        onChange={(e) => setValor(f.clave, e.target.value)}
+                        placeholder={f.defaultNombre}
+                        style={inputStyle()}
+                      />
+                    </Field>
+                    <Field label="No. de Registro (opcional)">
+                      <input
+                        type="text"
+                        value={getValor(f.regClave)}
+                        onChange={(e) => setValor(f.regClave, e.target.value)}
+                        placeholder="Registro"
+                        style={inputStyle()}
+                      />
+                    </Field>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop: 20 }}>
+                <Button variant="brand" onClick={handleGuardarParametros}>
+                  <Save size={14} /> Guardar Firmas
+                </Button>
+              </div>
+            </div>
           </div>
         )}
 
         {/* ── Tab 3: Usuarios y Roles ── */}
         {activeTab === "usuarios" && (
+          <>
+          <div className="mb-3 flex justify-end">
+            <FiltroEliminados
+              visible={userRole === "admin"}
+              checked={mostrarUsuariosInactivos}
+              onChange={setMostrarUsuariosInactivos}
+              label="Papelera (usuarios inactivos)"
+            />
+          </div>
           <DataTable<UsuarioConfig>
             columns={[
               { key: "nombre", header: "Nombre Completo", cell: (u) => <span className="font-semibold" style={{ color: "var(--text-1)" }}>{u.nombreCompleto}</span> },
@@ -978,13 +1028,14 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                 )
               },
             ]}
-            data={usuarios}
+            data={mostrarUsuariosInactivos ? usuarios.filter((u) => !u.estado) : usuarios}
             getRowKey={(u) => u.usuarioId}
             loading={loadingUsuarios}
             emptyIcon={Shield}
             emptyTitle="No hay usuarios registrados"
             emptyDescription="Los usuarios del sistema aparecerán aquí."
           />
+          </>
         )}
 
         {/* ── Tab 4: Matriz de Permisos ── */}

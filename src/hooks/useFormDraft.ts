@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   clearDraftKey,
+  DRAFT_SCHEMA_VERSION,
   emitDraftsChanged,
   readDraftMeta,
   readDraftValue,
@@ -23,6 +24,8 @@ export interface UseFormDraftOptions {
   entityId?: string | null;
   username?: string | null;
   dirty?: boolean;
+  /** Versión del esquema del borrador; si no coincide se descarta al restaurar. */
+  version?: number;
 }
 
 function readSavedAt(storageKey: string): number | null {
@@ -34,8 +37,9 @@ export function useFormDraft<T>(
   options: UseFormDraftOptions
 ): FormDraftState<T> {
   const { module, label, entityId = null, username = null, dirty = true } = options;
+  const version = options.version ?? DRAFT_SCHEMA_VERSION;
 
-  const [draft, setDraft] = useState<T | null>(() => readDraftValue<T>(storageKey));
+  const [draft, setDraft] = useState<T | null>(() => readDraftValue<T>(storageKey, version));
   const [savedAt, setSavedAt] = useState<number | null>(() => readSavedAt(storageKey));
   const [online, setOnline] = useState<boolean>(
     () => typeof navigator === "undefined" || navigator.onLine
@@ -65,9 +69,9 @@ export function useFormDraft<T>(
 
   // Recarga el borrador cuando cambia la clave (p. ej. edición de otro registro).
   useEffect(() => {
-    setDraft(readDraftValue<T>(storageKey));
+    setDraft(readDraftValue<T>(storageKey, version));
     setSavedAt(readSavedAt(storageKey));
-  }, [storageKey]);
+  }, [storageKey, version]);
 
   const write = useCallback(
     (value: T, now: number) => {
@@ -79,10 +83,11 @@ export function useFormDraft<T>(
         entityId: opts.entityId,
         username: opts.username,
         updatedAt: now,
+        version,
       };
       writeDraftValue(storageKey, value, meta);
     },
-    [storageKey]
+    [storageKey, version]
   );
 
   const flush = useCallback(() => {

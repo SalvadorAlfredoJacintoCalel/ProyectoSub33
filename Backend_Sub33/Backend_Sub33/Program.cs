@@ -9,13 +9,24 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.Data;
+using Backend_Sub33.Helpers;
 using Backend_Sub33.Services;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // 1. Base de datos PostgreSQL
+// Se fija la zona horaria de la sesión a America/Guatemala para que
+// CURRENT_TIMESTAMP / CURRENT_DATE (y la lectura/escritura de fechas) reflejen
+// la hora oficial de Guatemala, sin depender de la zona del servidor (EE. UU./UTC).
+var connectionString = new NpgsqlConnectionStringBuilder(
+    builder.Configuration.GetConnectionString("PostgreSQL"))
+{
+    Timezone = GuatemalaTime.ZoneId
+}.ConnectionString;
+
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("PostgreSQL")));
+    options.UseNpgsql(connectionString));
 
 // 1.1 Servicios de negocio (DI)
 builder.Services.AddHttpContextAccessor();
@@ -32,6 +43,8 @@ builder.Services.AddScoped<IDonacionLibroService, DonacionLibroService>();
 builder.Services.AddScoped<IFinanzasService, FinanzasService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddScoped<INotificacionService, NotificacionService>();
+builder.Services.AddScoped<ISolicitudEdicionService, SolicitudEdicionService>();
 builder.Services.AddScoped<ActionLogFilter>();
 
 // Dapper: mapear columnas snake_case (servicio_id) a propiedades PascalCase (ServicioId)

@@ -1,16 +1,24 @@
 using System.Security.Claims;
 using Backend_Sub33.Data;
-using Backend_Sub33.Models.Entities;
+using Backend_Sub33.Helpers;
+using Dapper;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Backend_Sub33.Attributes;
 
 /// <summary>
-/// Registra en <see cref="BitacoraAccion"/> cada petición mutante (POST/PUT/PATCH/DELETE)
+/// Registra en <c>bitacora_acciones</c> cada petición mutante (POST/PUT/PATCH/DELETE)
 /// autenticada y exitosa, para auditoría de acciones por usuario.
 /// No registra cuerpos de petición (evita exponer contraseñas/tokens).
+///
+/// La escritura usa una conexión propia e independiente (Dapper) para no depender
+/// de la conexión compartida del <see cref="AppDbContext"/>: algunos servicios
+/// Dapper la cierran/desechan al terminar, y reutilizarla aquí provocaba
+/// <c>ObjectDisposedException</c>.
 /// </summary>
 public class ActionLogFilter : IAsyncActionFilter
 {
@@ -79,21 +87,40 @@ public class ActionLogFilter : IAsyncActionFilter
 
         try
         {
-            _context.BitacoraAcciones.Add(new BitacoraAccion
+            // Se obtiene solo la cadena de conexión del DbContext (no la conexión),
+            // de modo que una conexión cerrada/desechada por un servicio no afecte
+            // el registro de auditoría.
+            var connectionString = _context.Database.GetConnectionString();
+            if (string.IsNullOrWhiteSpace(connectionString))
             {
-                UsuarioId = usuarioId,
-                UsuarioNombre = username,
-                Metodo = method.ToUpperInvariant(),
-                Ruta = path,
-                Modulo = modulo,
-                Accion = accion,
-                FechaHora = DateTime.UtcNow
-            });
+                _logger.LogWarning(
+                    "No se registró la acción {Metodo} {Ruta}: cadena de conexión no disponible.",
+                    method, path);
+                return;
+            }
 
-            await _context.SaveChangesAsync();
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(http.RequestAborted);
+
+            await connection.ExecuteAsync(
+                @"INSERT INTO bitacora_acciones
+                    (usuario_id, usuario_nombre, metodo, ruta, modulo, accion, fecha_hora)
+                  VALUES
+                    (@UsuarioId, @UsuarioNombre, @Metodo, @Ruta, @Modulo, @Accion, @FechaHora)",
+                new
+                {
+                    UsuarioId = usuarioId,
+                    UsuarioNombre = username,
+                    Metodo = method.ToUpperInvariant(),
+                    Ruta = path,
+                    Modulo = modulo,
+                    Accion = accion,
+                    FechaHora = GuatemalaTime.Now,
+                });
         }
         catch (Exception ex)
         {
+            // La auditoría nunca debe romper la respuesta de la petición.
             _logger.LogError(ex, "No se pudo registrar la acción {Metodo} {Ruta}", method, path);
         }
     }

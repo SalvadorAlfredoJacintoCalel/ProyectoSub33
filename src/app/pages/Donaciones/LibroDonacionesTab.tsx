@@ -10,6 +10,8 @@ import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
@@ -147,7 +149,7 @@ export function LibroDonacionesTab() {
       setModalOpen(false);
       setEditTarget(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar el movimiento");
+      toast.error(getErrorMessage(e, "No se pudo guardar el movimiento. Revisa los datos e intenta de nuevo."));
       throw e;
     }
   }
@@ -162,7 +164,7 @@ export function LibroDonacionesTab() {
       await eliminarMovimiento(m.movimientoId);
       toast.success("Movimiento eliminado");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo eliminar el movimiento");
+      toast.error(getErrorMessage(e, "No se pudo eliminar el movimiento. Intenta de nuevo."));
     }
   }
 
@@ -496,6 +498,7 @@ function MovimientoModal({
   const [saving, setSaving] = useState(false);
   const { toast } = useAlert();
   const { user } = useAuth();
+  const submitLock = useSubmitLock();
   const draftKey = movimiento
     ? `libro-donaciones.edit.${movimiento.movimientoId}`
     : "libro-donaciones.create";
@@ -569,6 +572,11 @@ function MovimientoModal({
     e.preventDefault();
     if (!descripcion.trim()) return setError("La descripción es obligatoria.");
     if (!fecha) return setError("La fecha es obligatoria.");
+    if (tipoDocumentoId && !tiposDocumento.some((t) => String(t.id) === tipoDocumentoId)) {
+      setTipoDocumentoId("");
+      return setError("El tipo de documento ya no está disponible. Vuelve a seleccionarlo.");
+    }
+    if (!submitLock.tryLock()) return;
     setError(null);
     setSaving(true);
     try {
@@ -587,10 +595,11 @@ function MovimientoModal({
         movimiento?.movimientoId,
       );
       clear();
-    } catch {
-      setError("No se pudo guardar el movimiento.");
+    } catch (e) {
+      setError(getErrorMessage(e, "No se pudo guardar el movimiento. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
+      submitLock.unlock();
     }
   }
 

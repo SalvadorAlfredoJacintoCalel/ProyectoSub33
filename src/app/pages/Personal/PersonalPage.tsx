@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Plus, Search, Users, UserCheck, UserX, ChevronDown, Printer, Pencil, History, FileText, Info, AlertTriangle, Mail } from "lucide-react";
+import { Plus, Search, Users, UserCheck, UserX, ChevronDown, Printer, Pencil, History, FileText, Info, AlertTriangle, Mail, RotateCcw } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { PersonalForm } from "@/app/pages/Personal/components/PersonalForm";
 import { Drawer } from "@/app/components/ui/drawer";
@@ -8,6 +8,7 @@ import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { EmptyState } from "@/app/components/ui/empty-state";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import {
   getRangos,
   crearRango,
@@ -20,16 +21,20 @@ import {
   actualizarPersonal,
   eliminarPersonal,
   reenviarCredenciales,
+  cambiarEstadoPersonal,
   type CrearPersonalDto,
   type ActualizarPersonalDto,
 } from "../../../services/personalService";
 import type { Estado, Miembro, FormState, RangoItem, RolItem } from "@/types/personal";
 import { formatDate } from "@/utils/format";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import { emptyFormState, miembroToForm, personalResponseToForm, personalResponseToMiembro } from "@/utils/formHelpers";
 import { useAlert } from "@/app/components/ui/AlertContext";
 import { useAuth } from "@/context/AuthContext";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { usePermisos } from "@/hooks/usePermisos";
@@ -89,7 +94,7 @@ function MemberInfo({ member }: { member: Miembro }) {
 
 // ── Component ──────────────────────────────────────────────────────────────────
 export function PersonalPage() {
-  const { personal: permisosPersonal } = usePermisos();
+  const { personal: permisosPersonal, isAdmin } = usePermisos();
 
   const [members, setMembers] = useState<Miembro[]>([]);
   const [search, setSearch] = useState("");
@@ -149,8 +154,10 @@ export function PersonalPage() {
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const { toast, alert } = useAlert();
+  const submitLock = useSubmitLock();
 
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
+  const [rangos, setRangos] = useState<RangoItem[]>([]);
 
   const printList = usePrintList<Miembro>({
     titulo: "Reporte de Personal",
@@ -205,7 +212,6 @@ export function PersonalPage() {
           ]
         : [],
   });
-  const [rangos, setRangos] = useState<RangoItem[]>([]);
   const [roles, setRoles] = useState<RolItem[]>([]);
   const [isLoadingRangos, setIsLoadingRangos] = useState(true);
   const [isLoadingRoles, setIsLoadingRoles] = useState(true);
@@ -473,8 +479,7 @@ export function PersonalPage() {
       await reenviarCredenciales(selectedRecord.personalId);
       toast.success("Credenciales reenviadas al correo registrado.");
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "No se pudieron reenviar las credenciales.";
-      toast.error(msg);
+      toast.error(getErrorMessage(error, "No se pudieron reenviar las credenciales. Intenta de nuevo."));
     } finally {
       setReenviandoCredenciales(false);
     }
@@ -508,6 +513,9 @@ export function PersonalPage() {
     if (!form.contactoEmergencia.trim()) errs.contactoEmergencia = "Nombre del contacto requerido";
     if (!form.telEmergencia.trim()) errs.telEmergencia = "Teléfono de emergencia requerido";
     if (form.rangoId === 0) errs.rangoId = "Rango requerido";
+    if (form.rangoId && !rangos.some((r) => r.id === form.rangoId)) {
+      errs.rangoId = "El rango ya no existe. Vuelve a seleccionarlo.";
+    }
 
     let passwordsMismatch = false;
     if (credOpen) {
@@ -515,6 +523,9 @@ export function PersonalPage() {
       if (!form.correo.trim()) errs.correo = "Correo requerido";
       else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.correo.trim())) errs.correo = "Correo inválido";
       if (!form.rolId) errs.rolId = "Rol del sistema requerido";
+      else if (!roles.some((r) => r.id === form.rolId)) {
+        errs.rolId = "El rol ya no existe. Vuelve a seleccionarlo.";
+      }
       const passwordRequired = !editingId || !editingHasAccess;
       if (passwordRequired && form.contrasena.length < 8) errs.contrasena = "Mínimo 8 caracteres";
       const confirmRequired = passwordRequired || form.contrasena.length > 0;
@@ -553,7 +564,7 @@ export function PersonalPage() {
       fechaNacimiento: form.fechaNacimiento || null,
       rangoId: form.rangoId,
       codigoBombero: form.codigoBombero.trim(),
-      fechaIngreso: form.fechaIngreso || new Date().toISOString().split("T")[0],
+      fechaIngreso: form.fechaIngreso || guatemalaTodayISO(),
       telefono: form.telefono,
       estado: form.estado === "Activo",
       contactoEmergenciaNombre: form.contactoEmergencia,
@@ -569,6 +580,7 @@ export function PersonalPage() {
       };
     }
 
+    if (!submitLock.tryLock()) return;
     setSaving(true);
     try {
       if (editingId !== null) {
@@ -586,7 +598,7 @@ export function PersonalPage() {
       emitDataChanged("personal", "seguridad", "dashboard");
     } catch (error) {
       console.error("Error registrando personal:", error);
-      const msg = error instanceof Error ? error.message : "Error desconocido";
+      const msg = getErrorMessage(error, "No se pudo guardar el miembro. Revisa los datos e intenta de nuevo.");
       const isDuplicateError =
         msg.includes("duplicate") || msg.includes("duplicado") || msg.includes("DPI") ||
         msg.includes("username") || msg.includes("usuario") || msg.includes("correo") ||
@@ -594,6 +606,7 @@ export function PersonalPage() {
       toast.error(isDuplicateError ? "El DPI, nombre de usuario o correo ya se encuentra registrado." : msg);
     } finally {
       setSaving(false);
+      submitLock.unlock();
     }
   }
 
@@ -607,8 +620,20 @@ export function PersonalPage() {
       emitDataChanged("personal", "seguridad", "dashboard");
     } catch (error) {
       console.error("Error eliminando personal:", error);
-      const msg = error instanceof Error ? error.message : "Error desconocido";
-      toast.error(msg);
+      toast.error(getErrorMessage(error, "No se pudo desactivar el miembro. Intenta de nuevo."));
+    }
+  }
+
+  async function handleReactivarMiembro() {
+    if (!selectedRecord) return;
+    try {
+      await cambiarEstadoPersonal(selectedRecord.personalId, true);
+      toast.success("Miembro reactivado correctamente.");
+      closeDetail();
+      await Promise.all([fetchPersonal(), fetchEstadisticas()]);
+      emitDataChanged("personal", "seguridad", "dashboard");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "No se pudo reactivar el miembro. Intenta de nuevo."));
     }
   }
 
@@ -633,8 +658,7 @@ export function PersonalPage() {
       emitDataChanged("personal", "seguridad");
     } catch (error) {
       console.error("Error creando rango:", error);
-      const msg = error instanceof Error ? error.message : "Error desconocido";
-      toast.error(msg);
+      toast.error(getErrorMessage(error, "No se pudo crear el rango. Intenta de nuevo."));
     }
   }
 
@@ -659,8 +683,7 @@ export function PersonalPage() {
       emitDataChanged("personal", "seguridad");
     } catch (error) {
       console.error("Error creando rol:", error);
-      const msg = error instanceof Error ? error.message : "Error desconocido";
-      toast.error(msg);
+      toast.error(getErrorMessage(error, "No se pudo crear el rol. Intenta de nuevo."));
     }
   }
 
@@ -928,6 +951,13 @@ export function PersonalPage() {
                 </div>
               )}
             </div>
+
+            <FiltroEliminados
+              visible={isAdmin}
+              checked={filterEstado === "Inactivo"}
+              onChange={(v) => setFilterEstado(v ? "Inactivo" : "Activo")}
+              label="Papelera (inactivos)"
+            />
           </>
         }
       />
@@ -994,10 +1024,16 @@ export function PersonalPage() {
                 Reenviar credenciales
               </Button>
             )}
-            {permisosPersonal.editar && (
+            {isAdmin && permisosPersonal.editar && (
               <Button variant="brand" onClick={handleEditFromDetail}>
                 <Pencil className="size-4" />
                 Editar
+              </Button>
+            )}
+            {isAdmin && selectedRecord && !selectedRecord.estado && (
+              <Button variant="brand-outline" onClick={handleReactivarMiembro}>
+                <RotateCcw className="size-4" />
+                Reactivar
               </Button>
             )}
           </>

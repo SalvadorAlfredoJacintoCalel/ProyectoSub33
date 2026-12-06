@@ -42,6 +42,7 @@ export interface TransaccionFiltros {
   fechaDesde?: string;
   fechaHasta?: string;
   busqueda?: string;
+  incluirEliminados?: boolean;
   pagina: number;
   tamanio: number;
 }

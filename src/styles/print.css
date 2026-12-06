@@ -3,20 +3,73 @@
 .print-area { display: none; }
 
 @media print {
-  html, body {
+  html, body, #print-area {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 100vh !important;
     height: auto !important;
-    min-height: 0 !important;
     overflow: visible !important;
     background: #fff !important;
     margin: 0 !important;
     padding: 0 !important;
+    box-sizing: border-box;
   }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   /* Oculta toda la app y demás portales, dejando solo la hoja activa */
   body > *:not(.print-sheet):not(.print-area) { display: none !important; }
+
   .print-sheet,
   .print-area {
     display: block !important;
     width: 100% !important;
+    max-width: 100% !important;
+    overflow: visible !important;
   }
+
+  /* Hoja fluida: ocupa el ancho útil de la página sin desbordar ni recortarse */
+  .print-sheet > *,
+  .print-area > * {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-sheet table,
+  .print-area table {
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed;
+  }
+
+  .print-sheet td,
+  .print-area td,
+  .print-sheet th,
+  .print-area th {
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  /* Evita que filas y bloques se corten entre páginas */
+  .print-sheet tr,
+  .print-area tr,
+  .print-sheet section,
+  .print-area section,
+  .print-sheet .print-block,
+  .print-area .print-block {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-sheet img,
+  .print-area img {
+    max-width: 100% !important;
+    height: auto;
+  }
+
   .no-print { display: none !important; }
 }

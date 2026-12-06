@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Backend_Sub33.Common;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Donacion;
@@ -19,11 +20,10 @@ public class DonacionLibroService : IDonacionLibroService
 
     private DbConnection AbrirConexion()
     {
-        var connection = _context.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open)
-        {
-            connection.Open();
-        }
+        var connectionString = _context.Database.GetConnectionString()
+            ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+        var connection = new NpgsqlConnection(connectionString);
+        connection.Open();
         return connection;
     }
 

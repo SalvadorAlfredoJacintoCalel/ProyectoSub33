@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 import type { ReporteCupones } from "@/types/vehiculos";
+import type { FirmaOficial } from "@/app/components/print/firmasOficiales";
+import { FirmaDirectivaBlock } from "@/app/components/print/FirmaDirectivaBlock";
 
 const MESES = [
   "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
@@ -49,7 +51,9 @@ const celda = (style?: CSSProperties): CSSProperties => ({
   padding: "4px 5px",
   textAlign: "center",
   verticalAlign: "middle",
-  whiteSpace: "nowrap",
+  whiteSpace: "normal",
+  wordBreak: "break-word",
+  overflowWrap: "anywhere",
   ...style,
 });
 
@@ -59,41 +63,17 @@ const celdaHeader = (style?: CSSProperties): CSSProperties =>
 const celdaSubHeader = (style?: CSSProperties): CSSProperties =>
   celda({ background: "#d9d9d9", fontWeight: 700, textTransform: "uppercase", fontSize: 11.5, ...style });
 
-export function ReporteCuponesPrintSheet({ reporte }: { reporte: ReporteCupones }) {
-  const { encabezado, detalle, totales, firmas } = reporte;
+export function ReporteCuponesPrintSheet({ reporte, firmas }: { reporte: ReporteCupones; firmas?: FirmaOficial[] }) {
+  const { encabezado, detalle, totales } = reporte;
+  const anchoTotal = COLUMNAS.reduce((s, c) => s + c.width, 0);
   const mesNombre = (encabezado.mesNombre || "").toUpperCase();
   const sig = siguiente(encabezado.mes, encabezado.anio);
-
-  const nombreCompleto = firmas.elaboradoPor?.nombre?.trim() || "SIN NOMBRE";
-
-  const firmasList = [
-    {
-      nombre: firmas.director?.nombre?.trim() || "OF. OSMAN CHURUNEL",
-      cargo: "DIRECTOR. 33 CIA.",
-      firma: firmas.director?.firmaBase64 ?? null,
-    },
-    {
-      nombre: firmas.jefe33Cia?.nombre?.trim() || "OF. JELMER YACH QUECHE",
-      cargo: "JEFE 33 CIA.",
-      firma: firmas.jefe33Cia?.firmaBase64 ?? null,
-    },
-    {
-      nombre: nombreCompleto.toUpperCase(),
-      cargo: "CBV.",
-      firma: firmas.elaboradoPor?.firmaBase64 ?? null,
-    },
-    {
-      nombre: firmas.jefeAbastecimientos?.nombre?.trim() || "OF. MAYNOR RENE DE LEON LEMUS",
-      cargo: "JEFATURA DE ABASTECIMIENTOS Y SUMINISTROS",
-      firma: firmas.jefeAbastecimientos?.firmaBase64 ?? null,
-    },
-  ];
 
   return (
     <>
       <style>{`
-        .excel-table { border-collapse: collapse; width: 100%; font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #000; }
-        .excel-table th, .excel-table td { border: 1px solid #333; padding: 5px 6px; text-align: center; vertical-align: middle; white-space: nowrap; }
+        .excel-table { border-collapse: collapse; width: 100%; table-layout: fixed; font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #000; }
+        .excel-table th, .excel-table td { border: 1px solid #333; padding: 5px 6px; text-align: center; vertical-align: middle; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
         @media print {
           @page { size: Letter landscape; margin: 8mm 10mm; }
         }
@@ -102,7 +82,7 @@ export function ReporteCuponesPrintSheet({ reporte }: { reporte: ReporteCupones 
       <table className="excel-table">
         <colgroup>
           {COLUMNAS.map((c) => (
-            <col key={c.key} style={{ width: c.width }} />
+            <col key={c.key} style={{ width: `${(c.width / anchoTotal) * 100}%` }} />
           ))}
         </colgroup>
         <thead>
@@ -210,23 +190,9 @@ export function ReporteCuponesPrintSheet({ reporte }: { reporte: ReporteCupones 
         </tbody>
       </table>
 
-      <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "12mm", tableLayout: "fixed" }}>
-        <tbody>
-          <tr>
-            {firmasList.map((f) => (
-              <td key={f.nombre} style={{ width: "25%", padding: "0 3mm", textAlign: "center", verticalAlign: "top" }}>
-                <div style={{ height: "14mm", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-                  {f.firma && <img src={f.firma} alt="" style={{ maxHeight: "13mm", maxWidth: "40mm", objectFit: "contain" }} />}
-                </div>
-                <div style={{ borderTop: "1px solid #333", paddingTop: "1mm" }}>
-                  <p style={{ margin: 0, fontWeight: 700, fontSize: 11 }}>{f.nombre}</p>
-                  <p style={{ margin: "0.5mm 0 0", fontSize: 9, textTransform: "uppercase", fontWeight: 600 }}>{f.cargo}</p>
-                </div>
-              </td>
-            ))}
-          </tr>
-        </tbody>
-      </table>
+      <div style={{ marginTop: "12mm" }}>
+        <FirmaDirectivaBlock firmas={firmas ?? []} />
+      </div>
     </>
   );
 }

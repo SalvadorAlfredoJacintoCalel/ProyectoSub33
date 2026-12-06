@@ -13,14 +13,6 @@ export interface PrintDetailOptions {
 
 export function usePrintDetail(opts: PrintDetailOptions) {
   const [state, setState] = useState<PrintDetailState | null>(null);
-  const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    if (pending && state) {
-      window.print();
-      setPending(false);
-    }
-  }, [pending, state]);
 
   useEffect(() => {
     const clear = () => setState(null);
@@ -30,8 +22,11 @@ export function usePrintDetail(opts: PrintDetailOptions) {
 
   function print() {
     setState({ campos: opts.buildCampos() });
-    setPending(true);
   }
 
-  return { print, state, titulo: opts.titulo, impresoPor: opts.impresoPor };
+  function clear() {
+    setState(null);
+  }
+
+  return { print, clear, state, titulo: opts.titulo, impresoPor: opts.impresoPor };
 }

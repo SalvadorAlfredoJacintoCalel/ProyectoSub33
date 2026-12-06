@@ -81,6 +81,7 @@ public class DonacionFiltrosDto
     public string? Tipo { get; set; }
     public string? Categoria { get; set; }
     public string? Estado { get; set; }
+    public bool IncluirEliminados { get; set; }
     public int Pagina { get; set; } = 1;
     public int TamanoPagina { get; set; } = 10;
 }

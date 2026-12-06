@@ -12,7 +12,7 @@ const API_BASE = "/donaciones";
 
 export const donacionService = {
   getDonaciones: async (filtros: DonacionFiltros): Promise<DonacionListResponse> => {
-    const params: Record<string, string | number> = {
+    const params: Record<string, string | number | boolean> = {
       pagina: filtros.pagina,
       tamanio: filtros.tamanio,
     };
@@ -20,6 +20,7 @@ export const donacionService = {
     if (filtros.tipo) params.tipo = filtros.tipo;
     if (filtros.categoria) params.categoria = filtros.categoria;
     if (filtros.estado) params.estado = filtros.estado;
+    if (filtros.incluirEliminados) params.incluirEliminados = true;
 
     const res = await apiClient.get<ApiEnvelope<DonacionListResponse>>(API_BASE, { params });
     return res.data;
@@ -46,5 +47,9 @@ export const donacionService = {
 
   deleteDonacion: async (id: number): Promise<void> => {
     await apiClient.delete<ApiEnvelope<unknown>>(`${API_BASE}/${id}`);
+  },
+
+  reactivarDonacion: async (id: number): Promise<void> => {
+    await apiClient.post<ApiEnvelope<unknown>>(`${API_BASE}/${id}/reactivar`, {});
   },
 };

@@ -13,6 +13,7 @@ public interface IFinanzasService
     Task<ServiceResult<TransaccionDto>> CrearTransaccionAsync(TransaccionCreateDto dto);
     Task<ServiceResult<TransaccionDto>> ActualizarTransaccionAsync(long id, TransaccionUpdateDto dto);
     Task<ServiceResult> EliminarTransaccionAsync(long id);
+    Task<ServiceResult> ReactivarTransaccionAsync(long id);
     Task<ServiceResult<TransaccionDto>> CrearGastoDesdeMantenimientoAsync(int mantenimientoId, decimal costo, string descripcion, Guid responsableId, string responsableNombre);
     Task<ServiceResult<TransaccionDto>> CrearIngresoDesdeDonacionAsync(int donacionId, decimal monto, string descripcion, Guid responsableId, string responsableNombre);
 }

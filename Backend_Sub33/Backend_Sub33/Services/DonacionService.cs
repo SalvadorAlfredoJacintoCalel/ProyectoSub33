@@ -5,9 +5,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Dapper;
+using Npgsql;
 using Backend_Sub33.Common;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Donacion;
+using Backend_Sub33.Helpers;
 
 namespace Backend_Sub33.Services
 {
@@ -24,11 +26,10 @@ namespace Backend_Sub33.Services
 
         private System.Data.Common.DbConnection AbrirConexion()
         {
-            var connection = _context.Database.GetDbConnection();
-            if (connection.State != ConnectionState.Open)
-            {
-                connection.Open();
-            }
+            var connectionString = _context.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+            var connection = new NpgsqlConnection(connectionString);
+            connection.Open();
             return connection;
         }
 
@@ -181,6 +182,15 @@ namespace Backend_Sub33.Services
                     parameters.Add("Estado", filtros.Estado);
                 }
 
+                if (filtros.IncluirEliminados)
+                {
+                    where.Add("eliminado_en IS NOT NULL");
+                }
+                else
+                {
+                    where.Add("eliminado_en IS NULL");
+                }
+
                 var whereClause = string.Join(" AND ", where);
 
                 var total = await connection.ExecuteScalarAsync<int>(
@@ -253,7 +263,7 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.BadRequest("El donante es obligatorio.");
                 }
 
-                var noRecibo = string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{DateTime.Now:yyyy}-{DateTime.Now:MMddHHmm}" : dto.NoRecibo.Trim();
+                var noRecibo = string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim();
 
                 var reciboDuplicado = await connection.ExecuteScalarAsync<bool>(
                     "SELECT EXISTS(SELECT 1 FROM donaciones WHERE no_recibo = @NoRecibo)",
@@ -345,7 +355,7 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.BadRequest("El donante es obligatorio.");
                 }
 
-                var noRecibo = string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{DateTime.Now:yyyy}-{DateTime.Now:MMddHHmm}" : dto.NoRecibo.Trim();
+                var noRecibo = string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim();
 
                 var reciboDuplicado = await connection.ExecuteScalarAsync<bool>(
                     "SELECT EXISTS(SELECT 1 FROM donaciones WHERE no_recibo = @NoRecibo AND donacion_id <> @Id)",
@@ -482,21 +492,42 @@ namespace Backend_Sub33.Services
                     return ServiceResult.NotFound("Donación no encontrada.");
                 }
 
-                using var transaction = connection.BeginTransaction();
-
-                await DonacionLibroHelper.DeleteMovimientoDonacionAsync(connection, transaction, id);
                 await connection.ExecuteAsync(
-                    "UPDATE inventario_items SET donacion_id = NULL WHERE donacion_id = @Id", new { Id = id }, transaction);
-                await connection.ExecuteAsync(
-                    "DELETE FROM donaciones WHERE donacion_id = @Id", new { Id = id }, transaction);
-
-                transaction.Commit();
+                    "UPDATE donaciones SET eliminado_en = CURRENT_TIMESTAMP WHERE donacion_id = @Id", new { Id = id });
 
                 return ServiceResult.Success();
             }
             catch (Exception ex)
             {
                 return ServiceResult.Internal($"Error al eliminar donación: {ex.Message}");
+            }
+        }
+
+        public async Task<ServiceResult> ReactivarAsync(int id)
+        {
+            if (!_currentUser.EsAdmin)
+            {
+                return ServiceResult.Forbidden("Solo los administradores pueden reactivar donaciones.");
+            }
+
+            try
+            {
+                using var connection = AbrirConexion();
+
+                var filas = await connection.ExecuteAsync(
+                    "UPDATE donaciones SET eliminado_en = NULL WHERE donacion_id = @Id AND eliminado_en IS NOT NULL",
+                    new { Id = id });
+
+                if (filas == 0)
+                {
+                    return ServiceResult.NotFound("Donación no encontrada o no está eliminada.");
+                }
+
+                return ServiceResult.Success();
+            }
+            catch (Exception ex)
+            {
+                return ServiceResult.Internal($"Error al reactivar donación: {ex.Message}");
             }
         }
     }

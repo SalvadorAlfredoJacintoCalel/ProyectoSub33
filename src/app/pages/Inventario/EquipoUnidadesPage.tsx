@@ -3,6 +3,8 @@ import { Plus, Truck, Info, Pencil, AlertTriangle, Search, ChevronRight, Package
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { useAuth } from "@/context/AuthContext";
@@ -50,6 +52,7 @@ export function EquipoUnidadesPage() {
   const { toast } = useAlert();
   const { user } = useAuth();
   const { inventario: permisosInventario } = usePermisos();
+  const submitLock = useSubmitLock();
 
   const [busqueda, setBusqueda] = useState("");
   const [unidadFilter, setUnidadFilter] = useState("");
@@ -267,6 +270,13 @@ export function EquipoUnidadesPage() {
     if (!form.itemId) errs.itemId = "Seleccione un item";
     if (!form.cantidadAsignada || Number(form.cantidadAsignada) <= 0) errs.cantidadAsignada = "Debe ser mayor a 0";
 
+    if (form.unidadId && !catalogos.unidades.some((u) => String(u.id) === form.unidadId)) {
+      errs.unidadId = "La unidad ya no existe. Vuelve a seleccionarla.";
+    }
+    if (form.itemId && !items.some((i) => String(i.itemId) === form.itemId)) {
+      errs.itemId = "El item ya no existe. Vuelve a seleccionarlo.";
+    }
+
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       return;
@@ -276,6 +286,7 @@ export function EquipoUnidadesPage() {
       toast.warning(`La cantidad asignada supera el stock disponible (${itemSeleccionado?.stockActual}).`);
     }
 
+    if (!submitLock.tryLock()) return;
     setSubmitting(true);
     try {
       const dto: EquipoUnidadCreate = {
@@ -291,10 +302,10 @@ export function EquipoUnidadesPage() {
       setForm({ unidadId: "", itemId: "", cantidadAsignada: "" });
       loadEquipoUnidades();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al asignar equipo";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo guardar la asignación. Revisa los datos e intenta de nuevo."));
     } finally {
       setSubmitting(false);
+      submitLock.unlock();
     }
   }
 
@@ -320,11 +331,21 @@ export function EquipoUnidadesPage() {
     }
     if (repetido) errs.rows = "Hay items repetidos; cada item debe aparecer una sola vez";
 
+    if (assignUnidadId && !catalogos.unidades.some((u) => String(u.id) === assignUnidadId)) {
+      errs.unidadId = "La unidad ya no existe. Vuelve a seleccionarla.";
+    }
+    for (const r of assignRows) {
+      if (r.itemId && !items.some((i) => String(i.itemId) === r.itemId)) {
+        errs[`item-${r.id}`] = "El item ya no existe. Vuelve a seleccionarlo.";
+      }
+    }
+
     if (Object.keys(errs).length > 0) {
       setAssignErrors(errs);
       return;
     }
 
+    if (!submitLock.tryLock()) return;
     setAssignSubmitting(true);
     try {
       for (const r of assignRows) {
@@ -343,10 +364,10 @@ export function EquipoUnidadesPage() {
       clear();
       loadEquipoUnidades();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al asignar equipo";
-      toast.error(msg);
+      toast.error(getErrorMessage(err, "No se pudo asignar el equipo. Revisa los datos e intenta de nuevo."));
     } finally {
       setAssignSubmitting(false);
+      submitLock.unlock();
     }
   }
 

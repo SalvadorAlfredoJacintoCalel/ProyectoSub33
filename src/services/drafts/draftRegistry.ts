@@ -5,6 +5,12 @@ export interface DraftMeta {
   entityId?: string | null;
   username?: string | null;
   updatedAt: number;
+  /**
+   * Versión del esquema del borrador. Si cambia la forma del formulario,
+   * se incrementa y los borradores guardados con una versión anterior se
+   * descartan automáticamente en lugar de restaurarse con datos inválidos.
+   */
+  version?: number;
 }
 
 const DATA_PREFIX = "sub33.draft.";
@@ -12,6 +18,7 @@ const META_PREFIX = "sub33.draftmeta.";
 
 export const DRAFTS_CHANGED_EVENT = "sub33:drafts-changed";
 export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DRAFT_SCHEMA_VERSION = 2;
 
 let scopeUsername: string | null = null;
 
@@ -52,9 +59,16 @@ export function readDraftMeta(key: string): DraftMeta | null {
   }
 }
 
-export function readDraftValue<T>(key: string): T | null {
+export function readDraftValue<T>(key: string, version: number = DRAFT_SCHEMA_VERSION): T | null {
   if (!hasStorage()) return null;
   try {
+    const meta = readDraftMeta(key);
+    if ((meta?.version ?? 0) !== version) {
+      // Borrador de una versión anterior: se descarta para no restaurar
+      // datos con una forma que ya no corresponde al formulario actual.
+      clearDraftKey(key);
+      return null;
+    }
     const raw = localStorage.getItem(scopedDataKey(key));
     if (!raw) return null;
     return JSON.parse(raw) as T;
@@ -106,7 +120,7 @@ export function listDraftsForUser(username?: string | null): DraftMeta[] {
       } catch {
         continue;
       }
-      if (isExpired(meta, now)) {
+      if (isExpired(meta, now) || (meta.version ?? 0) !== DRAFT_SCHEMA_VERSION) {
         expired.push(meta.key);
         continue;
       }

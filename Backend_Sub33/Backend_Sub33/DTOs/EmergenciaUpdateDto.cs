@@ -36,6 +36,7 @@ namespace Backend_Sub33.DTOs
         public string? EstadoEntrega { get; set; }
         public int? UnidadAsignadaId { get; set; }
         public string? UnidadAsignadaNombre { get; set; }
+        public int? KilometrajeRecorrido { get; set; }
         public Guid? FormuladoPorId { get; set; }
         public string? CreadoPorNombre { get; set; }
         public string? Resumen { get; set; }
@@ -68,6 +69,7 @@ namespace Backend_Sub33.DTOs
         public int? UnidadAsignadaId { get; set; }
         public string? UnidadAsignadaNombre { get; set; }
         public int? VehiculoId { get; set; }
+        public int? KilometrajeRecorrido { get; set; }
         public Guid? FormuladoPorId { get; set; }
         public string? CreadoPorNombre { get; set; }
         public string? Resumen { get; set; }
@@ -102,9 +104,11 @@ namespace Backend_Sub33.DTOs
         public int? Edad { get; set; }
         public string? Genero { get; set; }
         public string Ubicacion { get; set; } = string.Empty;
+        public int? TipoEmergenciaId { get; set; }
         public string? HospitalDestinoNombre { get; set; }
         public string? UnidadAsignadaNombre { get; set; }
         public int? VehiculoId { get; set; }
+        public int? KilometrajeRecorrido { get; set; }
         public string Estado { get; set; } = "En proceso";
         public Guid? FormuladoPorId { get; set; }
         public string? CreadoPorNombre { get; set; }

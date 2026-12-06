@@ -17,14 +17,6 @@ export interface PrintListOptions<T> {
 
 export function usePrintList<T>(opts: PrintListOptions<T>) {
   const [state, setState] = useState<PrintListState | null>(null);
-  const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    if (pending && state) {
-      window.print();
-      setPending(false);
-    }
-  }, [pending, state]);
 
   useEffect(() => {
     const clear = () => setState(null);
@@ -35,8 +27,11 @@ export function usePrintList<T>(opts: PrintListOptions<T>) {
   async function imprimir() {
     const items = await opts.fetchAll();
     setState({ columnas: opts.columnas(items), filas: opts.filas(items), total: items.length });
-    setPending(true);
   }
 
-  return { imprimir, state, titulo: opts.titulo, impresoPor: opts.impresoPor, filtros: opts.filtros };
+  function clear() {
+    setState(null);
+  }
+
+  return { imprimir, clear, state, titulo: opts.titulo, impresoPor: opts.impresoPor, filtros: opts.filtros };
 }

@@ -12,6 +12,8 @@ import { Skeleton } from "@/app/components/ui/skeleton";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
+import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
@@ -24,6 +26,8 @@ import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
 import { DetalleCuponModal } from "@/app/pages/Vehiculos/components/DetalleCuponModal";
 import { descargarCsv, formatFechaCorta, formatMoneda, toCsv } from "@/app/pages/Inventario/components/format";
 import { ReporteCuponesPrintSheet } from "@/app/pages/Vehiculos/components/ReporteCuponesPrintModal";
+import { getParametros } from "@/services/configuracionService";
+import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import type {
   CuponCreate,
   CuponPeriodo,
@@ -97,6 +101,7 @@ export function CuponesTab() {
   const [reporte, setReporte] = useState<ReporteCupones | null>(null);
   const [cargandoReporte, setCargandoReporte] = useState(false);
   const [imprimirDespues, setImprimirDespues] = useState(false);
+  const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
   const [detalleCupon, setDetalleCupon] = useState<VehiculoCupon | null>(null);
   const [mostrarEliminados, setMostrarEliminados] = useState(false);
   const { isAdmin } = usePermisos();
@@ -192,7 +197,7 @@ export function CuponesTab() {
       setShowCupon(false);
       setCuponEdit(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar el cupón");
+      toast.error(getErrorMessage(e, "No se pudo guardar el cupón. Revisa los datos e intenta de nuevo."));
       throw e;
     }
   }
@@ -203,7 +208,7 @@ export function CuponesTab() {
       await actualizarCupon(firmaCupon.registroId, toCuponUpdate(firmaCupon, base64));
       toast.success("Firma registrada");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar la firma");
+      toast.error(getErrorMessage(e, "No se pudo guardar la firma. Intenta de nuevo."));
     }
   }
 
@@ -222,7 +227,7 @@ export function CuponesTab() {
       await eliminarCupon(c.registroId);
       toast.success("Cupón eliminado");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo eliminar el cupón");
+      toast.error(getErrorMessage(e, "No se pudo eliminar el cupón. Intenta de nuevo."));
     }
   }
 
@@ -233,7 +238,7 @@ export function CuponesTab() {
       setReporte(data);
       setShowReporte(true);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo generar el reporte");
+      toast.error(getErrorMessage(e, "No se pudo generar el reporte. Intenta de nuevo."));
     } finally {
       setCargandoReporte(false);
     }
@@ -246,7 +251,7 @@ export function CuponesTab() {
       setReporte(data);
       setImprimirDespues(true);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo generar el reporte");
+      toast.error(getErrorMessage(e, "No se pudo generar el reporte. Intenta de nuevo."));
     } finally {
       setCargandoReporte(false);
     }
@@ -260,6 +265,14 @@ export function CuponesTab() {
     }, 150);
     return () => clearTimeout(timer);
   }, [imprimirDespues, reporte]);
+
+  useEffect(() => {
+    let mounted = true;
+    getParametros()
+      .then((params) => { if (mounted) setFirmas(buildFirmasOficiales(params)); })
+      .catch(() => { if (mounted) setFirmas([]); });
+    return () => { mounted = false; };
+  }, []);
 
   function exportar() {
     const headers = [
@@ -649,7 +662,7 @@ export function CuponesTab() {
 
       {reporte && createPortal(
         <div className="print-sheet">
-          <ReporteCuponesPrintSheet reporte={reporte} />
+          <ReporteCuponesPrintSheet reporte={reporte} firmas={firmas} />
         </div>,
         document.body,
       )}
@@ -712,6 +725,7 @@ function PeriodoModal({
   const { user } = useAuth();
   const { isAdmin } = usePermisos();
   const { toast } = useAlert();
+  const submitLock = useSubmitLock();
 
   const [del, setDel] = useState("");
   const [al, setAl] = useState("");
@@ -832,6 +846,7 @@ function PeriodoModal({
       return;
     }
     setErrors({});
+    if (!submitLock.tryLock()) return;
     setSaving(true);
     try {
       await onSave({
@@ -851,9 +866,10 @@ function PeriodoModal({
       clear();
       toast.success("Período guardado");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar el período");
+      toast.error(getErrorMessage(e, "No se pudo guardar el período. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
+      submitLock.unlock();
     }
   }
 
@@ -990,6 +1006,7 @@ function CuponModal({
   const { toast } = useAlert();
   const { user } = useAuth();
   const { isAdmin } = usePermisos();
+  const submitLock = useSubmitLock();
   const cuponBaselineRef = useRef<CuponDraft>({
     vehiculoId: "",
     responsable: "",
@@ -1126,12 +1143,16 @@ function CuponModal({
     if (del && al && Number(al) < Number(del)) errs.al = "El cupón 'Al' no puede ser menor que 'Del'.";
     if (!valor || Number(valor) <= 0) errs.valor = "El valor del cupón debe ser mayor a cero.";
     if (!gasolineraId) errs.gasolineraId = "Debe seleccionar gasolinera.";
+    if (vehiculoId && !vehiculos.some((v) => String(v.vehiculoId) === vehiculoId)) {
+      errs.vehiculoId = "El vehículo ya no existe. Vuelve a seleccionarlo.";
+    }
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
-      toast.error("Complete los campos obligatorios");
+      toast.error("Revisa los campos marcados antes de continuar.");
       return;
     }
     setErrors({});
+    if (!submitLock.tryLock()) return;
     setSaving(true);
     try {
       await onSave(
@@ -1155,9 +1176,10 @@ function CuponModal({
       clear();
       toast.success("Cupón guardado");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar el cupón");
+      toast.error(getErrorMessage(e, "No se pudo guardar el cupón. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
+      submitLock.unlock();
     }
   }
 

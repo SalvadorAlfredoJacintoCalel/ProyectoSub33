@@ -4,9 +4,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Dapper;
+using Npgsql;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs;
 using Backend_Sub33.DTOs.Inventario;
+using Backend_Sub33.Exceptions;
+using Backend_Sub33.Helpers;
 
 namespace Backend_Sub33.Services
 {
@@ -33,11 +36,10 @@ namespace Backend_Sub33.Services
 
         private System.Data.Common.DbConnection AbrirConexion()
         {
-            var connection = _context.Database.GetDbConnection();
-            if (connection.State != System.Data.ConnectionState.Open)
-            {
-                connection.Open();
-            }
+            var connectionString = _context.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+            var connection = new NpgsqlConnection(connectionString);
+            connection.Open();
             return connection;
         }
 
@@ -63,6 +65,7 @@ namespace Backend_Sub33.Services
             public int ServicioId { get; set; }
             public string Estado { get; set; } = string.Empty;
             public int? VehiculoId { get; set; }
+            public int? KilometrajeRecorrido { get; set; }
             public Guid? FormuladoPorId { get; set; }
         }
 
@@ -86,7 +89,9 @@ namespace Backend_Sub33.Services
 
             if (vehiculo == null)
             {
-                throw new InvalidOperationException("Vehículo no encontrado.");
+                throw new ReglaNegocioException(
+                    "VEHICULO_NO_EXISTE",
+                    "El vehículo seleccionado ya no existe. Actualiza la lista y elige otro.");
             }
 
             return vehiculo;
@@ -100,14 +105,20 @@ namespace Backend_Sub33.Services
         {
             if (!vehiculoId.HasValue)
             {
-                throw new InvalidOperationException("El vehículo es obligatorio.");
+                throw new ReglaNegocioException(
+                    "VEHICULO_OBLIGATORIO",
+                    "Selecciona el vehículo que atendió la emergencia.");
             }
 
             var vehiculo = await ObtenerVehiculoAsync(connection, vehiculoId.Value, transaction);
+            var nombreVehiculo = ResolverNombreVehiculo(vehiculo);
 
             if (vehiculo.Estado != "Activo" || vehiculo.EstadoOperativo != "Operativa")
             {
-                throw new InvalidOperationException("El vehículo no está disponible para destacar (debe estar Activo y Operativa).");
+                throw new ReglaNegocioException(
+                    "VEHICULO_NO_DISPONIBLE",
+                    $"El vehículo {nombreVehiculo} no está disponible (estado: {vehiculo.EstadoOperativo}). " +
+                    "Cambia el vehículo o actualiza su estado en el módulo de Vehículos.");
             }
 
             var sqlDuplicado = servicioExcluir.HasValue
@@ -121,7 +132,23 @@ namespace Backend_Sub33.Services
 
             if (duplicado > 0)
             {
-                throw new InvalidOperationException("El vehículo ya está asignado a otra emergencia en proceso.");
+                var sqlConflicto = servicioExcluir.HasValue
+                    ? "SELECT numero_incidente FROM emergencias_servicios WHERE vehiculo_id = @VehiculoId AND estado = 'En proceso' AND servicio_id <> @ServicioId ORDER BY servicio_id DESC LIMIT 1"
+                    : "SELECT numero_incidente FROM emergencias_servicios WHERE vehiculo_id = @VehiculoId AND estado = 'En proceso' ORDER BY servicio_id DESC LIMIT 1";
+
+                var incidente = await connection.QueryFirstOrDefaultAsync<string?>(
+                    sqlConflicto,
+                    new { VehiculoId = vehiculoId.Value, ServicioId = servicioExcluir ?? 0 },
+                    transaction);
+
+                var referencia = string.IsNullOrWhiteSpace(incidente)
+                    ? "otra emergencia en proceso"
+                    : $"la emergencia {incidente}";
+
+                throw new ReglaNegocioException(
+                    "VEHICULO_EN_USO",
+                    $"El vehículo {nombreVehiculo} está asignado a {referencia}. " +
+                    "Finaliza esa emergencia o selecciona otro vehículo.");
             }
 
             return vehiculo;
@@ -149,6 +176,20 @@ namespace Backend_Sub33.Services
                   SET estado_operativo = 'Operativa', updated_at = CURRENT_TIMESTAMP
                   WHERE vehiculo_id = @Id AND estado_operativo = 'En Servicio'",
                 new { Id = vehiculoId }, transaction);
+        }
+
+        private static async Task AjustarKilometrajeAsync(
+            System.Data.Common.DbConnection connection,
+            System.Data.Common.DbTransaction transaction,
+            int vehiculoId,
+            int delta)
+        {
+            if (delta == 0) return;
+            await connection.ExecuteAsync(
+                @"UPDATE vehiculos
+                  SET kilometraje = GREATEST(0, kilometraje + @Delta), updated_at = CURRENT_TIMESTAMP
+                  WHERE vehiculo_id = @Id",
+                new { Id = vehiculoId, Delta = delta }, transaction);
         }
 
         private static string NormalizarRol(string? s)
@@ -186,24 +227,32 @@ namespace Backend_Sub33.Services
 
             if (lista.Count == 0)
             {
-                throw new InvalidOperationException("Debe asignar el personal que atendió la emergencia.");
+                throw new ReglaNegocioException(
+                    "PERSONAL_VACIO",
+                    "Asigna al menos una persona que haya atendido la emergencia.");
             }
 
             if (lista.Any(p => p.RolServicioId == null))
             {
-                throw new InvalidOperationException("Asigna un rol a cada persona asignada.");
+                throw new ReglaNegocioException(
+                    "PERSONAL_SIN_ROL",
+                    "Hay una persona asignada sin rol. Asigna Piloto, Camillero o Socorrista a cada una.");
             }
 
             if (lista.Count < 2)
             {
-                throw new InvalidOperationException("Debe asignar al menos 2 personas.");
+                throw new ReglaNegocioException(
+                    "PERSONAL_INSUFICIENTE",
+                    "Debes asignar al menos 2 personas a la emergencia.");
             }
 
             var rolesSel = lista.Select(p => p.RolServicioId).ToList();
 
             if (idPiloto != null && !rolesSel.Contains(idPiloto.Value))
             {
-                throw new InvalidOperationException("El personal asignado debe incluir un Piloto.");
+                throw new ReglaNegocioException(
+                    "PERSONAL_SIN_PILOTO",
+                    "El personal asignado debe incluir al menos un Piloto. Agrega uno y vuelve a guardar.");
             }
 
             var tieneAcompanante =
@@ -212,7 +261,9 @@ namespace Backend_Sub33.Services
 
             if ((idCamillero != null || idSocorrista != null) && !tieneAcompanante)
             {
-                throw new InvalidOperationException("El personal asignado debe incluir un acompañante (Camillero o Socorrista).");
+                throw new ReglaNegocioException(
+                    "PERSONAL_SIN_ACOMPANANTE",
+                    "El personal asignado debe incluir un acompañante (Camillero o Socorrista).");
             }
         }
 
@@ -304,9 +355,11 @@ namespace Backend_Sub33.Services
                     es.edad,
                     es.genero,
                     es.ubicacion,
+                    es.tipo_emergencia_id,
                     es.hospital_destino_nombre,
                     es.unidad_asignada_nombre,
                     es.vehiculo_id,
+                    es.kilometraje_recorrido,
                     es.estado,
                     es.formulado_por_id,
                     COALESCE(
@@ -387,6 +440,7 @@ namespace Backend_Sub33.Services
                     e.unidad_asignada_id,
                     e.unidad_asignada_nombre,
                     e.vehiculo_id,
+                    e.kilometraje_recorrido,
                     e.formulado_por_id,
                     COALESCE(
                         NULLIF(TRIM(CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre, p.primer_apellido, p.segundo_apellido)), ''),
@@ -437,7 +491,7 @@ namespace Backend_Sub33.Services
                 var numeroIncidente = dto.NumeroIncidente?.Trim();
                 if (string.IsNullOrEmpty(numeroIncidente))
                 {
-                    var anioActual = DateTime.Now.Year;
+                    var anioActual = GuatemalaTime.Now.Year;
                     var ultimoCodigo = await connection.QueryFirstOrDefaultAsync<string?>(
                         "SELECT numero_incidente FROM emergencias_servicios WHERE numero_incidente LIKE @Pattern ORDER BY servicio_id DESC LIMIT 1;",
                         new { Pattern = $"INC-{anioActual}-%" }, transaction);
@@ -469,15 +523,17 @@ namespace Backend_Sub33.Services
                         numero_incidente, fecha, hora_salida, hora_entrada, solicitud_tipo,
                         paciente, edad, genero, solicitante, acompanante, domicilio, fallecio,
                         ubicacion, tipo_emergencia_id, hospital_destino_id, hospital_destino_nombre,
-                        estado_entrega, unidad_asignada_id, unidad_asignada_nombre, vehiculo_id, formulado_por_id,
+                        estado_entrega, unidad_asignada_id, unidad_asignada_nombre, vehiculo_id,
+                        kilometraje_recorrido, formulado_por_id,
                         creado_por_nombre, resumen, estado
                     ) VALUES (
                         @NumeroIncidente, COALESCE(@Fecha, CURRENT_DATE), 
                         @HoraSalida, @HoraEntrada, @SolicitudTipo,
                         @Paciente, @Edad, @Genero, @Solicitante, @Acompanante, @Domicilio, @Fallecio,
                         @Ubicacion, @TipoEmergenciaId, @HospitalDestinoId, @HospitalDestinoNombre,
-                        @EstadoEntrega, NULL, @UnidadAsignadaNombre, @VehiculoId, @FormuladoPorId,
-                        @CreadoPorNombre, @Resumen, 'En proceso'
+                        @EstadoEntrega, NULL, @UnidadAsignadaNombre, @VehiculoId,
+                        @KilometrajeRecorrido, @FormuladoPorId,
+                        @CreadoPorNombre, @Resumen, 'Terminado'
                     ) RETURNING servicio_id;";
 
                 servicioId = await connection.QuerySingleAsync<int>(sqlEmergencia, new
@@ -501,12 +557,20 @@ namespace Backend_Sub33.Services
                     EstadoEntrega = dto.EstadoEntrega,
                     UnidadAsignadaNombre = unidadNombre,
                     VehiculoId = vehiculo.VehiculoId,
+                    KilometrajeRecorrido = dto.KilometrajeRecorrido,
                     FormuladoPorId = dto.FormuladoPorId,
                     CreadoPorNombre = string.IsNullOrWhiteSpace(dto.CreadoPorNombre) ? "Bombero" : dto.CreadoPorNombre,
                     Resumen = dto.Resumen
                 }, transaction);
 
-                await AsignarVehiculoEnServicioAsync(connection, transaction, vehiculo.VehiculoId);
+                // La emergencia se registra ya concluida: no se marca la unidad
+                // como "En Servicio" para que quede disponible de inmediato. El
+                // kilometraje y los insumos ya se descuentan en esta transaccion.
+                var kmRecorrido = Math.Max(0, dto.KilometrajeRecorrido ?? 0);
+                if (kmRecorrido > 0)
+                {
+                    await AjustarKilometrajeAsync(connection, transaction, vehiculo.VehiculoId, kmRecorrido);
+                }
 
                 if (dto.TiposAsistencia != null && dto.TiposAsistencia.Any())
                 {
@@ -552,10 +616,14 @@ namespace Backend_Sub33.Services
                             new { ins.ItemId }, transaction);
 
                         if (item == null)
-                            throw new InvalidOperationException($"Item {ins.ItemId} no existe en inventario");
+                            throw new ReglaNegocioException(
+                                "ITEM_NO_EXISTE",
+                                $"El insumo con código {ins.ItemId} ya no existe en inventario. Quítalo del detalle y vuelve a guardar.");
 
                         if (item.StockActual < ins.Cantidad)
-                            throw new InvalidOperationException($"Stock insuficiente para {item.Nombre}. Disponible: {item.StockActual}, Solicitado: {ins.Cantidad}");
+                            throw new ReglaNegocioException(
+                                "STOCK_INSUFICIENTE",
+                                $"Stock insuficiente para {item.Nombre}: hay {item.StockActual} disponibles y solicitaste {ins.Cantidad}. Ajusta la cantidad.");
 
                         await connection.ExecuteAsync(
                             "UPDATE inventario_items SET stock_actual = stock_actual - @Cantidad WHERE item_id = @ItemId",
@@ -600,7 +668,7 @@ namespace Backend_Sub33.Services
             using var connection = AbrirConexion();
 
             var actual = await connection.QueryFirstOrDefaultAsync<EmergenciaEstadoRow>(
-                "SELECT servicio_id, estado, vehiculo_id, formulado_por_id FROM emergencias_servicios WHERE servicio_id = @Id",
+                "SELECT servicio_id, estado, vehiculo_id, kilometraje_recorrido, formulado_por_id FROM emergencias_servicios WHERE servicio_id = @Id",
                 new { Id = id });
 
             if (actual == null) return null;
@@ -611,7 +679,9 @@ namespace Backend_Sub33.Services
 
             if (!dto.VehiculoId.HasValue)
             {
-                throw new InvalidOperationException("El vehículo es obligatorio.");
+                throw new ReglaNegocioException(
+                    "VEHICULO_OBLIGATORIO",
+                    "Selecciona el vehículo que atendió la emergencia.");
             }
 
             var vehiculo = actual.VehiculoId == dto.VehiculoId
@@ -657,6 +727,7 @@ namespace Backend_Sub33.Services
                         unidad_asignada_id = NULL,
                         unidad_asignada_nombre = @UnidadAsignadaNombre,
                         vehiculo_id = @VehiculoId,
+                        kilometraje_recorrido = @KilometrajeRecorrido,
                         formulado_por_id = @FormuladoPorId,
                         creado_por_nombre = @CreadoPorNombre,
                         resumen = @Resumen,
@@ -685,6 +756,7 @@ namespace Backend_Sub33.Services
                     EstadoEntrega = dto.EstadoEntrega,
                     UnidadAsignadaNombre = unidadNombre,
                     VehiculoId = vehiculo.VehiculoId,
+                    KilometrajeRecorrido = dto.KilometrajeRecorrido,
                     FormuladoPorId = dto.FormuladoPorId,
                     CreadoPorNombre = string.IsNullOrWhiteSpace(dto.CreadoPorNombre) ? "Bombero" : dto.CreadoPorNombre,
                     Resumen = dto.Resumen
@@ -700,6 +772,24 @@ namespace Backend_Sub33.Services
                     if (actual.Estado == "En proceso")
                     {
                         await AsignarVehiculoEnServicioAsync(connection, transaction, vehiculo.VehiculoId);
+                    }
+                }
+
+                var kmAnterior = Math.Max(0, actual.KilometrajeRecorrido ?? 0);
+                var kmNuevo = Math.Max(0, dto.KilometrajeRecorrido ?? 0);
+                if (actual.VehiculoId == dto.VehiculoId)
+                {
+                    await AjustarKilometrajeAsync(connection, transaction, vehiculo.VehiculoId, kmNuevo - kmAnterior);
+                }
+                else
+                {
+                    if (actual.VehiculoId.HasValue && kmAnterior > 0)
+                    {
+                        await AjustarKilometrajeAsync(connection, transaction, actual.VehiculoId.Value, -kmAnterior);
+                    }
+                    if (kmNuevo > 0)
+                    {
+                        await AjustarKilometrajeAsync(connection, transaction, vehiculo.VehiculoId, kmNuevo);
                     }
                 }
 
@@ -801,12 +891,16 @@ namespace Backend_Sub33.Services
                         new { Id = itemId }, transaction);
 
                     if (item == default)
-                        throw new InvalidOperationException($"Item {itemId} no existe en inventario");
+                        throw new ReglaNegocioException(
+                            "ITEM_NO_EXISTE",
+                            $"El insumo con código {itemId} ya no existe en inventario. Quítalo del detalle y vuelve a guardar.");
 
                     if (delta > 0)
                     {
                         if (item.StockActual < delta)
-                            throw new InvalidOperationException($"Stock insuficiente para {item.Nombre}. Disponible: {item.StockActual}, Requerido: {delta}");
+                            throw new ReglaNegocioException(
+                                "STOCK_INSUFICIENTE",
+                                $"Stock insuficiente para {item.Nombre}: hay {item.StockActual} disponibles y requieres {delta} adicionales. Ajusta la cantidad.");
 
                         await connection.ExecuteAsync(
                             "UPDATE inventario_items SET stock_actual = stock_actual - @Cantidad WHERE item_id = @Id",
@@ -877,7 +971,7 @@ namespace Backend_Sub33.Services
             using var connection = AbrirConexion();
 
             var actual = await connection.QueryFirstOrDefaultAsync<EmergenciaEstadoRow>(
-                "SELECT servicio_id, estado, vehiculo_id, formulado_por_id FROM emergencias_servicios WHERE servicio_id = @Id",
+                "SELECT servicio_id, estado, vehiculo_id, kilometraje_recorrido, formulado_por_id FROM emergencias_servicios WHERE servicio_id = @Id",
                 new { Id = id });
 
             if (actual == null) return false;
@@ -888,16 +982,21 @@ namespace Backend_Sub33.Services
 
             if (destino == "Inactivo" && actual.Estado == "En proceso")
             {
-                throw new InvalidOperationException("Primero marque el servicio como Terminado antes de desactivarlo.");
+                throw new ReglaNegocioException(
+                    "ESTADO_INVALIDO",
+                    "Primero marca el servicio como Terminado antes de desactivarlo.");
             }
 
             var transicionValida =
                 (destino == "Terminado" && actual.Estado == "En proceso") ||
-                (destino == "Inactivo" && actual.Estado == "Terminado");
+                (destino == "Inactivo" && actual.Estado == "Terminado") ||
+                (destino == "Terminado" && actual.Estado == "Inactivo");
 
             if (!transicionValida)
             {
-                throw new InvalidOperationException("Transición de estado no permitida. Use: En proceso → Terminado → Inactivo.");
+                throw new ReglaNegocioException(
+                    "TRANSICION_INVALIDA",
+                    "Cambio de estado no permitido. El orden correcto es: En proceso → Terminado → Inactivo.");
             }
 
             using var transaction = connection.BeginTransaction();
@@ -910,7 +1009,7 @@ namespace Backend_Sub33.Services
                       WHERE servicio_id = @Id",
                     new { Id = id, Estado = destino }, transaction);
 
-                if (destino == "Terminado" && actual.VehiculoId.HasValue)
+                if (destino == "Terminado" && actual.Estado == "En proceso" && actual.VehiculoId.HasValue)
                 {
                     await LiberarVehiculoAsync(connection, transaction, actual.VehiculoId.Value);
                 }
@@ -930,7 +1029,7 @@ namespace Backend_Sub33.Services
         {
             using var connection = AbrirConexion();
 
-            var anioActual = DateTime.Now.Year;
+            var anioActual = GuatemalaTime.Now.Year;
             var sqlUltimo = @"
                 SELECT numero_incidente 
                 FROM emergencias_servicios 

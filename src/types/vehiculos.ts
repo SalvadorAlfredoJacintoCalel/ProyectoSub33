@@ -47,10 +47,49 @@ export interface VehiculoMantenimiento {
   jefeServicio?: string | null;
   firmaPiloto?: string | null;
   firmaJefeServicio?: string | null;
+  tipoAceite?: string | null;
+  kilometrajeProximoCambioAceite?: number | null;
+  kilometrajeProximoServicio?: number | null;
+  fechaSiguienteMantenimiento?: string | null;
+  createdAt?: string | null;
+}
+
+export interface AsignarMantenimiento {
+  vehiculoId: number;
+  pilotoUsuarioId: string;
+  tipo: string;
+  fechaProgramada?: string | null;
+  observacion?: string | null;
+}
+
+export type EstadoAsignacion = "Realizado" | "No lo realizó" | "Aceptada" | "Pendiente de aceptar";
+
+export interface AsignacionMantenimiento {
+  asignacionId: number;
+  vehiculoId: number;
+  tipoUnidad?: string | null;
+  noUnidad?: string | null;
+  codigo?: string | null;
+  placa?: string | null;
+  marca?: string | null;
+  modelo?: string | null;
+  unidad: string;
+  pilotoUsuarioId: string;
+  pilotoNombre?: string | null;
+  tipoServicio: string;
+  fechaProgramada: string;
+  observaciones?: string | null;
+  aceptada: boolean;
+  aceptadaEn?: string | null;
+  mantenimientoId?: number | null;
+  completadaEn?: string | null;
+  estado: EstadoAsignacion;
   createdAt?: string | null;
 }
 
 export interface VehiculoMantenimientoCreate {
+  vehiculoId?: number | null;
+  pilotoUsuarioId?: string | null;
   tallerId?: number | null;
   tipo: TipoMantenimiento;
   fechaIngreso: string;
@@ -84,6 +123,10 @@ export interface VehiculoMantenimientoCreate {
   jefeServicio?: string | null;
   firmaPiloto?: string | null;
   firmaJefeServicio?: string | null;
+  tipoAceite?: string | null;
+  kilometrajeProximoCambioAceite?: number | null;
+  kilometrajeProximoServicio?: number | null;
+  fechaSiguienteMantenimiento?: string | null;
 }
 
 export interface VehiculoCupon {
@@ -146,6 +189,9 @@ export interface Vehiculo {
   fechaBaja?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+  kilometrajeProximoServicio?: number | null;
+  fechaSiguienteMantenimiento?: string | null;
+  tipoAceite?: string | null;
   mantenimientos?: VehiculoMantenimiento[];
   cupones?: VehiculoCupon[];
 }
@@ -308,4 +354,18 @@ export interface ReporteCupones {
   detalle: VehiculoCupon[];
   totales: ReporteCuponesTotales;
   firmas: ReporteCuponesFirmas;
+}
+
+export interface AlertaMantenimiento {
+  vehiculoId: number;
+  codigo?: string | null;
+  noUnidad?: string | null;
+  marca: string;
+  modelo: string;
+  placa?: string | null;
+  kilometraje: number;
+  kilometrajeProximoServicio?: number | null;
+  fechaSiguienteMantenimiento?: string | null;
+  tipo: "km" | "fecha_proxima" | "fecha_vencida";
+  mensaje: string;
 }

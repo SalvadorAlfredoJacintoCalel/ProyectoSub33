@@ -1,13 +1,17 @@
 import { listDraftsForUser } from "@/services/drafts/draftRegistry";
 import { inventarioService } from "@/services/inventarioService";
 import { vehiculosService } from "@/services/vehiculosService";
+import { notificacionesService } from "@/services/notificacionesService";
 
 export type AlertKind =
   | "draft"
   | "stock-agotado"
   | "stock-bajo"
   | "vehiculo-mantenimiento"
-  | "vehiculo-fuera-servicio";
+  | "vehiculo-fuera-servicio"
+  | "vehiculo-servicio-proximo"
+  | "mantenimiento-asignado"
+  | "mantenimiento-aceptado";
 
 export interface AlertItem {
   id: string;
@@ -115,6 +119,9 @@ const KIND_LABEL: Record<AlertKind, string> = {
   "stock-bajo": "ítems con stock bajo",
   "vehiculo-mantenimiento": "vehículos en mantenimiento",
   "vehiculo-fuera-servicio": "vehículos fuera de servicio",
+  "vehiculo-servicio-proximo": "servicios próximos o vencidos",
+  "mantenimiento-asignado": "servicios asignados",
+  "mantenimiento-aceptado": "tareas aceptadas",
 };
 
 export function summarizeNovelties(novelties: AlertItem[]): string {
@@ -231,6 +238,63 @@ export async function fetchAlerts(username?: string | null): Promise<AlertItem[]
     }
   } catch {
     /* vehicles offline */
+  }
+
+  try {
+    const resumen = await notificacionesService.getNotificaciones();
+    for (const n of resumen.items ?? []) {
+      if (n.leida) continue;
+
+      if (n.tipo === "mantenimiento_asignado") {
+        alerts.push({
+          id: `notif:${n.notificacionId}`,
+          kind: "mantenimiento-asignado",
+          scope: "user",
+          signature: String(n.notificacionId),
+          dot: "var(--brand-600)",
+          title: n.titulo,
+          body: n.mensaje,
+          time: fmtTime(new Date(n.createdAt).getTime()),
+          nav: "vehiculos",
+          module: "vehiculos",
+          key: n.entidadId != null ? `asignacion.${n.entidadId}` : undefined,
+        });
+        continue;
+      }
+
+      if (n.tipo === "mantenimiento_aceptado") {
+        alerts.push({
+          id: `notif:${n.notificacionId}`,
+          kind: "mantenimiento-aceptado",
+          scope: "user",
+          signature: String(n.notificacionId),
+          dot: "var(--success-600)",
+          title: n.titulo,
+          body: n.mensaje,
+          time: fmtTime(new Date(n.createdAt).getTime()),
+          nav: "vehiculos",
+          module: "vehiculos",
+          key: "asignaciones",
+        });
+        continue;
+      }
+
+      if (n.tipo === "km" || n.tipo === "fecha_proxima" || n.tipo === "fecha_vencida") {
+        alerts.push({
+          id: `notif:${n.notificacionId}`,
+          kind: "vehiculo-servicio-proximo",
+          scope: "user",
+          signature: String(n.notificacionId),
+          dot: n.tipo === "fecha_vencida" ? "var(--red)" : "var(--warning-700)",
+          title: n.titulo,
+          body: n.mensaje,
+          time: fmtTime(new Date(n.createdAt).getTime()),
+          nav: "vehiculos",
+        });
+      }
+    }
+  } catch {
+    /* notifications offline */
   }
 
   return alerts;

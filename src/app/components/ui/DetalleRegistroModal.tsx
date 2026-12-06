@@ -52,7 +52,7 @@ export function DetalleRegistroModal({
 }: DetalleRegistroModalProps) {
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {puedeEditar && onEditar && (
+      {esAdmin && puedeEditar && onEditar && (
         <Button variant="outline" onClick={onEditar} disabled={loading}>
           <Pencil size={14} />
           Editar

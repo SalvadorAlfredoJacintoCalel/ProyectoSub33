@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs;
+using Backend_Sub33.Exceptions;
 using Backend_Sub33.Services;
 
 namespace Backend_Sub33.Controllers
@@ -44,9 +45,13 @@ namespace Backend_Sub33.Controllers
                     numeroIncidente = creada.NumeroIncidente
                 });
             }
+            catch (ReglaNegocioException ex)
+            {
+                return BadRequest(new { exito = false, codigo = ex.Codigo, mensaje = ex.Message });
+            }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { exito = false, mensaje = ex.Message });
+                return BadRequest(new { exito = false, codigo = "REGLA_NEGOCIO", mensaje = ex.Message });
             }
             catch (Exception ex)
             {
@@ -54,11 +59,16 @@ namespace Backend_Sub33.Controllers
                 if (ex.InnerException != null)
                     Console.WriteLine($"[INNER ERROR]: {ex.InnerException.Message}");
 
+                var esDesarrollo =
+                    string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development",
+                        StringComparison.OrdinalIgnoreCase);
+
                 return StatusCode(500, new
                 {
                     exito = false,
-                    mensaje = $"Error Backend: {ex.Message}",
-                    detalle = ex.InnerException?.Message
+                    codigo = "ERROR_INTERNO",
+                    mensaje = "No se pudo registrar la emergencia. Intenta de nuevo; si el problema continúa, contacta al administrador.",
+                    detalle = esDesarrollo ? ex.InnerException?.Message ?? ex.Message : null
                 });
             }
         }
@@ -143,18 +153,27 @@ namespace Backend_Sub33.Controllers
 
                 return Ok(actualizada);
             }
+            catch (ReglaNegocioException ex)
+            {
+                return BadRequest(new { exito = false, codigo = ex.Codigo, mensaje = ex.Message });
+            }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { exito = false, mensaje = ex.Message });
+                return BadRequest(new { exito = false, codigo = "REGLA_NEGOCIO", mensaje = ex.Message });
             }
             catch (UnauthorizedAccessException ex)
             {
-                return StatusCode(403, new { exito = false, mensaje = ex.Message });
+                return StatusCode(403, new { exito = false, codigo = "SIN_PERMISO", mensaje = ex.Message });
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[ERROR EMERGENCIAS PUT]: {ex.Message}");
-                return StatusCode(500, new { exito = false, mensaje = $"Error al actualizar emergencia: {ex.Message}" });
+                return StatusCode(500, new
+                {
+                    exito = false,
+                    codigo = "ERROR_INTERNO",
+                    mensaje = "No se pudo actualizar la emergencia. Intenta de nuevo; si persiste, contacta al administrador."
+                });
             }
         }
 
@@ -183,18 +202,27 @@ namespace Backend_Sub33.Controllers
 
                 return Ok(new { exito = true, mensaje = "Estado actualizado correctamente.", estado });
             }
+            catch (ReglaNegocioException ex)
+            {
+                return BadRequest(new { exito = false, codigo = ex.Codigo, mensaje = ex.Message });
+            }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { exito = false, mensaje = ex.Message });
+                return BadRequest(new { exito = false, codigo = "REGLA_NEGOCIO", mensaje = ex.Message });
             }
             catch (UnauthorizedAccessException ex)
             {
-                return StatusCode(403, new { exito = false, mensaje = ex.Message });
+                return StatusCode(403, new { exito = false, codigo = "SIN_PERMISO", mensaje = ex.Message });
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[ERROR EMERGENCIAS PATCH]: {ex.Message}");
-                return StatusCode(500, new { exito = false, mensaje = $"Error al cambiar estado: {ex.Message}" });
+                return StatusCode(500, new
+                {
+                    exito = false,
+                    codigo = "ERROR_INTERNO",
+                    mensaje = "No se pudo cambiar el estado. Intenta de nuevo; si persiste, contacta al administrador."
+                });
             }
         }
 

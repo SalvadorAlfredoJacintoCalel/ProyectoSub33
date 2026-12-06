@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Dapper;
+using Npgsql;
 using Backend_Sub33.Common;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Inventario;
@@ -22,11 +23,10 @@ namespace Backend_Sub33.Services
 
         private System.Data.Common.DbConnection AbrirConexion()
         {
-            var connection = _context.Database.GetDbConnection();
-            if (connection.State != ConnectionState.Open)
-            {
-                connection.Open();
-            }
+            var connectionString = _context.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+            var connection = new NpgsqlConnection(connectionString);
+            connection.Open();
             return connection;
         }
 

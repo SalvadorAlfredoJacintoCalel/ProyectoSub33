@@ -138,8 +138,8 @@ export function useVehiculos() {
   );
 
   const cargarMantenimientos = useCallback(
-    (vehiculoId: number): Promise<VehiculoMantenimiento[]> =>
-      vehiculosService.getMantenimientos(vehiculoId),
+    (vehiculoId: number, incluirEliminados = false): Promise<VehiculoMantenimiento[]> =>
+      vehiculosService.getMantenimientos(vehiculoId, incluirEliminados),
     [],
   );
 
@@ -172,6 +172,15 @@ export function useVehiculos() {
     [recargar],
   );
 
+  const reactivarMantenimiento = useCallback(
+    async (id: number) => {
+      await vehiculosService.reactivarMantenimiento(id);
+      await recargar();
+      emitDataChanged("vehiculos", "emergencias", "dashboard");
+    },
+    [recargar],
+  );
+
   return {
     vehiculos: paginacion.items,
     paginacion,
@@ -195,6 +204,7 @@ export function useVehiculos() {
     crearMantenimiento,
     actualizarMantenimiento,
     eliminarMantenimiento,
+    reactivarMantenimiento,
   };
 }
 

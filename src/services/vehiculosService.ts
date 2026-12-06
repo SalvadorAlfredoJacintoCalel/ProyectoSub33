@@ -1,6 +1,8 @@
 import { apiClient } from "./api/client";
 import type {
   ApiEnvelope,
+  AsignacionMantenimiento,
+  AsignarMantenimiento,
   CatalogoItem,
   CuponCreate,
   CuponPeriodo,
@@ -17,6 +19,7 @@ import type {
   VehiculoMantenimientoCreate,
   VehiculoResumen,
   VehiculoUpdate,
+  AlertaMantenimiento,
 } from "@/types/vehiculos";
 
 const API_BASE = "/vehiculos";
@@ -25,6 +28,10 @@ export const vehiculosService = {
   getResumen: async (): Promise<VehiculoResumen> => {
     const res = await apiClient.get<ApiEnvelope<VehiculoResumen>>(`${API_BASE}/resumen`);
     return res.data;
+  },
+
+  getAlertasMantenimiento: async (): Promise<AlertaMantenimiento[]> => {
+    return apiClient.get<AlertaMantenimiento[]>(`${API_BASE}/alertas`);
   },
 
   getVehiculos: async (filtros: VehiculoFiltros): Promise<PaginacionVehiculos> => {
@@ -74,11 +81,40 @@ export const vehiculosService = {
   },
 
   // ── Mantenimientos ────────────────────────────────────────────────────────
-  getMantenimientos: async (vehiculoId: number): Promise<VehiculoMantenimiento[]> => {
+  getMantenimientos: async (
+    vehiculoId: number,
+    incluirEliminados = false,
+  ): Promise<VehiculoMantenimiento[]> => {
     const res = await apiClient.get<ApiEnvelope<VehiculoMantenimiento[]>>(
       `${API_BASE}/${vehiculoId}/mantenimientos`,
+      { params: incluirEliminados ? { incluirEliminados: true } : undefined },
     );
     return res.data;
+  },
+
+  asignarMantenimiento: async (data: AsignarMantenimiento): Promise<void> => {
+    await apiClient.post<ApiEnvelope<unknown>>(`${API_BASE}/asignaciones-mantenimiento`, data);
+  },
+
+  getAsignaciones: async (): Promise<AsignacionMantenimiento[]> => {
+    const res = await apiClient.get<ApiEnvelope<AsignacionMantenimiento[]>>(
+      `${API_BASE}/asignaciones-mantenimiento`,
+    );
+    return res.data;
+  },
+
+  getAsignacion: async (id: number): Promise<AsignacionMantenimiento> => {
+    const res = await apiClient.get<ApiEnvelope<AsignacionMantenimiento>>(
+      `${API_BASE}/asignaciones-mantenimiento/${id}`,
+    );
+    return res.data;
+  },
+
+  aceptarAsignacion: async (id: number): Promise<void> => {
+    await apiClient.post<ApiEnvelope<unknown>>(
+      `${API_BASE}/asignaciones-mantenimiento/${id}/aceptar`,
+      {},
+    );
   },
 
   createMantenimiento: async (
@@ -105,6 +141,10 @@ export const vehiculosService = {
 
   deleteMantenimiento: async (id: number): Promise<void> => {
     await apiClient.delete<ApiEnvelope<unknown>>(`${API_BASE}/mantenimientos/${id}`);
+  },
+
+  reactivarMantenimiento: async (id: number): Promise<void> => {
+    await apiClient.post<ApiEnvelope<unknown>>(`${API_BASE}/mantenimientos/${id}/reactivar`, {});
   },
 
   // ── Cupones ───────────────────────────────────────────────────────────────
@@ -148,11 +188,11 @@ export const vehiculosService = {
   },
 
   desactivarCupon: async (id: number): Promise<void> => {
-    await apiClient.patch<ApiEnvelope<unknown>>(`${API_BASE}/cupones/${id}/desactivar`);
+    await apiClient.patch<ApiEnvelope<unknown>>(`${API_BASE}/cupones/${id}/desactivar`, {});
   },
 
   reactivarCupon: async (id: number): Promise<void> => {
-    await apiClient.patch<ApiEnvelope<unknown>>(`${API_BASE}/cupones/${id}/reactivar`);
+    await apiClient.patch<ApiEnvelope<unknown>>(`${API_BASE}/cupones/${id}/reactivar`, {});
   },
 
   purgeCupon: async (id: number): Promise<void> => {

@@ -50,11 +50,10 @@ namespace Backend_Sub33.Controllers
 
         private System.Data.Common.DbConnection AbrirConexion()
         {
-            var connection = _context.Database.GetDbConnection();
-            if (connection.State != ConnectionState.Open)
-            {
-                connection.Open();
-            }
+            var connectionString = _context.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("No se encontró la cadena de conexión de la base de datos.");
+            var connection = new NpgsqlConnection(connectionString);
+            connection.Open();
             return connection;
         }
 
@@ -71,6 +70,9 @@ namespace Backend_Sub33.Controllers
 
             return string.Join(' ', resultado);
         }
+
+        private static string NormalizarNombre(string? texto)
+            => string.IsNullOrWhiteSpace(texto) ? string.Empty : texto.Trim();
 
         private static string? NormalizarDescripcion(string? texto)
         {
@@ -512,7 +514,7 @@ namespace Backend_Sub33.Controllers
                 return NotFound(new { mensaje = "Catálogo no encontrado" });
             }
 
-            var nombre = NormalizarTexto(dto?.Nombre);
+            var nombre = NormalizarNombre(dto?.Nombre);
             if (string.IsNullOrWhiteSpace(nombre))
             {
                 return BadRequest(new { mensaje = "El nombre es obligatorio" });
@@ -561,7 +563,7 @@ namespace Backend_Sub33.Controllers
                 return NotFound(new { mensaje = "Catálogo no encontrado" });
             }
 
-            var nombre = NormalizarTexto(dto?.Nombre);
+            var nombre = NormalizarNombre(dto?.Nombre);
             if (string.IsNullOrWhiteSpace(nombre))
             {
                 return BadRequest(new { mensaje = "El nombre es obligatorio" });
@@ -644,7 +646,7 @@ namespace Backend_Sub33.Controllers
         [HttpPost("catalogos/hospitales-completo")]
         public async Task<IActionResult> CrearHospitalCompleto([FromBody] HospitalCompletoDto? dto)
         {
-            var nombre = NormalizarTexto(dto?.Nombre);
+            var nombre = NormalizarNombre(dto?.Nombre);
             if (string.IsNullOrWhiteSpace(nombre))
             {
                 return BadRequest(new { mensaje = "El nombre es obligatorio" });
@@ -681,7 +683,7 @@ namespace Backend_Sub33.Controllers
         [HttpPut("catalogos/hospitales-completo/{id:int}")]
         public async Task<IActionResult> ActualizarHospitalCompleto(int id, [FromBody] HospitalCompletoDto? dto)
         {
-            var nombre = NormalizarTexto(dto?.Nombre);
+            var nombre = NormalizarNombre(dto?.Nombre);
             if (string.IsNullOrWhiteSpace(nombre))
             {
                 return BadRequest(new { mensaje = "El nombre es obligatorio" });
@@ -746,7 +748,7 @@ namespace Backend_Sub33.Controllers
         {
             try
             {
-                var nombre = NormalizarTexto(dto?.Nombre ?? dto?.Rango);
+                var nombre = NormalizarNombre(dto?.Nombre ?? dto?.Rango);
 
                 if (string.IsNullOrWhiteSpace(nombre))
                 {

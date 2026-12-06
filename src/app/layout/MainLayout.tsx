@@ -6,6 +6,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { LayoutProvider, useLayout } from "./LayoutContext";
 import { LoginPage } from "@/app/pages/Auth/LoginPage";
+import { AlertasMantenimientoBanner } from "@/app/components/AlertasMantenimientoBanner";
 import { useAuth } from "@/context/AuthContext";
 import { ALL_NAV } from "@/constants/navigation";
 import { ROLE_NAV } from "@/constants/roles";
@@ -78,6 +79,8 @@ function LayoutShell({ children }: { children: ReactNode }) {
           isDrawerOpen={isDrawerOpen}
           isModalOpen={isModalOpen}
         />
+
+        <AlertasMantenimientoBanner />
 
         <AnimatePresence mode="wait">
           <motion.main

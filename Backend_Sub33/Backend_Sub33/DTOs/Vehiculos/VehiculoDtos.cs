@@ -66,6 +66,9 @@ public class VehiculoDto
     public DateTime? FechaBaja { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public int? KilometrajeProximoServicio { get; set; }
+    public DateTime? FechaSiguienteMantenimiento { get; set; }
+    public string? TipoAceite { get; set; }
     public List<VehiculoMantenimientoDto> Mantenimientos { get; set; } = new();
     public List<VehiculoCuponDto> Cupones { get; set; } = new();
 }
@@ -160,11 +163,16 @@ public class VehiculoMantenimientoDto
     public string? JefeServicio { get; set; }
     public string? FirmaPiloto { get; set; }
     public string? FirmaJefeServicio { get; set; }
+    public string? TipoAceite { get; set; }
+    public int? KilometrajeProximoCambioAceite { get; set; }
+    public int? KilometrajeProximoServicio { get; set; }
+    public DateTime? FechaSiguienteMantenimiento { get; set; }
     public DateTime? CreatedAt { get; set; }
 }
 
 public class VehiculoMantenimientoCreateDto
 {
+    public int? VehiculoId { get; set; }
     public int? TallerId { get; set; }
     public string Tipo { get; set; } = "Preventivo";
     public DateTime FechaIngreso { get; set; }
@@ -192,12 +200,26 @@ public class VehiculoMantenimientoCreateDto
     public string? FaroDerecho { get; set; }
     public string? Recomendaciones { get; set; }
     public string? PilotoPermanente { get; set; }
+    public Guid? PilotoUsuarioId { get; set; }
     public string? PilotoVoluntario { get; set; }
     public string? Escuadra { get; set; }
     public string? HorarioTurno { get; set; }
     public string? JefeServicio { get; set; }
     public string? FirmaPiloto { get; set; }
     public string? FirmaJefeServicio { get; set; }
+    public string? TipoAceite { get; set; }
+    public int? KilometrajeProximoCambioAceite { get; set; }
+    public int? KilometrajeProximoServicio { get; set; }
+    public DateTime? FechaSiguienteMantenimiento { get; set; }
+}
+
+public class AsignarMantenimientoDto
+{
+    public int VehiculoId { get; set; }
+    public Guid? PilotoUsuarioId { get; set; }
+    public string Tipo { get; set; } = "Preventivo";
+    public DateTime? FechaProgramada { get; set; }
+    public string? Observacion { get; set; }
 }
 
 // ── Cupones de combustible ───────────────────────────────────────────────────
@@ -360,4 +382,43 @@ public class ReporteFirmasDto
     public FirmaReporteDto JefeAbastecimientos { get; set; } = new();
     public FirmaReporteDto Jefe33Cia { get; set; } = new();
     public FirmaReporteDto Director { get; set; } = new();
+}
+
+public class AsignacionMantenimientoDto
+{
+    public int AsignacionId { get; set; }
+    public int VehiculoId { get; set; }
+    public string? TipoUnidad { get; set; }
+    public string? NoUnidad { get; set; }
+    public string? Codigo { get; set; }
+    public string? Placa { get; set; }
+    public string? Marca { get; set; }
+    public string? Modelo { get; set; }
+    public string Unidad { get; set; } = "";
+    public Guid PilotoUsuarioId { get; set; }
+    public string? PilotoNombre { get; set; }
+    public string TipoServicio { get; set; } = "";
+    public DateTime FechaProgramada { get; set; }
+    public string? Observaciones { get; set; }
+    public bool Aceptada { get; set; }
+    public DateTime? AceptadaEn { get; set; }
+    public int? MantenimientoId { get; set; }
+    public DateTime? CompletadaEn { get; set; }
+    public string Estado { get; set; } = "";
+    public DateTime? CreatedAt { get; set; }
+}
+
+public class AlertaMantenimientoDto
+{
+    public int VehiculoId { get; set; }
+    public string? Codigo { get; set; }
+    public string? NoUnidad { get; set; }
+    public string Marca { get; set; } = "";
+    public string Modelo { get; set; } = "";
+    public string? Placa { get; set; }
+    public int Kilometraje { get; set; }
+    public int? KilometrajeProximoServicio { get; set; }
+    public DateTime? FechaSiguienteMantenimiento { get; set; }
+    public string Tipo { get; set; } = "km";
+    public string Mensaje { get; set; } = "";
 }

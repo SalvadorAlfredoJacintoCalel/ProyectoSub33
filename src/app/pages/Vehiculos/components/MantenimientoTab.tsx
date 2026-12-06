@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/hooks/useDataChanged";
-import { Printer, Trash2, Truck, Wrench } from "lucide-react";
+import { Pencil, Printer, Trash2, Truck, Wrench, RotateCcw } from "lucide-react";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
@@ -9,14 +9,17 @@ import { useAlert } from "@/app/components/ui/AlertSystem";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { formatFechaCorta, formatMoneda } from "@/app/pages/Inventario/components/format";
 import { usePermisos } from "@/hooks/usePermisos";
+import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import type { Vehiculo, VehiculoMantenimiento } from "@/types/vehiculos";
 
 interface Props {
   vehiculos: Vehiculo[];
-  cargarMantenimientos: (id: number) => Promise<VehiculoMantenimiento[]>;
+  cargarMantenimientos: (id: number, incluirEliminados?: boolean) => Promise<VehiculoMantenimiento[]>;
   onChanged: () => Promise<void>;
   onImprimir: (vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) => void;
+  onEditar?: (vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) => void;
   onEliminar: (vehiculoId: number, mantenimiento: VehiculoMantenimiento) => Promise<void>;
+  onReactivar?: (mantenimiento: VehiculoMantenimiento) => Promise<void>;
 }
 
 function CampoDetalle({ label, value }: { label: string; value: string }) {
@@ -35,8 +38,7 @@ const SISTEMAS: Array<[string, keyof VehiculoMantenimiento]> = [
   ["Pedal de frenos", "pedalesFrenos"],
   ["Pedal de acelerador", "pedalesAcelerador"],
   ["Aceite de motor", "aceiteMotor"],
-  ["Estado de batería", "estadoBateria"],
-  ["Nivel de refrigerante", "nivelRefrigerante"],
+    ["Nivel de refrigerante", "nivelRefrigerante"],
   ["Volante / Dirección", "sistemaDireccion"],
   ["Torreta de luces", "torretaLuces"],
   ["Sirena / bocina", "sirenaBocina"],
@@ -53,14 +55,17 @@ export function MantenimientoTab({
   cargarMantenimientos,
   onChanged,
   onImprimir,
+  onEditar,
   onEliminar,
+  onReactivar,
 }: Props) {
   const { alert, toast } = useAlert();
-  const { vehiculos: permisosVehiculos } = usePermisos();
+  const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
   const [vehiculoId, setVehiculoId] = useState("");
   const [mantenimientos, setMantenimientos] = useState<VehiculoMantenimiento[]>([]);
   const [loading, setLoading] = useState(false);
   const [detalle, setDetalle] = useState<VehiculoMantenimiento | null>(null);
+  const [mostrarEliminados, setMostrarEliminados] = useState(false);
 
   const vehiculo = vehiculos.find((v) => String(v.vehiculoId) === vehiculoId) ?? null;
 
@@ -77,13 +82,13 @@ export function MantenimientoTab({
     }
     setLoading(true);
     try {
-      setMantenimientos(await cargarMantenimientos(Number(vehiculoId)));
+      setMantenimientos(await cargarMantenimientos(Number(vehiculoId), mostrarEliminados));
     } catch {
       // Conservar los mantenimientos previos ante fallos de red.
     } finally {
       setLoading(false);
     }
-  }, [cargarMantenimientos, vehiculoId]);
+  }, [cargarMantenimientos, vehiculoId, mostrarEliminados]);
 
   useEffect(() => {
     void recargarLista();
@@ -99,7 +104,7 @@ export function MantenimientoTab({
 
   async function eliminar(m: VehiculoMantenimiento) {
     if (!vehiculo) return;
-    const ok = await alert.confirm("Eliminar mantenimiento", "Esta acción no se puede deshacer.");
+    const ok = await alert.confirm("Eliminar mantenimiento", "Esta acci��n no se puede deshacer.");
     if (!ok) return;
     try {
       await onEliminar(vehiculo.vehiculoId, m);
@@ -109,6 +114,19 @@ export function MantenimientoTab({
       toast.success("Mantenimiento eliminado");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo eliminar el mantenimiento");
+    }
+  }
+
+  async function reactivar(m: VehiculoMantenimiento) {
+    if (!onReactivar) return;
+    try {
+      await onReactivar(m);
+      setDetalle(null);
+      await recargarLista();
+      await onChanged();
+      toast.success("Mantenimiento reactivado");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo reactivar el mantenimiento");
     }
   }
 
@@ -159,24 +177,22 @@ export function MantenimientoTab({
     },
   ];
 
-  const camposDetalle = useMemo<Array<{ label: string; value: string }>>(() => {
+    const camposDetalle = useMemo<Array<{ label: string; value: string }>>(() => {
     if (!detalle) return [];
     return [
       { label: "Fecha de ingreso", value: formatFechaCorta(detalle.fechaIngreso) },
       { label: "Fecha de retorno", value: formatFechaCorta(detalle.fechaRetorno) },
       { label: "Tipo", value: detalle.tipo },
-      { label: "Taller", value: detalle.tallerNombre || "—" },
-      { label: "Kilometraje", value: detalle.kilometraje != null ? detalle.kilometraje.toLocaleString("es-GT") : "—" },
+      { label: "Taller", value: detalle.tallerNombre || "" },
+      { label: "Kilometraje actual", value: detalle.kilometraje != null ? detalle.kilometraje.toLocaleString("es-GT") : "" },
+      { label: "Tipo de aceite", value: detalle.tipoAceite || "" },
+      { label: "Km proximo servicio", value: detalle.kilometrajeProximoServicio != null ? detalle.kilometrajeProximoServicio.toLocaleString("es-GT") : "" },
+      { label: "Fecha siguiente mantenimiento", value: formatFechaCorta(detalle.fechaSiguienteMantenimiento) },
       { label: "Costo", value: formatMoneda(detalle.costo) },
-      { label: "Combustible entrada", value: detalle.combustibleEntrada || "—" },
-      { label: "Combustible salida", value: detalle.combustibleSalida || "—" },
-      { label: "Piloto permanente", value: detalle.pilotoPermanente || "—" },
-      { label: "Piloto voluntario", value: detalle.pilotoVoluntario || "—" },
-      { label: "Escuadra", value: detalle.escuadra || "—" },
-      { label: "Horario / turno", value: detalle.horarioTurno || "—" },
-      { label: "Jefe de servicio", value: detalle.jefeServicio || "—" },
-      { label: "Observaciones", value: detalle.descripcion || "—" },
-      { label: "Recomendaciones", value: detalle.recomendaciones || "—" },
+      { label: "Nombre piloto", value: detalle.pilotoPermanente || "" },
+      { label: "Horario envio / retorno", value: detalle.horarioTurno || "" },
+      { label: "Observaciones", value: detalle.descripcion || "" },
+      { label: "Recomendaciones", value: detalle.recomendaciones || "" },
     ];
   }, [detalle]);
 
@@ -191,19 +207,27 @@ export function MantenimientoTab({
         </p>
       </div>
 
-      <div className="w-full max-w-sm">
-        <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-          Vehículo
-        </label>
-        <SelectField
-          label=""
-          placeholder="Selecciona vehículo"
-          value={vehiculoId}
-          onChange={setVehiculoId}
-          options={vehiculos.map((v) => ({
-            value: String(v.vehiculoId),
-            label: `${v.codigo ? `#${v.codigo} · ` : ""}${v.marca} ${v.modelo}${v.noUnidad ? ` · Unidad ${v.noUnidad}` : ""}`,
-          }))}
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="w-full max-w-sm">
+          <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Vehículo
+          </label>
+          <SelectField
+            label=""
+            placeholder="Selecciona vehículo"
+            value={vehiculoId}
+            onChange={setVehiculoId}
+            options={vehiculos.map((v) => ({
+              value: String(v.vehiculoId),
+              label: `${v.codigo ? `#${v.codigo} · ` : ""}${v.marca} ${v.modelo}${v.noUnidad ? ` · Unidad ${v.noUnidad}` : ""}`,
+            }))}
+          />
+        </div>
+        <FiltroEliminados
+          visible={isAdmin}
+          checked={mostrarEliminados}
+          onChange={setMostrarEliminados}
+          label="Papelera (eliminados)"
         />
       </div>
 
@@ -245,14 +269,27 @@ export function MantenimientoTab({
           ) : undefined
         }
         footer={
-          <div className="flex w-full justify-end gap-2">
+          <div className="flex w-full flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => { if (vehiculo && detalle) onImprimir(vehiculo, detalle); }}>
               <Printer size={15} /> Imprimir
             </Button>
-            {permisosVehiculos.mantenimientos && (
-              <Button variant="brand-outline" onClick={() => detalle && void eliminar(detalle)}>
-                <Trash2 size={15} /> Eliminar
+            {isAdmin && onEditar && vehiculo && detalle && (
+              <Button variant="brand-outline" onClick={() => onEditar(vehiculo, detalle)}>
+                <Pencil size={15} /> Editar
               </Button>
+            )}
+            {mostrarEliminados ? (
+              isAdmin && onReactivar && (
+                <Button variant="brand" onClick={() => detalle && void reactivar(detalle)}>
+                  <RotateCcw size={15} /> Reactivar
+                </Button>
+              )
+            ) : (
+              permisosVehiculos.mantenimientos && (
+                <Button variant="brand-outline" onClick={() => detalle && void eliminar(detalle)}>
+                  <Trash2 size={15} /> Eliminar
+                </Button>
+              )
             )}
           </div>
         }

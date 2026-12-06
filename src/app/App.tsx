@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { requestOpenDraft } from "@/services/drafts/draftOpenRequest";
+import { AvisosImportantesModal } from "@/app/components/AvisosImportantesModal";
 import {
   fetchAlerts,
   dismissAlert,
@@ -226,6 +227,10 @@ function AppContent() {
     if (notifOpen) void refreshAlerts();
   }, [notifOpen, refreshAlerts]);
 
+  useDataChanged("notificaciones", () => {
+    void refreshAlerts();
+  });
+
   function acceptAlert(a: AlertItem) {
     dismissAlert(user?.username ?? null, a.id, a.signature);
     setAlerts((prev) => prev.filter((x) => x.id !== a.id));
@@ -243,6 +248,11 @@ function AppContent() {
   function markAllRead() {
     dismissAll(user?.username ?? null, alerts);
     setAlerts([]);
+  }
+
+  function handleAvisoNavigate(nav: string, module?: string, key?: string) {
+    if (nav && modulos.includes(nav)) setActiveNav(nav);
+    if (module && key) requestOpenDraft(module, key);
   }
 
   useEffect(() => {
@@ -961,6 +971,8 @@ function AppContent() {
           </div>
         </div>
       )}
+
+      <AvisosImportantesModal onNavigate={handleAvisoNavigate} />
 
     </div>
   );
