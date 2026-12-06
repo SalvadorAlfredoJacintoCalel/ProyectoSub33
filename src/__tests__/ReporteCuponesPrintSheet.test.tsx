@@ -117,10 +117,10 @@ describe("ReporteCuponesPrintSheet (formato oficial de impresión)", () => {
 
   it("muestra las firmas oficiales de la directiva (sin Elaborado por)", () => {
     const firmas: FirmaOficial[] = [
-      { cargo: "Director de 33 Compañía", nombre: "Oficial Osman Churunel", registro: "Reg. 1234" },
-      { cargo: "Jefe de 33 Compañía", nombre: "Edgar Orlando Choguaj Juracan", registro: "Reg. 5678" },
-      { cargo: "Secretario de 33 Compañía", nombre: "Luis Alberto Yach Queche", registro: undefined },
-      { cargo: "Tesorero de 33 Compañía", nombre: "Romulo Domingo Barreno Rosales", registro: undefined },
+      { cargo: "Director de 33 Compañía", nombre: "Oficial Osman Churunel" },
+      { cargo: "Jefe de 33 Compañía", nombre: "Edgar Orlando Choguaj Juracan" },
+      { cargo: "Secretario de 33 Compañía", nombre: "Luis Alberto Yach Queche" },
+      { cargo: "Tesorero de 33 Compañía", nombre: "Romulo Domingo Barreno Rosales" },
     ];
     const html = render(reporte, firmas);
     expect(html).toContain("Director de 33 Compañía");
@@ -135,7 +135,7 @@ describe("ReporteCuponesPrintSheet (formato oficial de impresión)", () => {
 
   it("inyecta el CSS de impresión landscape", () => {
     const html = render(reporte);
-    expect(html).toContain("size: Letter landscape");
+    expect(html).toContain("size: landscape");
     expect(html).toContain("margin: 8mm");
   });
 });

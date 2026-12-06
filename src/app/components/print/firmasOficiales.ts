@@ -3,7 +3,6 @@ import type { ParametroSistema } from "@/services/configuracionService";
 export interface FirmaOficial {
   cargo: string;
   nombre: string;
-  registro?: string;
 }
 
 export interface FirmaDirectivaDef {
@@ -34,6 +33,5 @@ export function buildFirmasOficiales(parametros: ParametroSistema[] | null | und
   return FIRMAS_OFICIALES.map((f) => ({
     cargo: f.cargo,
     nombre: get(f.clave) || f.defaultNombre,
-    registro: get(f.regClave) || undefined,
   }));
 }

@@ -502,7 +502,6 @@ export function ReportesPage() {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(7);
         doc.text(f.cargo.toUpperCase(), cx, sigY + 9, { align: "center" });
-        if (f.registro) doc.text(f.registro, cx, sigY + 12.5, { align: "center" });
       });
       const tesorero = firmas[3];
       if (tesorero) {
@@ -517,7 +516,6 @@ export function ReportesPage() {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(7);
         doc.text(tesorero.cargo.toUpperCase(), cx, by + 9, { align: "center" });
-        if (tesorero.registro) doc.text(tesorero.registro, cx, by + 12.5, { align: "center" });
       }
 
       const nombreArchivo = `Estadistica_Servicios_33Cia_${anio.replace(/[^0-9A-Za-z-]/g, "_")}.pdf`;

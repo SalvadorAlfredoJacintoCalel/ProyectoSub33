@@ -2,7 +2,7 @@ import type { FirmaOficial } from "./firmasOficiales";
 
 /**
  * Bloque oficial de firmas de la directiva (3 arriba + 1 abajo centrada).
- * Formato por cargo: `F)________ / Nombre / Cargo / Registro`.
+ * Formato por cargo: `F)________ / Nombre / Cargo`.
  */
 export function FirmaDirectivaBlock({ firmas }: { firmas: FirmaOficial[] }) {
   const top = firmas.slice(0, 3);
@@ -43,7 +43,6 @@ function FirmaItem({ f, fill, fixedWidth }: { f: FirmaOficial; fill?: boolean; f
       </div>
       <div style={{ fontWeight: 700, fontSize: 11, marginTop: 3 }}>{f.nombre || "\u00A0"}</div>
       <div style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 600 }}>{f.cargo}</div>
-      {f.registro && <div style={{ fontSize: 10 }}>{f.registro}</div>}
     </div>
   );
 }

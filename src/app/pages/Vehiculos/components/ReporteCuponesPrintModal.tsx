@@ -51,38 +51,35 @@ const celda = (style?: CSSProperties): CSSProperties => ({
   padding: "4px 5px",
   textAlign: "center",
   verticalAlign: "middle",
-  whiteSpace: "normal",
-  wordBreak: "break-word",
-  overflowWrap: "anywhere",
+  whiteSpace: "nowrap",
   ...style,
 });
 
 const celdaHeader = (style?: CSSProperties): CSSProperties =>
-  celda({ background: "#bfbfbf", fontWeight: 700, textTransform: "uppercase", fontSize: 11.5, ...style });
+  celda({ background: "#bfbfbf", fontWeight: 700, textTransform: "uppercase", fontSize: 10, ...style });
 
 const celdaSubHeader = (style?: CSSProperties): CSSProperties =>
-  celda({ background: "#d9d9d9", fontWeight: 700, textTransform: "uppercase", fontSize: 11.5, ...style });
+  celda({ background: "#d9d9d9", fontWeight: 700, textTransform: "uppercase", fontSize: 10, ...style });
 
 export function ReporteCuponesPrintSheet({ reporte, firmas }: { reporte: ReporteCupones; firmas?: FirmaOficial[] }) {
   const { encabezado, detalle, totales } = reporte;
-  const anchoTotal = COLUMNAS.reduce((s, c) => s + c.width, 0);
   const mesNombre = (encabezado.mesNombre || "").toUpperCase();
   const sig = siguiente(encabezado.mes, encabezado.anio);
 
   return (
     <>
       <style>{`
-        .excel-table { border-collapse: collapse; width: 100%; table-layout: fixed; font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #000; }
-        .excel-table th, .excel-table td { border: 1px solid #333; padding: 5px 6px; text-align: center; vertical-align: middle; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+        .excel-table { border-collapse: collapse; width: 100%; font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; }
+        .excel-table th, .excel-table td { border: 1px solid #333; padding: 4px 5px; text-align: center; vertical-align: middle; white-space: nowrap; }
         @media print {
-          @page { size: Letter landscape; margin: 8mm 10mm; }
+          @page { size: landscape; margin: 8mm; }
         }
       `}</style>
 
       <table className="excel-table">
         <colgroup>
           {COLUMNAS.map((c) => (
-            <col key={c.key} style={{ width: `${(c.width / anchoTotal) * 100}%` }} />
+            <col key={c.key} style={{ width: c.width }} />
           ))}
         </colgroup>
         <thead>

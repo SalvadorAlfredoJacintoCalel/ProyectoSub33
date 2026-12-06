@@ -1,38 +1,34 @@
-import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
+﻿import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   Calendar, CheckCircle2, Plus, Search,
   ChevronLeft, ChevronRight, SlidersHorizontal, ChevronDown,
-  X, Clock, Zap, CalendarX2, Pencil, Power, Loader2,
-  User, Users, Activity, RotateCcw,
+  X, Printer, Clock, Zap, CalendarX2, Pencil, Power, Loader2,
+  User, Users, Activity,
 } from "lucide-react";
 import imgCvbLogo from "@/imports/DashboardPrincipalDesktop/382ba90f17ab58630c2735b72b71bff037f7ba87.png";
 import { RegisterServicePage } from "@/app/pages/Emergencias/RegisterServicePage";
 import { EditServicePage } from "@/app/pages/Emergencias/EditServicePage";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { Drawer } from "@/app/components/ui/drawer";
-import { buildPageCss, type PrintOrientation, type PrintSize } from "@/app/components/print/printFormat";
-import { PrintFlow } from "@/app/components/print/PrintFlow";
 import { Tabs, type TabItem } from "@/app/components/ui/tabs";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
-import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { useEmergencias } from "@/hooks/useEmergencias";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { inventarioService } from "@/services/inventarioService";
-import { guatemalaTodayISO, guatemalaDateISO } from "@/utils/guatemalaTime";
 import type { Emergencia, EmergenciaListItem, EmergenciaFiltros, EstadoEmergencia } from "@/types/emergencia";
 import type { ServicioInsumoUtilizado } from "@/types/inventario";
 
-// --- Design tokens ------------------------------------------------------------
+// ─── Design tokens ────────────────────────────────────────────────────────────
 const RED = "var(--red)";
 
-// --- Types (para impresión y reporte) ----------------------------------------
+// ─── Types (para impresión y reporte) ────────────────────────────────────────
 type Service = {
   id: string;
   fecha: string;
@@ -56,7 +52,6 @@ type Service = {
   pilotos: string[];
   camilleros: string[];
   formuladoPor: string;
-  kilometrajeRecorrido: string;
   resumen?: string;
   estado?: EstadoEmergencia;
 };
@@ -70,7 +65,18 @@ const TABLE_COLS = [
   { label: "UNIDAD", width: "w-[80px]  shrink-0" },
 ];
 
-// --- Helpers ------------------------------------------------------------------
+// ─── Print stylesheet ─────────────────────────────────────────────────────────
+const PRINT_CSS = `
+@media print {
+  @page {
+    size: letter;
+    margin: 0 !important;
+  }
+  .srm-pf-section { page-break-inside: avoid; break-inside: avoid; }
+}
+`;
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 function normalize(texto: string): string {
@@ -136,7 +142,6 @@ function mapEmergenciaToService(em: Emergencia): Service {
     pilotos,
     camilleros,
     formuladoPor: em.creadoPorNombre ?? "",
-    kilometrajeRecorrido: em.kilometrajeRecorrido != null ? `${em.kilometrajeRecorrido} km` : "",
     resumen: em.resumen ?? "",
     estado: em.estado,
   };
@@ -155,62 +160,39 @@ function parseFecha(fecha: string): { day: string; month: string } {
   return { day, month: MONTH_NAMES[monthKey] ?? monthKey };
 }
 
-// --- Print form sub-primitives ------------------------------------------------
+// ─── Print form sub-primitives ────────────────────────────────────────────────
 const pf = {
   bold: { fontWeight: "bold" } as React.CSSProperties,
   underline: (width: string | number, value: string): React.CSSProperties => ({
     display: "inline-block",
     width,
     borderBottom: "1px solid #000",
-    fontSize: "14px",
+    fontSize: "12.5px",
     verticalAlign: "bottom",
     marginRight: "6px",
     paddingLeft: "2px",
-    lineHeight: "1.4",
+    lineHeight: "1.22",
     minWidth: "30px",
   }),
 };
 
-function CheckMark({ checked, size = 11 }: { checked: boolean; size?: number }) {
-  if (!checked) return null;
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="#000"
-      strokeWidth={3}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={{ display: "block" }}
-    >
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
-  );
-}
-
-function ULine({ value, width, label, check = false }: { value?: string; width: string | number; label?: string; check?: boolean }) {
+function ULine({ value, width, label }: { value: string; width: string | number; label?: string }) {
   return (
     <>
-      {label && <span style={{ fontSize: "14px" }}>{label}: </span>}
+      {label && <span style={{ fontSize: "12.5px" }}>{label}: </span>}
       <span
         style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: check ? "center" : "flex-start",
+          display: "inline-block",
           width,
           borderBottom: "1px solid #000",
-          fontSize: "14px",
+          fontSize: "12.5px",
           verticalAlign: "bottom",
           marginRight: "6px",
           paddingLeft: "2px",
-          lineHeight: "1.5",
-          minHeight: "16px",
+          lineHeight: "1.3",
         }}
       >
-        {check ? <CheckMark checked size={12} /> : value}
+        {value}
       </span>
     </>
   );
@@ -220,18 +202,19 @@ function Chk({ checked }: { checked: boolean }) {
   return (
     <span
       style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        display: "inline-block",
         width: "14px",
         height: "14px",
         border: "1px solid #000",
         verticalAlign: "middle",
+        textAlign: "center",
+        lineHeight: "14px",
+        fontSize: "10px",
         marginLeft: "2px",
         marginRight: "4px",
       }}
     >
-      <CheckMark checked={checked} size={11} />
+      {checked ? "✓" : ""}
     </span>
   );
 }
@@ -243,42 +226,32 @@ function UnitBox({ label, checked }: { label: string; checked: boolean }) {
         display: "inline-flex",
         alignItems: "center",
         border: "1px solid #000",
-        padding: "4px 8px",
-        marginRight: "8px",
-        marginBottom: "4px",
-        fontSize: "14px",
-        gap: "6px",
-        lineHeight: 1.2,
+        padding: "2px 6px",
+        marginRight: "6px",
+        fontSize: "12.5px",
+        gap: "4px",
       }}
     >
-      <span>{label}</span>
+      {label}
       <span
         style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
+          display: "inline-block",
           width: "13px",
           height: "13px",
           border: "1px solid #000",
+          textAlign: "center",
+          lineHeight: "13px",
+          fontSize: "10px",
         }}
       >
-        <CheckMark checked={checked} size={9} />
+        {checked ? "✓" : ""}
       </span>
     </span>
   );
 }
 
-// Unidades con recuadro fijo en el formato oficial.
-const UNIDADES_FIJAS: { label: string; match: (u: string) => boolean }[] = [
-  { label: "96", match: (u) => u.includes("96") },
-  { label: "240", match: (u) => u.includes("240") || u === "BD-01" },
-  { label: "1419", match: (u) => u.includes("1419") || u === "AD-02" },
-  { label: "Acuática", match: (u) => u.includes("Acuá") || u.includes("V-33") },
-  { label: "854 incendios", match: (u) => u.includes("854") },
-];
-
-// --- Official print form ------------------------------------------------------
-function PrintForm({ service, size, orientation }: { service: Service; size: PrintSize; orientation: PrintOrientation }) {
+// ─── Official print form ──────────────────────────────────────────────────────
+function PrintForm({ service }: { service: Service }) {
   const { day, month } = parseFecha(service.fecha);
 
   const ASISTENCIA_CANONICA = [
@@ -319,244 +292,246 @@ function PrintForm({ service, size, orientation }: { service: Service; size: Pri
   const coincideFisico = hosmg || cap || vida || nacional || tecniscan || roosevelt || juanDeDios;
   const otrosLugar = !coincideFisico && ltRaw.trim() !== "" && normalize(ltRaw) !== "n/a" ? ltRaw : "";
 
+  const esUnidadFija = (u: string) =>
+    u.includes("96") ||
+    u.includes("240") || u === "BD-01" ||
+    u.includes("1419") || u === "AD-02" ||
+    u.includes("Acuá") || u.includes("V-33") ||
+    u.includes("854");
+
   const unidadesExtra = Array.from(
-    new Set(
-      service.unidades
-        .map((u) => u.trim())
-        .filter((u) => u !== "" && !UNIDADES_FIJAS.some((f) => f.match(u)))
-    )
+    new Set(service.unidades.map((u) => u.trim()).filter((u) => u !== "" && !esUnidadFija(u)))
   );
 
   const baseFont: React.CSSProperties = {
     fontFamily: "Times New Roman, Times, serif",
-    fontSize: "14px",
+    fontSize: "12.5px",
     color: "#000",
-    lineHeight: "1.4",
+    lineHeight: "1.22",
   };
 
   const row: React.CSSProperties = {
     display: "flex",
     alignItems: "flex-end",
     gap: "0",
-    marginBottom: "6px",
+    marginBottom: "5px",
     flexWrap: "wrap" as const,
   };
 
   const sectionHead: React.CSSProperties = {
     fontWeight: "bold",
-    fontSize: "14px",
+    fontSize: "13px",
     marginTop: "8px",
-    marginBottom: "3px",
+    marginBottom: "4px",
     display: "block",
   };
 
   return (
-    <>
-      <style>{`
-        .srm-print-form { page-break-after: avoid; break-after: avoid; }
-        .srm-pf-section { page-break-inside: avoid; break-inside: avoid; }
-        .srm-resumen-texto { white-space: pre-wrap; }
-        ${buildPageCss(size, orientation)}
-      `}</style>
-      <div
-        className="srm-print-form"
-        style={{
-          ...baseFont,
-          padding: "10mm 12mm",
-          background: "#fff",
-          width: "100%",
-          boxSizing: "border-box",
-        }}
-      >
-      {/* -- 1. HEADER -- */}
+    <div className="srm-print-form" style={{ ...baseFont, padding: "9mm 12mm", background: "#fff", boxSizing: "border-box" }}>
+      {/* ── 1. HEADER ── */}
       <div className="srm-pf-section" style={{ position: "relative", marginBottom: "6px" }}>
         <img
           src={imgCvbLogo}
           alt="Sello CVB Guatemala"
-          style={{ position: "absolute", top: "0", right: "0", width: "62px", height: "62px", objectFit: "contain" }}
+          style={{ position: "absolute", top: "0", right: "0", width: "64px", height: "64px", objectFit: "contain" }}
         />
 
-        <div style={{ textAlign: "center", fontWeight: "bold",   fontSize: "16px", lineHeight: "1.3", paddingRight: "70px" }}>
+        <div style={{ textAlign: "center", fontWeight: "bold", fontSize: "15px", lineHeight: "1.25", paddingRight: "72px" }}>
           SUB ESTACION 33 CIA, DE BOMBEROS VOLUNTARIOS<br />
           SAN LUCAS TOLIMAN, SOLOLÁ.
         </div>
 
-        <div style={{ textAlign: "center", marginTop: "8px" }}>
-          <span style={{ fontWeight: "bold", fontSize: "14px", textDecoration: "underline" }}>"REPORTES DE SERVICIOS"</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "16px", marginTop: "8px" }}>
+          <span style={{ fontWeight: "bold", fontSize: "13px", textDecoration: "underline" }}>"REPORTES DE SERVICIOS"</span>
+          <span style={{ fontSize: "12.5px", marginLeft: "auto", marginRight: "80px", display: "flex", alignItems: "center", gap: "6px" }}>
+            No.
+            <span style={{ display: "inline-block", border: "1px solid #000", padding: "1px 10px", minWidth: "80px", fontSize: "12.5px", textAlign: "center" }}>
+              {service.id}
+            </span>
+          </span>
         </div>
 
         <div style={{ ...row, marginTop: "6px" }}>
-          <span style={{ fontSize: "14px", marginRight: "4px" }}>Solicitud:</span>
-          <span style={{ fontSize: "14px", marginRight: "2px" }}>vía telefónica</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px" }}>Solicitud:</span>
+          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>vía telefónica</span>
           <Chk checked={service.solicitud === "Vía Telefónica"} />
-          <span style={{ fontSize: "14px", marginLeft: "10px", marginRight: "2px" }}>personal</span>
+          <span style={{ fontSize: "12.5px", marginLeft: "10px", marginRight: "2px" }}>personal</span>
           <Chk checked={service.solicitud === "Personal"} />
         </div>
 
         <div style={{ ...row }}>
-          <span style={{ fontSize: "14px", marginRight: "4px" }}>Hora de salida en la estación</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px" }}>Hora de salida en la estación</span>
           <ULine value={service.horaSalida} width="70px" />
-          <span style={{ fontSize: "14px", marginRight: "4px", marginLeft: "16px" }}>Hora de entrada en la estación</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", marginLeft: "16px" }}>Hora de entrada en la estación</span>
           <ULine value={service.horaEntrada} width="70px" />
         </div>
       </div>
 
-      {/* -- 2. DATOS DEL PACIENTE -- */}
+      {/* ── 2. DATOS DEL PACIENTE ── */}
       <div className="srm-pf-section">
         <span style={sectionHead}>DATOS DEL PACIENTE</span>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre de Solicitante:</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre de Solicitante:</span>
           <ULine value={service.solicitante} width="calc(100% - 160px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre (s) de Paciente (s):</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre (s) de Paciente (s):</span>
           <ULine value={service.paciente} width="calc(100% - 190px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Acompañante</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Acompañante</span>
           <ULine value={service.acompanante} width="calc(100% - 105px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Domicilio:</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Domicilio:</span>
           <ULine value={service.domicilio} width="260px" />
-          <span style={{ fontSize: "14px", marginRight: "4px" }}>Edad:</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px" }}>Edad:</span>
           <ULine value={service.edad} width="45px" />
-          <span style={{ fontSize: "14px", marginRight: "2px" }}>Falleció:</span>
-          <span style={{ fontSize: "14px", marginRight: "2px" }}>SI</span>
+          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>Falleció:</span>
+          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>SI</span>
           <Chk checked={service.fallecio} />
-          <span style={{ fontSize: "14px", marginRight: "2px" }}>NO</span>
+          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>NO</span>
           <Chk checked={!service.fallecio} />
         </div>
       </div>
 
-      {/* -- 3. ASISTENCIA -- */}
+      {/* ── 3. ASISTENCIA ── */}
       <div className="srm-pf-section">
         <span style={sectionHead}>ASISTENCIA</span>
 
         <div style={{ ...row, flexWrap: "nowrap" }}>
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio por Maternidad:</span>
-          <ULine check={isMaternidad} width="55px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de tránsito:</span>
-          <ULine check={isAccidenteTransito} width="60px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de trabajo:</span>
-          <ULine check={isAccidenteTrabajo} width="55px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio por Maternidad:</span>
+          <ULine value={isMaternidad ? "✓" : ""} width="55px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de tránsito:</span>
+          <ULine value={isAccidenteTransito ? "✓" : ""} width="60px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de trabajo:</span>
+          <ULine value={isAccidenteTrabajo ? "✓" : ""} width="55px" />
         </div>
 
         <div style={{ ...row, flexWrap: "nowrap" }}>
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio Social</span>
-          <ULine check={isServicioSocial} width="45px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Prevención</span>
-          <ULine check={isPrevención} width="45px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Capacitación</span>
-          <ULine check={isCapacitación} width="45px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Otros Especifique</span>
-          <ULine value={isOtros ? otrosText : ""} check={isOtros && !otrosText} width="80px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio Social</span>
+          <ULine value={isServicioSocial ? "✓" : ""} width="45px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Prevención</span>
+          <ULine value={isPrevención ? "✓" : ""} width="45px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Capacitación</span>
+          <ULine value={isCapacitación ? "✓" : ""} width="45px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Otros Especifique</span>
+          <ULine value={isOtros ? (otrosText || "✓") : ""} width="80px" />
         </div>
       </div>
 
-      {/* -- 4. LUGAR DE TRASLADO -- */}
+      {/* ── 4. LUGAR DE TRASLADO ── */}
       <div className="srm-pf-section">
         <span style={sectionHead}>LUGAR DE TRASLADO</span>
 
         <div style={{ ...row, flexWrap: "nowrap", marginBottom: "4px" }}>
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospitalito HOSMG:</span>
-          <ULine check={hosmg} width="40px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>C.A.P</span>
-          <ULine check={cap} width="40px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Clínica de especialidades Vida:</span>
-          <ULine check={vida} width="40px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Nacional de Sololá:</span>
-          <ULine check={nacional} width="40px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospitalito HOSMG:</span>
+          <ULine value={hosmg ? "✓" : ""} width="40px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>C.A.P</span>
+          <ULine value={cap ? "✓" : ""} width="40px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Clínica de especialidades Vida:</span>
+          <ULine value={vida ? "✓" : ""} width="40px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Nacional de Sololá:</span>
+          <ULine value={nacional ? "✓" : ""} width="40px" />
         </div>
 
         <div style={{ ...row, flexWrap: "nowrap", marginBottom: "4px" }}>
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Tecniscan Escuintla:</span>
-          <ULine check={tecniscan} width="55px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Roosevelt:</span>
-          <ULine check={roosevelt} width="55px" />
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>H. N. San Juan De Dios Guatemala:</span>
-          <ULine check={juanDeDios} width="50px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Tecniscan Escuintla:</span>
+          <ULine value={tecniscan ? "✓" : ""} width="55px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Roosevelt:</span>
+          <ULine value={roosevelt ? "✓" : ""} width="55px" />
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>H. N. San Juan De Dios Guatemala:</span>
+          <ULine value={juanDeDios ? "✓" : ""} width="50px" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "4px" }}>Otros:</span>
+          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "4px" }}>Otros:</span>
           <ULine value={otrosLugar} width="calc(100% - 50px)" />
         </div>
       </div>
 
-      {/* -- 5. UNIDAD(ES) DESTACADA(S) -- */}
+      {/* ── 5. UNIDAD(ES) DESTACADA(S) ── */}
       <div className="srm-pf-section">
         <span style={sectionHead}>UNIDAD (ES) DESTACADA (S):</span>
 
         <div style={{ ...row, alignItems: "center" }}>
-          <span style={{ fontSize: "14px", marginRight: "8px" }}>Descripción:</span>
-          {UNIDADES_FIJAS.map((u) => (
-            <UnitBox key={u.label} label={u.label} checked={service.unidades.some((v) => u.match(v))} />
-          ))}
+          <span style={{ fontSize: "12.5px", marginRight: "8px" }}>Descripción:</span>
+          <UnitBox label="96" checked={service.unidades.some((u) => u.includes("96"))} />
+          <UnitBox label="240" checked={service.unidades.some((u) => u.includes("240") || u === "BD-01")} />
+          <UnitBox label="1419" checked={service.unidades.some((u) => u.includes("1419") || u === "AD-02")} />
+          <UnitBox label="Acuática" checked={service.unidades.some((u) => u.includes("Acuá") || u.includes("V-33"))} />
+          <UnitBox label="854 incendios" checked={service.unidades.some((u) => u.includes("854"))} />
           {unidadesExtra.map((u) => (
             <UnitBox key={`extra-${u}`} label={u} checked />
           ))}
         </div>
       </div>
 
-      {/* -- 6. PERSONALES DESTACADOS -- */}
+      {/* ── 6. PERSONALES DESTACADOS ── */}
       <div className="srm-pf-section">
         <span style={sectionHead}>PERSONALES DESTACADOS</span>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Piloto (s):</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Piloto (s):</span>
           <ULine value={service.pilotos.join(", ")} width="calc(100% - 72px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Camillero (s):</span>
+          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Camillero (s):</span>
           <ULine value={service.camilleros.join(", ")} width="calc(100% - 84px)" />
         </div>
       </div>
 
-      {/* -- 7. RESPONSABLES DEL REPORTE -- */}
+      {/* ── 7. RESPONSABLES DEL REPORTE ── */}
       <div className="srm-pf-section">
         <span style={sectionHead}>RESPONSABLES DEL REPORTE</span>
 
         <div style={{ ...row, justifyContent: "space-between" }}>
           <span style={{ display: "flex", alignItems: "flex-end", gap: "4px", flex: 1 }}>
-            <span style={{ fontSize: "14px", whiteSpace: "nowrap" }}>Formulado por:</span>
+            <span style={{ fontSize: "12.5px", whiteSpace: "nowrap" }}>Formulado por:</span>
             <ULine value={service.formuladoPor} width="calc(100% - 110px)" />
           </span>
           <span style={{ display: "flex", alignItems: "flex-end", gap: "4px", marginLeft: "12px" }}>
-            <span style={{ fontSize: "14px" }}>f.</span>
+            <span style={{ fontSize: "12.5px" }}>f.</span>
             <ULine value="" width="110px" />
           </span>
         </div>
 
         <div style={{ textAlign: "center", marginTop: "10px" }}>
           <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "0" }}>
-            <span style={{ fontSize: "14px", display: "flex", alignItems: "flex-end", gap: "4px" }}>
+            <span style={{ fontSize: "12.5px", display: "flex", alignItems: "flex-end", gap: "4px" }}>
               Vo. Bo.
               <span style={{ display: "inline-block", width: "140px", borderBottom: "1px solid #000" }} />
             </span>
-            <span style={{ fontSize: "14px", marginTop: "1px" }}>Jefatura</span>
+            <span style={{ fontSize: "12.5px", marginTop: "1px" }}>Jefatura</span>
           </div>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: "8px", fontSize: "14px" }}>
+        <div style={{ textAlign: "center", marginTop: "8px", fontSize: "12.5px" }}>
           San Lucas Toliman, Sololá,{" "}
-          <span style={{ display: "inline-block", width: "60px", borderBottom: "1px solid #000", fontSize: "14px", textAlign: "center" }}>{day}</span>
+          <span style={{ display: "inline-block", width: "60px", borderBottom: "1px solid #000", fontSize: "12.5px", textAlign: "center" }}>{day}</span>
           {" "}de{" "}
-          <span style={{ display: "inline-block", width: "90px", borderBottom: "1px solid #000", fontSize: "14px", textAlign: "center" }}>{month}</span>
+          <span style={{ display: "inline-block", width: "90px", borderBottom: "1px solid #000", fontSize: "12.5px", textAlign: "center" }}>{month}</span>
           {" "}de {service.anio}.
         </div>
       </div>
+
+      {/* ── 8. RESUMEN ── */}
+      <div className="srm-pf-section" style={{ marginTop: "10px" }}>
+        <div style={{ border: "1px solid #000", borderRadius: "10px", padding: "8px 12px", minHeight: "75px", fontSize: "12.5px", lineHeight: "1.3" }}>
+          <span style={{ fontWeight: "bold", display: "block", marginBottom: "4px" }}>RESUMEN:</span>
+          {service.resumen ?? ""}
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 
-// --- Modal sub-components -----------------------------------------------------
+// ─── Modal sub-components ─────────────────────────────────────────────────────
 
 function TypeBadge({ label }: { label: string }) {
   return (
@@ -605,15 +580,15 @@ function StatCard({ label, value, unit }: { label: string; value: string; unit?:
   );
 }
 
-// --- Service Report Modal -----------------------------------------------------
+// ─── Service Report Modal ─────────────────────────────────────────────────────
 
-function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onDesactivar, onReactivar }: {
+function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTerminar, onDesactivar }: {
   emergencia: Emergencia;
   tiposEmergencia: { id: number; nombre: string }[];
   onClose: () => void;
   onEdit?: () => void;
+  onTerminar?: () => void;
   onDesactivar?: () => void;
-  onReactivar?: () => void;
 }) {
   const service = useMemo(() => mapEmergenciaToService(emergencia), [emergencia]);
 
@@ -638,6 +613,16 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onDe
     return () => { mounted = false; };
   }, [emergencia.servicioId]);
 
+  useEffect(() => {
+    const el = document.createElement("style");
+    el.id = "srm-print-css";
+    el.textContent = PRINT_CSS;
+    document.head.appendChild(el);
+    return () => {
+      document.getElementById("srm-print-css")?.remove();
+    };
+  }, []);
+
   const tabs: TabItem[] = [
     {
       id: "general",
@@ -658,10 +643,6 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onDe
               <FieldRow label="Hospital / Lugar de Traslado" value={emergencia.hospitalDestinoNombre ?? ""} />
               <FieldRow label="Estado al Entregar" value={emergencia.estadoEntrega ?? ""} />
               <FieldRow label="Unidad Asignada" value={emergencia.unidadAsignadaNombre ?? ""} />
-              <FieldRow
-                label="Kilometraje Recorrido"
-                value={emergencia.kilometrajeRecorrido != null ? `${emergencia.kilometrajeRecorrido} km` : ""}
-              />
             </div>
           </div>
 
@@ -730,7 +711,7 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onDe
             <StatCard label="Presión Arterial" value={sv.presionArterial || "—"} unit="mmHg" />
             <StatCard label="Frecuencia Cardíaca" value={sv.frecuenciaCardiaca != null ? String(sv.frecuenciaCardiaca) : "—"} unit="BPM" />
             <StatCard label="Frecuencia Respiratoria" value={sv.frecuenciaRespiratoria != null ? String(sv.frecuenciaRespiratoria) : "—"} unit="resp/min" />
-            <StatCard label="Saturación de Oxígeno" value={sv.saturacionOxigeno != null ? String(sv.saturacionOxigeno) : "—"} unit="%SpO2" />
+            <StatCard label="Saturación de Oxígeno" value={sv.saturacionOxigeno != null ? String(sv.saturacionOxigeno) : "—"} unit="%SpO₂" />
           </div>
           {sv.horaToma && (
             <div className="pt-1">
@@ -840,18 +821,17 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onDe
         }
         footer={
           <>
-            <PrintFlow
-              orientation="portrait"
-              renderSheet={(orientation) => <PrintForm service={service} size="letter" orientation={orientation} />}
-            />
+            <Button variant="outline" onClick={() => window.print()}>
+              <Printer className="size-4" /> Imprimir
+            </Button>
+            {emergencia.estado === "En proceso" && onTerminar && (
+              <Button variant="brand" onClick={onTerminar}>
+                <CheckCircle2 className="size-4" /> Terminar servicio
+              </Button>
+            )}
             {emergencia.estado === "Terminado" && onDesactivar && (
               <Button variant="brand-outline" onClick={onDesactivar}>
                 <Power className="size-4" /> Desactivar
-              </Button>
-            )}
-            {emergencia.estado === "Inactivo" && onReactivar && (
-              <Button variant="brand" onClick={onReactivar}>
-                <RotateCcw className="size-4" /> Reactivar
               </Button>
             )}
             {onEdit && (
@@ -864,11 +844,18 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onDe
       >
         <Tabs variant="glass" tabs={tabs} />
       </Drawer>
+
+      {createPortal(
+        <div className="print-sheet">
+          <PrintForm service={service} />
+        </div>,
+        document.body,
+      )}
     </>
   );
 }
 
-// --- Main page ----------------------------------------------------------------
+// ─── Main page ────────────────────────────────────────────────────────────────
 
 type Preset = "hoy" | "turno" | "semana" | null;
 
@@ -878,17 +865,17 @@ const PRESET_LABELS: Record<NonNullable<Preset>, string> = {
   semana: "Esta Semana",
 };
 
-function todayISO() { return guatemalaTodayISO(); }
+function todayISO() { return new Date().toISOString().split("T")[0]; }
 function weekStartISO() {
-  const d = new Date(`${guatemalaTodayISO()}T00:00:00`);
+  const d = new Date();
   const diff = d.getDay() === 0 ? -6 : 1 - d.getDay();
   d.setDate(d.getDate() + diff);
-  return guatemalaDateISO(d);
+  return d.toISOString().split("T")[0];
 }
 
 export function EmergenciasPage() {
   const { user } = useAuth();
-  const { emergencias: permisosEmergencias, isAdmin } = usePermisos();
+  const { emergencias: permisosEmergencias } = usePermisos();
   const {
     emergencias,
     paginacion,
@@ -909,7 +896,6 @@ export function EmergenciasPage() {
   const [hasta, setHasta] = useState("");
   const [preset, setPreset] = useState<Preset>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [mostrarEliminados, setMostrarEliminados] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -955,12 +941,11 @@ export function EmergenciasPage() {
         piloto: piloto || undefined,
         desde: desde || undefined,
         hasta: hasta || undefined,
-        estado: mostrarEliminados ? "Inactivo" : undefined,
       };
       cargarEmergencias(filtros);
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, unidad, tipo, piloto, desde, hasta, page, pageSize, mostrarEliminados, cargarEmergencias]);
+  }, [query, unidad, tipo, piloto, desde, hasta, page, pageSize, cargarEmergencias]);
 
   useDataChanged(["emergencias", "vehiculos", "inventario"], () => {
     recargarLista();
@@ -978,7 +963,7 @@ export function EmergenciasPage() {
 
   const handleLimpiar = () => {
     setQuery(""); setUnidad(""); setTipo(""); setPiloto("");
-    setDesde(""); setHasta(""); setPreset(null); setMostrarEliminados(false); setPage(1);
+    setDesde(""); setHasta(""); setPreset(null); setPage(1);
   };
 
   async function openReport(item: EmergenciaListItem) {
@@ -987,7 +972,24 @@ export function EmergenciasPage() {
   }
 
   function recargarLista() {
-    cargarEmergencias({ pagina: page, tamanoPagina: pageSize, busqueda: query || undefined, unidad: unidad || undefined, tipo: tipo || undefined, piloto: piloto || undefined, desde: desde || undefined, hasta: hasta || undefined, estado: mostrarEliminados ? "Inactivo" : undefined });
+    cargarEmergencias({ pagina: page, tamanoPagina: pageSize, busqueda: query || undefined, unidad: unidad || undefined, tipo: tipo || undefined, piloto: piloto || undefined, desde: desde || undefined, hasta: hasta || undefined });
+  }
+
+  async function handleTerminar(id: number) {
+    const ok = await alert.confirm(
+      "Confirmar Servicio Terminado",
+      "¿Marcar este servicio como Terminado? La unidad destacada volverá a estar Operativa."
+    );
+    if (!ok) return;
+    const res = await cambiarEstado(id, "Terminado");
+    if (res) {
+      toast.success("Servicio terminado. Unidad liberada.");
+      setSelectedEmergencia(null);
+      recargarLista();
+      await cargarCatalogos();
+    } else {
+      toast.error("No se pudo terminar el servicio");
+    }
   }
 
   async function handleDesactivar(id: number) {
@@ -1007,24 +1009,7 @@ export function EmergenciasPage() {
     }
   }
 
-  async function handleReactivar(id: number) {
-    const ok = await alert.confirm(
-      "Reactivar servicio",
-      "¿Reactivar este servicio? Volverá a aparecer en el historial operativo."
-    );
-    if (!ok) return;
-    const res = await cambiarEstado(id, "Terminado");
-    if (res) {
-      toast.success("Servicio reactivado");
-      setSelectedEmergencia(null);
-      recargarLista();
-      await cargarCatalogos();
-    } else {
-      toast.error("No se pudo reactivar el servicio");
-    }
-  }
-
-  const hasActiveFilter = !!(query || unidad || tipo || piloto || desde || hasta || mostrarEliminados);
+  const hasActiveFilter = !!(query || unidad || tipo || piloto || desde || hasta);
   const totalItems = paginacion?.totalItems ?? 0;
   const totalPaginas = paginacion?.totalPaginas ?? 0;
 
@@ -1205,15 +1190,8 @@ export function EmergenciasPage() {
               }}
             >
               <SlidersHorizontal className="w-3 h-3 shrink-0" strokeWidth={2.5} />
-              {showAdvanced ? "- Ocultar Filtros" : "+ Filtros Avanzados"}
+              {showAdvanced ? "− Ocultar Filtros" : "+ Filtros Avanzados"}
             </button>
-
-            <FiltroEliminados
-              visible={isAdmin}
-              checked={mostrarEliminados}
-              onChange={(v) => { setMostrarEliminados(v); setPage(1); }}
-              label="Papelera (desactivados)"
-            />
           </div>
 
           <div className="relative">
@@ -1357,8 +1335,8 @@ export function EmergenciasPage() {
           tiposEmergencia={catalogos.tiposEmergencia}
           onClose={() => setSelectedEmergencia(null)}
           onEdit={permisosEmergencias.editarPropia(selectedEmergencia.formuladoPorId) ? () => { setEditingId(selectedEmergencia.servicioId); setSelectedEmergencia(null); } : undefined}
+          onTerminar={permisosEmergencias.cambiarEstadoPropia(selectedEmergencia.formuladoPorId) ? () => handleTerminar(selectedEmergencia.servicioId) : undefined}
           onDesactivar={permisosEmergencias.cambiarEstadoPropia(selectedEmergencia.formuladoPorId) ? () => handleDesactivar(selectedEmergencia.servicioId) : undefined}
-          onReactivar={isAdmin ? () => handleReactivar(selectedEmergencia.servicioId) : undefined}
         />
       )}
 

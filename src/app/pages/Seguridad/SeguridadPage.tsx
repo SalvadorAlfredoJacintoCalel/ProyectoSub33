@@ -934,26 +934,15 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
               <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>Cargos de la directiva para las impresiones de Servicios, Cupones e Inventario (se actualizan cada 12 meses).</p>
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 {FIRMAS_OFICIALES.map((f) => (
-                  <div key={f.clave} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                    <Field label={`${f.cargo} — Nombre`}>
-                      <input
-                        type="text"
-                        value={getValor(f.clave)}
-                        onChange={(e) => setValor(f.clave, e.target.value)}
-                        placeholder={f.defaultNombre}
-                        style={inputStyle()}
-                      />
-                    </Field>
-                    <Field label="No. de Registro (opcional)">
-                      <input
-                        type="text"
-                        value={getValor(f.regClave)}
-                        onChange={(e) => setValor(f.regClave, e.target.value)}
-                        placeholder="Registro"
-                        style={inputStyle()}
-                      />
-                    </Field>
-                  </div>
+                  <Field key={f.clave} label={f.cargo}>
+                    <input
+                      type="text"
+                      value={getValor(f.clave)}
+                      onChange={(e) => setValor(f.clave, e.target.value)}
+                      placeholder={f.defaultNombre}
+                      style={inputStyle()}
+                    />
+                  </Field>
                 ))}
               </div>
               <div style={{ marginTop: 20 }}>
