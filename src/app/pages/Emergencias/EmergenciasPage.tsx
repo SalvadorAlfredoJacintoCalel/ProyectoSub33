@@ -327,7 +327,7 @@ function PrintForm({ service }: { service: Service }) {
   };
 
   return (
-    <div className="srm-print-form" style={{ ...baseFont, padding: "9mm 12mm", background: "#fff", boxSizing: "border-box" }}>
+    <div className="srm-print-form" style={{ ...baseFont, width: "100%", height: "279.4mm", padding: "10mm 14mm", background: "#fff", boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "space-between", overflow: "hidden" }}>
       {/* ── 1. HEADER ── */}
       <div className="srm-pf-section" style={{ position: "relative", marginBottom: "6px" }}>
         <img
@@ -521,8 +521,8 @@ function PrintForm({ service }: { service: Service }) {
       </div>
 
       {/* ── 8. RESUMEN ── */}
-      <div className="srm-pf-section" style={{ marginTop: "10px" }}>
-        <div style={{ border: "1px solid #000", borderRadius: "10px", padding: "8px 12px", minHeight: "75px", fontSize: "12.5px", lineHeight: "1.3" }}>
+      <div className="srm-pf-section" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <div style={{ border: "1px solid #000", borderRadius: "10px", padding: "8px 12px", flex: 1, marginTop: "8px", overflow: "hidden", fontSize: "12.5px", lineHeight: "1.3" }}>
           <span style={{ fontWeight: "bold", display: "block", marginBottom: "4px" }}>RESUMEN:</span>
           {service.resumen ?? ""}
         </div>
