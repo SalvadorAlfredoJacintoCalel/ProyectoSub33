@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { TrendingUp, TrendingDown, Gift, Scale } from "lucide-react";
+import { TrendingUp, TrendingDown, Scale } from "lucide-react";
 import type { ResumenFinanciero } from "@/types/finanzas";
 
 const fmt = (n: number) =>
@@ -43,7 +43,7 @@ function KpiCard({
 
 export function FinanzasKpiBar({ resumen }: { resumen: ResumenFinanciero | null }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <KpiCard
         icon={<TrendingUp size={20} />}
         label="Total Ingresos"
@@ -55,12 +55,6 @@ export function FinanzasKpiBar({ resumen }: { resumen: ResumenFinanciero | null 
         label="Total Gastos"
         value={resumen?.totalGastos ?? 0}
         iconClass="bg-red-50 text-red-600"
-      />
-      <KpiCard
-        icon={<Gift size={20} />}
-        label="Total Donaciones"
-        value={resumen?.totalDonaciones ?? 0}
-        iconClass="bg-amber-50 text-amber-600"
       />
       <KpiCard
         icon={<Scale size={20} />}

@@ -9,6 +9,7 @@ public class MaterialDonacionCreateDto
     public int Cantidad { get; set; } = 1;
     public decimal ValorEstimado { get; set; }
     public string? Categoria { get; set; }
+    public string? CodigoBarras { get; set; }
 }
 
 public class DonacionCreateDto
@@ -18,13 +19,15 @@ public class DonacionCreateDto
     public string Donante { get; set; } = string.Empty;
     public string? DpiNit { get; set; }
     public string? Telefono { get; set; }
-    public string Tipo { get; set; } = "Monetaria";
+    public string Tipo { get; set; } = "Material";
     public string? Categoria { get; set; }
     public string? Descripcion { get; set; }
     public decimal Monto { get; set; }
     public string Estado { get; set; } = "Pendiente";
     public string? MetodoPago { get; set; }
     public string? NoComprobante { get; set; }
+    public string? Subestacion { get; set; }
+    public string? OrigenRecepcion { get; set; }
     public List<MaterialDonacionCreateDto> Materiales { get; set; } = new();
 }
 
@@ -35,13 +38,15 @@ public class DonacionUpdateDto
     public string Donante { get; set; } = string.Empty;
     public string? DpiNit { get; set; }
     public string? Telefono { get; set; }
-    public string Tipo { get; set; } = "Monetaria";
+    public string Tipo { get; set; } = "Material";
     public string? Categoria { get; set; }
     public string? Descripcion { get; set; }
     public decimal Monto { get; set; }
     public string Estado { get; set; } = "Pendiente";
     public string? MetodoPago { get; set; }
     public string? NoComprobante { get; set; }
+    public string? Subestacion { get; set; }
+    public string? OrigenRecepcion { get; set; }
     public List<MaterialDonacionCreateDto> Materiales { get; set; } = new();
 }
 
@@ -53,6 +58,7 @@ public class MaterialDonacionDto
     public int Cantidad { get; set; }
     public decimal ValorEstimado { get; set; }
     public string? Categoria { get; set; }
+    public string? CodigoBarras { get; set; }
 }
 
 public class DonacionDto
@@ -70,8 +76,11 @@ public class DonacionDto
     public string Estado { get; set; } = "Pendiente";
     public string? MetodoPago { get; set; }
     public string? NoComprobante { get; set; }
+    public string? Subestacion { get; set; }
+    public string? OrigenRecepcion { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public DateTime? EliminadoEn { get; set; }
     public List<MaterialDonacionDto> Materiales { get; set; } = new();
 }
 
@@ -81,6 +90,9 @@ public class DonacionFiltrosDto
     public string? Tipo { get; set; }
     public string? Categoria { get; set; }
     public string? Estado { get; set; }
+    public string? Origen { get; set; }
+    public DateTime? Desde { get; set; }
+    public DateTime? Hasta { get; set; }
     public bool IncluirEliminados { get; set; }
     public int Pagina { get; set; } = 1;
     public int TamanoPagina { get; set; } = 10;

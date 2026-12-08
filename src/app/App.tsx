@@ -6,6 +6,7 @@ import { ROLE_LABELS, ROLE_BADGE } from "@/constants/roles";
 import svgPaths from "@/imports/DashboardPrincipalDesktop/svg-tul6vfzka5";
 import imgCrossBadge from "@/imports/DashboardPrincipalDesktop/39b842ab5db9edc3f36b77dcb333e6063de137a7.png";
 import imgCvbLogo from "@/imports/DashboardPrincipalDesktop/382ba90f17ab58630c2735b72b71bff037f7ba87.png";
+import escudoCvb from "@/imports/image-2.png";
 import {
   BarChart, Bar, Cell, XAxis, YAxis, ResponsiveContainer, Tooltip, CartesianGrid,
   AreaChart, Area,
@@ -649,7 +650,7 @@ function AppContent() {
             <section className="relative overflow-hidden" style={{ background: "var(--bg-card)", borderBottom: `1px solid ${C.topbarBorder}` }}>
               <div className="relative flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-10 px-4 py-6 sm:px-8 sm:py-8 lg:px-12 lg:py-10">
                 <div className="shrink-0 w-20 h-20 sm:w-28 sm:h-28">
-                  <ImageWithFallback src={imgCvbLogo} alt="CVB" className="w-full h-full object-contain" />
+                  <ImageWithFallback src={escudoCvb} alt="CVB" className="w-full h-full object-contain" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[11px] font-bold tracking-[3px] uppercase mb-1.5" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>
@@ -659,10 +660,10 @@ function AppContent() {
                     Bienvenido, {firstName}
                   </h1>
                   <p className="text-[14px] mb-3" style={{ fontFamily: "Inter, sans-serif", color: C.textSecond }}>
-                    33ª Compañía de Bomberos Voluntarios — San Lucas Tolimán, Sololá
+                    Subestación 33ª Bomberos Voluntarios — San Lucas Tolimán, Sololá
                   </p>
                   <p className="font-bold italic text-[17px]" style={{ color: C.red, fontFamily: "Manrope, sans-serif" }}>
-                    "Disciplina, Honor y Servicio"
+                    "Disciplina, Honor y Abnegación"
                   </p>
                 </div>
                 <div className="hidden sm:block shrink-0 w-16 h-16 md:w-24 md:h-24 opacity-60">
@@ -691,7 +692,7 @@ function AppContent() {
                 Cuerpo Voluntario de Bomberos de Guatemala © 2026
               </p>
               <p className="text-[9px] uppercase text-center" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>
-                Sistema de Gestión de Emergencias V 2.4.1
+                Sistema de Gestión de Emergencias.
               </p>
             </div>
           </div>
@@ -706,7 +707,7 @@ function AppContent() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="font-extrabold text-[28px] tracking-tight leading-tight" style={{ fontFamily: "Manrope, sans-serif", color: C.textPrimary }}>
-                    Resumen General — Subestación 33ª
+                    Resumen General — Subestación Sub 33ª
                   </h1>
                   <p className="text-[14px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: C.textSecond }}>
                     Control operativo y estadísticas de la estación

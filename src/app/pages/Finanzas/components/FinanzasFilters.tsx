@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import type { TipoTransaccion } from "@/types/finanzas";
 
 export interface FinanzasFiltrosState {
@@ -38,21 +39,17 @@ export function FinanzasFilters({ filtros, onChange }: Props) {
         <option value="">Todos los tipos</option>
         <option value="INGRESO">Ingresos</option>
         <option value="GASTO">Gastos</option>
-        <option value="DONACION">Donaciones</option>
       </select>
-      <input
-        type="date"
+      <DateFilterInput
         value={filtros.fechaDesde}
-        onChange={(e) => set("fechaDesde", e.target.value)}
-        className="rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-red-200"
-        style={{ borderColor: "var(--neutral-200)", color: "var(--text-1)", background: "var(--bg-card)" }}
+        onChange={(v) => set("fechaDesde", v)}
+        title="Desde"
       />
-      <input
-        type="date"
+      <DateFilterInput
         value={filtros.fechaHasta}
-        onChange={(e) => set("fechaHasta", e.target.value)}
-        className="rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-red-200"
-        style={{ borderColor: "var(--neutral-200)", color: "var(--text-1)", background: "var(--bg-card)" }}
+        onChange={(v) => set("fechaHasta", v)}
+        title="Hasta"
+        align="right"
       />
     </div>
   );

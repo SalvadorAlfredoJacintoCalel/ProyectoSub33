@@ -15,6 +15,8 @@ export interface PrintSheetProps {
   size?: PrintSize;
   orientation?: PrintOrientation;
   firmas?: FirmaOficial[];
+  showTotalRegistros?: boolean;
+  footerText?: string;
 }
 
 const celda = (style?: CSSProperties): CSSProperties => ({
@@ -50,6 +52,8 @@ export function PrintSheet({
   size = "letter",
   orientation = "landscape",
   firmas,
+  showTotalRegistros = true,
+  footerText,
 }: PrintSheetProps) {
   const cellPadding = "6px 7px";
 
@@ -91,8 +95,10 @@ export function PrintSheet({
 
         <div style={{ marginTop: "8px", fontSize: "12.5px", color: "#222" }}>
           {filtros ? <div><strong>Filtros:</strong> {filtros}</div> : null}
-          <div style={{ marginTop: filtros ? "2px" : 0 }}><strong>Total registros:</strong> {totalRegistros}</div>
-          <div style={{ marginTop: "2px" }}><strong>Impreso por:</strong> {impresoPor} · <strong>Fecha de impresión:</strong> {fechaImpresion()}</div>
+          {showTotalRegistros && (
+            <div style={{ marginTop: filtros ? "2px" : 0 }}><strong>Total registros:</strong> {totalRegistros}</div>
+          )}
+          <div style={{ marginTop: filtros || showTotalRegistros ? "2px" : 0 }}><strong>Impreso por:</strong> {impresoPor} · <strong>Fecha de impresión:</strong> {fechaImpresion()}</div>
         </div>
 
         <table className="excel-table" style={{ marginTop: "10px" }}>
@@ -121,7 +127,7 @@ export function PrintSheet({
         )}
 
         <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "6px", fontSize: "11px", color: "#444" }}>
-          SUBESTACIÓN 33 · Documento generado desde el sistema · {fechaImpresion()}
+          {footerText ?? `SUBESTACIÓN 33 · Documento generado desde el sistema · ${fechaImpresion()}`}
         </footer>
       </div>
     </>

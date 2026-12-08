@@ -24,6 +24,9 @@ public class InventarioController : ApiControllerBase
         [FromQuery] int? categoriaInvId = null,
         [FromQuery] string? stockStatus = null,
         [FromQuery] string? estado = null,
+        [FromQuery] string? origenRecepcion = null,
+        [FromQuery] DateTime? desde = null,
+        [FromQuery] DateTime? hasta = null,
         [FromQuery] int pagina = 1,
         [FromQuery] int tamanio = 10)
         {
@@ -33,6 +36,9 @@ public class InventarioController : ApiControllerBase
                 CategoriaInvId = categoriaInvId,
                 StockStatus = stockStatus,
                 Estado = estado,
+                OrigenRecepcion = origenRecepcion,
+                Desde = desde,
+                Hasta = hasta,
                 Pagina = pagina,
                 TamanoPagina = tamanio
             };

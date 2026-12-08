@@ -60,6 +60,17 @@ namespace Backend_Sub33.Models.Entities
         [Column("no_comprobante")]
         public string? NoComprobante { get; set; }
 
+        [MaxLength(10)]
+        [Column("subestacion")]
+        public string? Subestacion { get; set; }
+
+        [MaxLength(10)]
+        [Column("origen_recepcion")]
+        public string? OrigenRecepcion { get; set; }
+
+        [Column("eliminado_en")]
+        public DateTime? EliminadoEn { get; set; }
+
         [Column("created_at")]
         public DateTime? CreatedAt { get; set; }
 

@@ -9,6 +9,7 @@ export interface MaterialDonacion {
   cantidad: number;
   valorEstimado: number;
   categoria?: string;
+  codigoBarras?: string;
 }
 
 export interface Donacion {
@@ -25,6 +26,9 @@ export interface Donacion {
   estado: EstadoDonacion;
   metodoPago?: string | null;
   noComprobante?: string | null;
+  subestacion?: string | null;
+  origenRecepcion?: string | null;
+  eliminadoEn?: string | null;
   createdAt?: string;
   updatedAt?: string;
   materiales?: MaterialDonacion[];
@@ -43,6 +47,8 @@ export interface DonacionCreate {
   estado?: EstadoDonacion;
   metodoPago?: string;
   noComprobante?: string;
+  subestacion?: string;
+  origenRecepcion?: string;
   materiales?: MaterialDonacion[];
 }
 
@@ -59,6 +65,8 @@ export interface DonacionUpdate {
   estado?: EstadoDonacion;
   metodoPago?: string;
   noComprobante?: string;
+  subestacion?: string;
+  origenRecepcion?: string;
   materiales?: MaterialDonacion[];
 }
 
@@ -67,6 +75,9 @@ export interface DonacionFiltros {
   tipo?: string;
   categoria?: string;
   estado?: string;
+  origen?: string;
+  desde?: string;
+  hasta?: string;
   incluirEliminados?: boolean;
   pagina: number;
   tamanio: number;

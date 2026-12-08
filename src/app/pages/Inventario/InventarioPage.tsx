@@ -1,20 +1,17 @@
-﻿import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from "react";
-import type { ElementType, ReactNode } from "react";
+﻿import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
+import type { ElementType } from "react";
 import {
-  Pencil, Trash2, Plus, Search, Package, Boxes, Truck, ChevronLeft, ChevronRight,
-  X, Info, History, MapPin, User, Gift, TrendingDown, TrendingUp, AlertOctagon,
-  Ban, Download, Printer, Wallet, RotateCcw, Landmark,
+  Package, Boxes, Truck, Search, Printer, X, Info, History, MapPin, Download,
+  CalendarDays, Trash2, Ban, RotateCcw, Wallet, AlertOctagon, TrendingDown,
+  Landmark, Eye, Barcode,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
-import { DraftBanner } from "@/app/components/ui/DraftBanner";
-import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
-import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
 import { getErrorMessage } from "@/services/errors/errorMessage";
-import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft, requestOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { Skeleton } from "@/app/components/ui/skeleton";
 import { Drawer } from "@/app/components/ui/drawer";
@@ -22,12 +19,10 @@ import { Tabs, type TabItem } from "@/app/components/ui/tabs";
 import { Modal } from "@/app/components/ui/modal";
 import { Badge, type BadgeVariant } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
-import { Input } from "@/app/components/ui/input";
 import { useInventario } from "@/hooks/useInventario";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
-import { donacionService } from "@/services/donacionService";
 import { inventarioService } from "@/services/inventarioService";
 import { getParametros } from "@/services/configuracionService";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
@@ -39,19 +34,14 @@ import { tipoMeta } from "@/app/pages/Inventario/MovimientosPage";
 import { EquipoUnidadesPage } from "@/app/pages/Inventario/EquipoUnidadesPage";
 import { ServicioInsumosPage } from "@/app/pages/Inventario/ServicioInsumosPage";
 import { InfoField } from "@/app/pages/Inventario/components/InfoField";
-import { SelectField } from "@/app/pages/Inventario/components/SelectField";
-import { FormErrorSummary } from "@/app/pages/Inventario/components/FormErrorSummary";
 import { formatFecha, formatMoneda, toCsv, descargarCsv } from "@/app/pages/Inventario/components/format";
-import type { InventarioItem, InventarioItemCreate, InventarioItemUpdate } from "@/types/inventario";
-import type { Donacion, DonacionCreate } from "@/types/donacion";
+import {
+  RegistroActivoDonacionForm,
+  type RegistroActivoDonacionValue,
+} from "@/app/pages/Donaciones/RegistroActivoDonacionForm";
+import { InventarioCentralPrintSheet } from "@/app/pages/Inventario/InventarioCentralPrintSheet";
+import type { InventarioItem, InventarioItemCreate } from "@/types/inventario";
 import { guatemalaTodayISO } from "@/utils/guatemalaTime";
-
-const CARD_STYLE: React.CSSProperties = {
-  background: "var(--bg-card)",
-  borderRadius: "1rem",
-  boxShadow: "var(--shadow)",
-  border: "1px solid var(--border)",
-};
 
 const PAGE_SIZE = 8;
 
@@ -63,113 +53,33 @@ function stockStatus(it: InventarioItem): { variant: BadgeVariant; label: string
   return { variant: "success", label: "Normal" };
 }
 
-function CollapsibleSection({
-  label,
-  icon: Icon,
-  defaultOpen = true,
-  children,
-}: {
-  label: string;
-  icon: ElementType;
-  defaultOpen?: boolean;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div style={{ marginBottom: 14 }}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors"
-        style={{
-          background: open ? "var(--glass-bg-subtle)" : "var(--bg-hover)",
-          border: "1px solid var(--glass-border)",
-        }}
-      >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--grad-primary-soft)", color: "var(--brand-600)" }}>
-          <Icon size={16} />
-        </span>
-        <span className="flex-1 text-xs font-bold uppercase tracking-[0.08em]" style={{ color: "var(--text-1)" }}>
-          {label}
-        </span>
-        <ChevronLeft
-          size={15}
-          style={{
-            color: "var(--text-3)",
-            transform: open ? "rotate(-90deg)" : "rotate(0deg)",
-            transition: "transform 0.2s",
-            flexShrink: 0,
-          }}
-        />
-      </button>
-      {open && (
-        <div style={{ paddingTop: 16, animation: "slide-up 200ms var(--spring-gentle) both" }}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
+function origenLabel(it: InventarioItem): "Central" | "Civil" {
+  return it.origenRecepcion === "Civil" ? "Civil" : "Central";
 }
 
-// ── Item form state ────────────────────────────────────────────────────────────
-
-interface ItemFormState {
-  categoriaInvId: string;
-  proveedorId: string;
-  codigoBarras: string;
-  nombre: string;
-  stockActual: string;
-  stockMinimo: string;
-  unidadMedida: string;
-  valorUnitario: string;
-  estado: string;
-  ubicacion: string;
-  esCentral: boolean;
-  origen: string;
-  donacionId: string;
-  nombreDonante: string;
-  noRecibo: string;
+function capitalizar(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-const EMPTY_FORM: ItemFormState = {
-  categoriaInvId: "",
-  proveedorId: "",
-  codigoBarras: "",
-  nombre: "",
-  stockActual: "",
-  stockMinimo: "0",
-  unidadMedida: "",
-  valorUnitario: "",
-  estado: "Activo",
-  ubicacion: "",
-  esCentral: false,
-  origen: "Compra Propia",
-  donacionId: "",
-  nombreDonante: "",
-  noRecibo: "",
-};
-
-function itemToForm(item: InventarioItem): ItemFormState {
-  return {
-    categoriaInvId: String(item.categoriaInvId),
-    proveedorId: item.proveedorId ? String(item.proveedorId) : "",
-    codigoBarras: item.codigoBarras ?? "",
-    nombre: item.nombre,
-    stockActual: String(item.stockActual),
-    stockMinimo: String(item.stockMinimo),
-    unidadMedida: item.unidadMedida,
-    valorUnitario: item.valorUnitario != null ? String(item.valorUnitario) : "",
-    estado: item.estado ?? "Activo",
-    ubicacion: item.ubicacion ?? "",
-    esCentral: !!item.esCentral,
-    origen: item.origen ?? "Compra Propia",
-    donacionId: item.donacionId ? String(item.donacionId) : "",
-    nombreDonante: item.nombreDonante ?? "",
-    noRecibo: item.noRecibo ?? "",
-  };
+function nombrePeriodo(desde: string, hasta: string): string {
+  const parse = (s: string) => new Date(`${s}T00:00:00`);
+  const d1 = desde ? parse(desde) : null;
+  const d2 = hasta ? parse(hasta) : null;
+  if (d1 && d2) {
+    const m1 = capitalizar(d1.toLocaleDateString("es-GT", { month: "long" }));
+    const m2 = capitalizar(d2.toLocaleDateString("es-GT", { month: "long" }));
+    const y1 = d1.getFullYear();
+    const y2 = d2.getFullYear();
+    if (m1 === m2 && y1 === y2) return `${m1} ${y1}`;
+    if (y1 === y2) return `${m1} - ${m2} ${y2}`;
+    return `${m1} ${y1} - ${m2} ${y2}`;
+  }
+  if (d1) return `${capitalizar(d1.toLocaleDateString("es-GT", { month: "long" }))} ${d1.getFullYear()}`;
+  if (d2) return `${capitalizar(d2.toLocaleDateString("es-GT", { month: "long" }))} ${d2.getFullYear()}`;
+  return `Año ${new Date().getFullYear()}`;
 }
 
-// ─── Item detail tabs ─────────────────────────────────────────────────────────
+// ── Item detail tabs ─────────────────────────────────────────────────────────
 
 type StockFilter = "agotado" | "bajo" | null;
 
@@ -348,25 +258,44 @@ function ItemUbicaciones({ itemId }: { itemId: number }) {
 // ─── Items Tab ───────────────────────────────────────────────────────────────
 
 function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilter; onClearStockFilter: () => void }) {
-  const { items, paginacion, loading, catalogos, loadItems, loadCatalogos, createItem, updateItem, deleteItem, darDeBajaItem } =
-    useInventario();
+  const { items, paginacion, loading, loadItems, createItem, updateItem, deleteItem, darDeBajaItem } = useInventario();
   const { alert, toast } = useAlert();
   const { user } = useAuth();
   const { inventario: permisosInventario, isAdmin } = usePermisos();
   const submitLock = useSubmitLock();
 
   const [search, setSearch] = useState("");
-  const [categoriaFilter, setCategoriaFilter] = useState("");
-  const [estadoFilter, setEstadoFilter] = useState("");
+  const [origenFilter, setOrigenFilter] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [mostrarBajas, setMostrarBajas] = useState(false);
   const [page, setPage] = useState(1);
 
-  const [editModal, setEditModal] = useState<null | { mode: "add" | "edit"; item?: InventarioItem }>(null);
+  const [showIngreso, setShowIngreso] = useState(false);
+  const [ingresoSaving, setIngresoSaving] = useState(false);
+
   const [selectedItem, setSelectedItem] = useState<InventarioItem | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [form, setForm] = useState<ItemFormState>(EMPTY_FORM);
-  const [errors, setErrors] = useState<Partial<Record<keyof ItemFormState, string>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
+
+  const focusSearch = useCallback(() => {
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        focusSearch();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [focusSearch]);
 
   useEffect(() => {
     let mounted = true;
@@ -382,31 +311,35 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     impresoPor,
     filtros: [
       search && `Búsqueda: "${search}"`,
-      categoriaFilter && `Categoría: ${catalogos.categorias.find((c) => String(c.id) === categoriaFilter)?.nombre ?? categoriaFilter}`,
-      estadoFilter && `Estado: ${estadoFilter}`,
+      origenFilter && `Origen: ${origenFilter}`,
+      mostrarBajas && "Papelera (bajas)",
       stockFilter && `Stock: ${STOCK_FILTER_LABEL[stockFilter]}`,
+      desde && `Desde: ${desde}`,
+      hasta && `Hasta: ${hasta}`,
     ].filter(Boolean).join(" · ") || undefined,
     fetchAll: async () => {
       const res = await inventarioService.getItems({
         pagina: 1,
         tamanio: 1000,
         busqueda: search || undefined,
-        categoriaInvId: categoriaFilter ? Number(categoriaFilter) : undefined,
-        estado: estadoFilter || undefined,
+        stockStatus: stockFilter || undefined,
+        estado: mostrarBajas ? "Baja" : undefined,
+        origenRecepcion: origenFilter || undefined,
+        desde: desde || undefined,
+        hasta: hasta || undefined,
       });
       return res.items;
     },
-    columnas: () => ["Código", "Nombre", "Categoría", "Ubicación", "Cantidad", "Unidad", "Valor Unit.", "Estado"],
+    columnas: () => ["Sub.", "Código", "Descripción del activo", "Origen", "Cantidad", "Valor Unit.", "Total"],
     filas: (list) =>
       list.map((i) => [
+        i.subestacion ?? "33",
         i.codigoBarras || "—",
         i.nombre,
-        i.categoriaNombre,
-        i.ubicacion || "—",
+        origenLabel(i),
         String(i.stockActual),
-        i.unidadMedida,
-        i.valorUnitario != null ? `Q ${Number(i.valorUnitario).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—",
-        i.estado || "—",
+        formatMoneda(i.valorUnitario),
+        formatMoneda(i.total),
       ]),
   });
 
@@ -416,160 +349,36 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     buildCampos: () =>
       selectedItem
         ? [
+            { label: "Sub.", value: selectedItem.subestacion ?? "33" },
             { label: "Código", value: selectedItem.codigoBarras || "—" },
-            { label: "Nombre", value: selectedItem.nombre },
-            { label: "Categoría", value: selectedItem.categoriaNombre },
-            { label: "Ubicación", value: selectedItem.ubicacion || "—" },
+            { label: "Descripción del activo", value: selectedItem.nombre },
+            { label: "Origen", value: origenLabel(selectedItem) },
             { label: "Cantidad", value: `${selectedItem.stockActual} ${selectedItem.unidadMedida}` },
-            { label: "Stock mínimo", value: String(selectedItem.stockMinimo) },
             { label: "Valor unitario", value: formatMoneda(selectedItem.valorUnitario) },
             { label: "Valor total", value: formatMoneda(selectedItem.total) },
             { label: "Estado", value: selectedItem.estado || "Activo" },
-            { label: "Origen", value: selectedItem.origen || "Compra Propia" },
             { label: "Donante", value: selectedItem.nombreDonante || "—" },
             { label: "No. Recibo", value: selectedItem.noRecibo || "—" },
           ]
         : [],
   });
 
-  const itemBaselineRef = useRef<ItemFormState>(EMPTY_FORM);
-  const itemDraftKey =
-    editModal?.mode === "edit" && editModal.item
-      ? `inventario.item.edit.${editModal.item.itemId}`
-      : "inventario.item";
-  const itemDirty = useMemo(
-    () => JSON.stringify(form) !== JSON.stringify(itemBaselineRef.current),
-    [form]
-  );
-
-  const { draft, savedAt, online, save, clear } = useFormDraft<ItemFormState>(itemDraftKey, {
-    module: "inventario",
-    label: editModal?.mode === "edit" ? "Editar item" : "Nuevo item",
-    entityId: editModal?.mode === "edit" && editModal.item ? String(editModal.item.itemId) : null,
-    username: user?.username ?? null,
-    dirty: itemDirty,
-  });
-
-  useEffect(() => {
-    if (editModal === null) return;
-    if (!itemDirty) {
-      clear();
-      return;
-    }
-    save(form);
-  }, [form, itemDirty, editModal, save, clear]);
-
-  const handleOpenItemDraft = useCallback(
-    (key: string) => {
-      if (key === "inventario.item") {
-        itemBaselineRef.current = EMPTY_FORM;
-        setForm(readDraftValue<ItemFormState>("inventario.item") ?? EMPTY_FORM);
-        setErrors({});
-        setEditModal({ mode: "add" });
-        return;
-      }
-      if (key.startsWith("inventario.item.edit.")) {
-        const id = Number(key.slice("inventario.item.edit.".length));
-        const item = items.find((i) => i.itemId === id);
-        if (!item) return;
-        itemBaselineRef.current = itemToForm(item);
-        setForm(readDraftValue<ItemFormState>(key) ?? itemToForm(item));
-        setErrors({});
-        setEditModal({ mode: "edit", item });
-      }
-    },
-    [items]
-  );
-
-  useEffect(() => {
-    const pendingKey = consumeDraftOpenRequest("inventario-items");
-    if (pendingKey) handleOpenItemDraft(pendingKey);
-    return subscribeOpenDraft((module, key) => {
-      if (module === "inventario-items") handleOpenItemDraft(key);
-    });
-  }, [handleOpenItemDraft]);
-
-  // Donaciones (para origen "Donado")
-  const [donacionesMaterial, setDonacionesMaterial] = useState<Donacion[]>([]);
-  const [showDonacionDrawer, setShowDonacionDrawer] = useState(false);
-  const [donacionForm, setDonacionForm] = useState({
-    donante: "",
-    dpiNit: "",
-    telefono: "",
-    categoria: "Insumos Médicos",
-    descripcion: "",
-    cantidad: "1",
-  });
-  const [donacionSaving, setDonacionSaving] = useState(false);
-
-  async function loadDonacionesMaterial() {
-    try {
-      const res = await donacionService.getDonaciones({ tipo: "Material", pagina: 1, tamanio: 100 });
-      setDonacionesMaterial(res.items);
-    } catch {
-      setDonacionesMaterial([]);
-    }
-  }
-
-  useEffect(() => {
-    loadCatalogos();
-    loadDonacionesMaterial();
-  }, [loadCatalogos]);
-
-  function onSelectDonacion(donacionId: string) {
-    const donacion = donacionesMaterial.find((d) => String(d.donacionId) === donacionId);
-    setForm((p) => ({
-      ...p,
-      donacionId,
-      nombreDonante: donacion?.donante ?? "",
-      noRecibo: donacion?.noRecibo ?? "",
-    }));
-  }
-
-  async function handleCrearDonacionRapida() {
-    if (!donacionForm.donante.trim() || !donacionForm.descripcion.trim()) {
-      toast.error("Complete donante y descripción del artículo");
-      return;
-    }
-    if (!donacionForm.dpiNit.trim() || !donacionForm.telefono.trim()) {
-      toast.error("El DPI/NIT y el teléfono del donante son obligatorios");
-      return;
-    }
-    setDonacionSaving(true);
-    try {
-      const dto: DonacionCreate = {
-        tipo: "Material",
-        donante: donacionForm.donante.trim(),
-        dpiNit: donacionForm.dpiNit.trim(),
-        telefono: donacionForm.telefono.trim(),
-        categoria: donacionForm.categoria,
-        monto: 0,
-        materiales: [
-          { descripcion: donacionForm.descripcion.trim(), cantidad: Number(donacionForm.cantidad) || 1, valorEstimado: 0, categoria: donacionForm.categoria },
-        ],
-      };
-      const creada = await donacionService.createDonacion(dto);
-      toast.success("Donación creada y vinculada");
-      setForm((p) => ({
-        ...p,
-        origen: "Donado",
-        donacionId: String(creada.donacionId),
-        nombreDonante: creada.donante,
-        noRecibo: creada.noRecibo,
-      }));
-      setShowDonacionDrawer(false);
-      setDonacionForm({ donante: "", dpiNit: "", telefono: "", categoria: "Insumos Médicos", descripcion: "", cantidad: "1" });
-      loadDonacionesMaterial();
-    } catch (err) {
-      toast.error(getErrorMessage(err, "No se pudo crear la donación. Revisa los datos e intenta de nuevo."));
-    } finally {
-      setDonacionSaving(false);
-    }
-  }
-
   useEffect(() => {
     setPage(1);
   }, [stockFilter]);
+
+  function reloadActual() {
+    loadItems({
+      pagina: page,
+      tamanio: PAGE_SIZE,
+      busqueda: search || undefined,
+      stockStatus: stockFilter || undefined,
+      estado: mostrarBajas ? "Baja" : undefined,
+      origenRecepcion: origenFilter || undefined,
+      desde: desde || undefined,
+      hasta: hasta || undefined,
+    });
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -577,13 +386,15 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
         pagina: page,
         tamanio: PAGE_SIZE,
         busqueda: search || undefined,
-        categoriaInvId: categoriaFilter ? Number(categoriaFilter) : undefined,
         stockStatus: stockFilter || undefined,
-        estado: estadoFilter || undefined,
+        estado: mostrarBajas ? "Baja" : undefined,
+        origenRecepcion: origenFilter || undefined,
+        desde: desde || undefined,
+        hasta: hasta || undefined,
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [search, categoriaFilter, estadoFilter, page, stockFilter, loadItems]);
+  }, [search, origenFilter, desde, hasta, mostrarBajas, page, stockFilter, loadItems]);
 
   useDataChanged("inventario", () => {
     reloadActual();
@@ -592,108 +403,14 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
   const totalPages = Math.max(1, paginacion?.totalPaginas ?? 1);
   const total = paginacion?.total ?? 0;
 
-  const itemColumns: DataTableColumn<InventarioItem>[] = [
-    {
-      key: "codigo",
-      header: "Código",
-      cell: (it) => (
-        <span className="font-mono font-medium" style={{ color: "var(--text-1)" }}>
-          {it.codigoBarras || "—"}
-        </span>
-      ),
-    },
-    {
-      key: "nombre",
-      header: "Nombre",
-      cell: (it) => (
-        <span style={{ color: "var(--text-1)" }}>{it.nombre}</span>
-      ),
-    },
-    {
-      key: "categoria",
-      header: "Categoría",
-      cell: (it) => (
-        <span style={{ color: "var(--text-2)" }}>{it.categoriaNombre}</span>
-      ),
-    },
-    {
-      key: "ubicacion",
-      header: "Ubicación",
-      cell: (it) => (
-        <span style={{ color: "var(--text-2)" }}>{it.ubicacion || "—"}</span>
-      ),
-    },
-    {
-      key: "stock",
-      header: "Cantidad",
-      cell: (it) => {
-        const status = stockStatus(it);
-        return (
-          <div className="flex items-center gap-2">
-            <Badge variant={status.variant} size="sm" dot>{status.label}</Badge>
-            <span className="font-medium" style={{ color: "var(--text-1)" }}>
-              {it.stockActual}{it.unidadMedida ? ` ${it.unidadMedida}` : ""}
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      key: "valor",
-      header: "Valor Unit.",
-      cell: (it) => (
-        <span style={{ color: "var(--text-2)" }}>{formatMoneda(it.valorUnitario)}</span>
-      ),
-    },
-    {
-      key: "total",
-      header: "Total",
-      cell: (it) => (
-        <span className="font-semibold" style={{ color: "var(--text-1)" }}>{formatMoneda(it.total)}</span>
-      ),
-    },
-    {
-      key: "estado",
-      header: "Estado",
-      cell: (it) => (
-        <Badge variant={(it.estado ?? "Activo") === "Baja" ? "error" : "success"} size="sm">
-          {it.estado ?? "Activo"}
-        </Badge>
-      ),
-    },
-  ];
-
-  function openAdd() {
-    if (!permisosInventario.crear) {
-      toast.warning("No tienes permiso para registrar nuevos items.");
-      return;
-    }
-    itemBaselineRef.current = EMPTY_FORM;
-    setForm(readDraftValue<ItemFormState>("inventario.item") ?? EMPTY_FORM);
-    setErrors({});
-    setEditModal({ mode: "add" });
-  }
-
-  function openEdit(item: InventarioItem) {
-    if (!permisosInventario.editar) {
-      toast.warning("No tienes permiso para editar items.");
-      return;
-    }
-    const baseline = itemToForm(item);
-    itemBaselineRef.current = baseline;
-    setForm(readDraftValue<ItemFormState>(`inventario.item.edit.${item.itemId}`) ?? baseline);
-    setErrors({});
-    setEditModal({ mode: "edit", item });
-  }
-
-  function closeModal() {
-    setEditModal(null);
-    setErrors({});
-  }
-
-  function handleCancel() {
-    clear();
-    closeModal();
+  function aplicarUltimos6Meses() {
+    const hoy = new Date();
+    const desdeDate = new Date(hoy.getFullYear(), hoy.getMonth() - 6, hoy.getDate());
+    const toISO = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    setDesde(toISO(desdeDate));
+    setHasta(toISO(hoy));
+    setPage(1);
   }
 
   function openDetail(item: InventarioItem) {
@@ -701,111 +418,73 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     setDetailOpen(true);
   }
 
-  function handleEditFromDetail() {
-    if (!selectedItem) return;
-    const item = selectedItem;
-    setDetailOpen(false);
-    openEdit(item);
+  function clearSearch() {
+    setSearch("");
+    setPage(1);
+    focusSearch();
   }
 
-  function setField<K extends keyof ItemFormState>(k: K, v: ItemFormState[K]) {
-    setForm((p) => ({ ...p, [k]: v }));
-    setErrors((p) => ({ ...p, [k]: undefined }));
+  async function handleScan(raw: string) {
+    const code = raw.trim();
+    if (!code) return;
+    setSearch(code);
+    setPage(1);
+    setScanning(true);
+    try {
+      const res = await inventarioService.getItems({ pagina: 1, tamanio: 100, busqueda: code });
+      const normalized = code.toUpperCase();
+      const exact = res.items.find(
+        (it) => (it.codigoBarras || "").trim().toUpperCase() === normalized
+      );
+      if (exact) {
+        setSelectedItem(exact);
+        setDetailOpen(true);
+      } else if (res.items.length === 0) {
+        toast.info(`No se encontró ningún activo para "${code}".`);
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo buscar el código escaneado."));
+    } finally {
+      setScanning(false);
+    }
   }
 
-  function reloadActual() {
-    loadItems({
-      pagina: page,
-      tamanio: PAGE_SIZE,
-      busqueda: search || undefined,
-      categoriaInvId: categoriaFilter ? Number(categoriaFilter) : undefined,
-      stockStatus: stockFilter || undefined,
-      estado: estadoFilter || undefined,
-    });
-  }
-
-  async function handleSave() {
-    const errs: Partial<Record<keyof ItemFormState, string>> = {};
-    if (!form.categoriaInvId) errs.categoriaInvId = "Campo obligatorio";
-    if (!form.nombre.trim()) errs.nombre = "Campo obligatorio";
-    if (editModal?.mode === "add") {
-      if (form.stockActual === "" || Number(form.stockActual) < 0) errs.stockActual = "Debe ser >= 0";
-    }
-    if (form.stockMinimo !== "" && Number(form.stockMinimo) < 0) errs.stockMinimo = "Debe ser >= 0";
-    if (form.valorUnitario !== "" && Number(form.valorUnitario) < 0) errs.valorUnitario = "Debe ser >= 0";
-
-    // Reconciliación: las categorías o proveedores del borrador pudieron
-    // eliminarse o renombrarse desde que se guardó.
-    if (form.categoriaInvId && !catalogos.categorias.some((c) => String(c.id) === form.categoriaInvId)) {
-      errs.categoriaInvId = "La categoría ya no existe. Vuelve a seleccionarla.";
-    }
-    if (form.proveedorId && !catalogos.proveedores.some((p) => String(p.id) === form.proveedorId)) {
-      errs.proveedorId = "El proveedor ya no existe. Vuelve a seleccionarlo.";
-    }
-
-    if (Object.keys(errs).length > 0) {
-      setErrors(errs);
-      toast.warning("Revisa los datos marcados antes de continuar.");
+  function abrirRegistrarIngreso() {
+    if (!permisosInventario.crear) {
+      toast.warning("No tienes permiso para registrar ingresos.");
       return;
     }
+    setShowIngreso(true);
+  }
 
-    if (!submitLock.tryLock()) return;
-    setSubmitting(true);
+  async function handleRegistrarIngreso(activo: RegistroActivoDonacionValue) {
+    if (!submitLock.tryLock()) return false;
+    setIngresoSaving(true);
     try {
-      if (editModal?.mode === "add") {
-        const dto: InventarioItemCreate = {
-          categoriaInvId: Number(form.categoriaInvId),
-          proveedorId: form.proveedorId ? Number(form.proveedorId) : null,
-          codigoBarras: form.codigoBarras.trim() || undefined,
-          nombre: form.nombre.trim(),
-          stockActual: Number(form.stockActual),
-          stockMinimo: Number(form.stockMinimo) || 0,
-          unidadMedida: form.unidadMedida.trim() || undefined,
-          valorUnitario: form.valorUnitario !== "" ? Number(form.valorUnitario) : null,
-          estado: "Activo",
-          ubicacion: form.ubicacion.trim() || undefined,
-          esCentral: form.esCentral,
-          origen: form.origen || "Compra Propia",
-          donacionId: form.donacionId ? Number(form.donacionId) : null,
-          nombreDonante: form.origen === "Donado" ? form.nombreDonante : undefined,
-          noRecibo: form.origen === "Donado" ? form.noRecibo : undefined,
-        };
-        await createItem(dto);
-        toast.success("Item registrado correctamente");
-        clear();
-      } else if (editModal?.mode === "edit" && editModal.item) {
-        const estadoActual = editModal.item.estado ?? "Activo";
-        const esBajaNueva = form.estado === "Baja" && estadoActual !== "Baja";
-        const dto: InventarioItemUpdate = {
-          categoriaInvId: Number(form.categoriaInvId),
-          proveedorId: form.proveedorId ? Number(form.proveedorId) : null,
-          codigoBarras: form.codigoBarras.trim() || undefined,
-          nombre: form.nombre.trim(),
-          stockMinimo: Number(form.stockMinimo) || 0,
-          unidadMedida: form.unidadMedida.trim() || undefined,
-          valorUnitario: form.valorUnitario !== "" ? Number(form.valorUnitario) : null,
-          estado: esBajaNueva ? "Activo" : form.estado || "Activo",
-          ubicacion: form.ubicacion.trim() || undefined,
-          esCentral: form.esCentral,
-          origen: form.origen || "Compra Propia",
-          donacionId: form.donacionId ? Number(form.donacionId) : null,
-          nombreDonante: form.origen === "Donado" ? form.nombreDonante : undefined,
-          noRecibo: form.origen === "Donado" ? form.noRecibo : undefined,
-        };
-        await updateItem(editModal.item.itemId, dto);
-        if (esBajaNueva) {
-          await darDeBajaItem(editModal.item.itemId, user?.personalId ?? null);
-        }
-        toast.success("Item actualizado correctamente");
-        clear();
-      }
-      setEditModal(null);
-      setSelectedItem(null);
+      const dto: InventarioItemCreate = {
+        categoriaInvId: 0,
+        codigoBarras: activo.codigo,
+        nombre: activo.descripcion,
+        stockActual: Number(activo.cantidad) || 1,
+        stockMinimo: 0,
+        unidadMedida: "Unidad",
+        valorUnitario: Number(activo.valorUnitario) || 0,
+        estado: "Activo",
+        esCentral: true,
+        origen: "Compra Propia",
+        subestacion: activo.subestacion,
+        origenRecepcion: "Central",
+      };
+      await createItem(dto);
+      toast.success("Activo registrado correctamente");
+      setShowIngreso(false);
       reloadActual();
+      return true;
     } catch (err) {
-      toast.error(getErrorMessage(err, "No se pudo guardar el item. Revisa los datos e intenta de nuevo."));
+      toast.error(getErrorMessage(err, "No se pudo registrar el activo. Revisa los datos e intenta de nuevo."));
+      return false;
     } finally {
-      setSubmitting(false);
+      setIngresoSaving(false);
       submitLock.unlock();
     }
   }
@@ -871,6 +550,8 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
         donacionId: item.donacionId ?? null,
         nombreDonante: item.nombreDonante ?? undefined,
         noRecibo: item.noRecibo ?? undefined,
+        subestacion: item.subestacion ?? "33",
+        origenRecepcion: origenLabel(item),
       });
       toast.success("Item reactivado correctamente");
       setDetailOpen(false);
@@ -884,7 +565,88 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     }
   }
 
-  const cols = ["Código", "Nombre", "Categoría", "Ubicación", "Cantidad", "Valor Unitario", "Total", "Estado"];
+  const itemColumns: DataTableColumn<InventarioItem>[] = [
+    {
+      key: "subestacion",
+      header: "Sub.",
+      headerClassName: "text-center",
+      className: "text-center",
+      cell: (it) => <span style={{ color: "var(--text-2)" }}>{it.subestacion ?? "33"}</span>,
+    },
+    {
+      key: "codigo",
+      header: "Código",
+      cell: (it) => (
+        <span className="font-mono font-medium" style={{ color: "var(--text-1)" }}>
+          {it.codigoBarras || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "nombre",
+      header: "Descripción del activo",
+      cell: (it) => <span style={{ color: "var(--text-1)" }}>{it.nombre}</span>,
+    },
+    {
+      key: "origen",
+      header: "Origen",
+      cell: (it) => {
+        const origen = origenLabel(it);
+        return <Badge variant={origen === "Civil" ? "warning" : "info"} size="sm">{origen}</Badge>;
+      },
+    },
+    {
+      key: "cantidad",
+      header: "Cantidad",
+      headerClassName: "text-center",
+      className: "text-center",
+      cell: (it) => <span className="font-medium" style={{ color: "var(--text-1)" }}>{it.stockActual}</span>,
+    },
+    {
+      key: "valor",
+      header: "Valor Unit. (Q)",
+      headerClassName: "text-right",
+      className: "text-right",
+      cell: (it) => <span style={{ color: "var(--text-2)" }}>{formatMoneda(it.valorUnitario)}</span>,
+    },
+    {
+      key: "total",
+      header: "Total (Q)",
+      headerClassName: "text-right",
+      className: "text-right",
+      cell: (it) => <span className="font-semibold" style={{ color: "var(--text-1)" }}>{formatMoneda(it.total)}</span>,
+    },
+    {
+      key: "acciones",
+      header: "Acciones",
+      headerClassName: "text-center",
+      className: "text-center",
+      cell: (it) => (
+        <div className="flex justify-center gap-1">
+          <button
+            type="button"
+            title="Ver"
+            onClick={(e) => { e.stopPropagation(); openDetail(it); }}
+            className="rounded-lg p-1.5"
+            style={{ background: "var(--info-50)", color: "var(--info-700)" }}
+          >
+            <Eye size={15} />
+          </button>
+          {permisosInventario.eliminar && (
+            <button
+              type="button"
+              title="Eliminar"
+              onClick={(e) => { e.stopPropagation(); void requestDelete(it); }}
+              className="rounded-lg p-1.5"
+              style={{ background: "var(--brand-50)", color: "var(--red)" }}
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   const detailTabs: TabItem[] = selectedItem
     ? [
@@ -894,19 +656,18 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
           icon: <Info size={15} />,
           content: (
             <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: "14px 24px" }}>
-              <InfoField label="Código de Barras" value={selectedItem.codigoBarras || "—"} />
-              <InfoField label="Nombre" value={selectedItem.nombre} />
+              <InfoField label="Sub." value={selectedItem.subestacion ?? "33"} />
+              <InfoField label="Código" value={selectedItem.codigoBarras || "—"} />
+              <InfoField label="Descripción del activo" value={selectedItem.nombre} />
+              <InfoField label="Origen" value={origenLabel(selectedItem)} />
               <InfoField label="Categoría" value={selectedItem.categoriaNombre} />
               <InfoField label="Proveedor" value={selectedItem.proveedorNombre || "—"} />
-              <InfoField label="Stock Actual" value={`${selectedItem.stockActual} ${selectedItem.unidadMedida}`} />
-              <InfoField label="Stock Mínimo" value={`${selectedItem.stockMinimo} ${selectedItem.unidadMedida}`} />
-              <InfoField label="Unidad de Medida" value={selectedItem.unidadMedida} />
-              <InfoField label="Valor Unitario" value={formatMoneda(selectedItem.valorUnitario)} />
-              <InfoField label="Total" value={formatMoneda(selectedItem.total)} />
+              <InfoField label="Cantidad" value={`${selectedItem.stockActual} ${selectedItem.unidadMedida}`} />
+              <InfoField label="Stock mínimo" value={`${selectedItem.stockMinimo} ${selectedItem.unidadMedida}`} />
+              <InfoField label="Valor unitario" value={formatMoneda(selectedItem.valorUnitario)} />
+              <InfoField label="Valor total" value={formatMoneda(selectedItem.total)} />
               <InfoField label="Estado" value={selectedItem.estado || "Activo"} />
               <InfoField label="Ubicación" value={selectedItem.ubicacion || "—"} />
-              <InfoField label="Origen Central" value={selectedItem.esCentral ? "Sí" : "No"} />
-              <InfoField label="Origen" value={selectedItem.origen || "Compra Propia"} />
               <InfoField label="Donante" value={selectedItem.nombreDonante || "—"} />
               <InfoField label="No. Recibo" value={selectedItem.noRecibo || "—"} />
             </div>
@@ -939,52 +700,87 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
         onRowClick={openDetail}
         emptyIcon={Package}
         emptyTitle="No hay items registrados"
-        emptyDescription="Registre un nuevo insumo o equipo para comenzar a gestionar el inventario."
+        emptyDescription="Registre un ingreso de activo para comenzar a gestionar el inventario."
         emptyAction={
           permisosInventario.crear ? (
-            <Button variant="brand" onClick={openAdd}>
-              <Plus className="size-4" /> Nuevo Item
+            <Button variant="brand" onClick={abrirRegistrarIngreso}>
+              <Package className="size-4" /> Registrar Ingreso
             </Button>
           ) : undefined
         }
         toolbar={
           <div className="flex w-full flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="relative w-full max-w-full sm:w-72">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative w-full max-w-full sm:w-80">
+                <span
+                  className="absolute left-2.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5"
+                  style={{ color: "var(--text-3)" }}
+                >
+                  <Barcode size={16} />
+                  <Search size={12} />
+                </span>
                 <input
-                  className="w-full rounded-lg border py-2 pl-9 pr-3 text-sm outline-none"
+                  ref={searchRef}
+                  className="w-full rounded-lg border py-2 pl-14 pr-9 text-sm outline-none"
                   style={{ borderColor: "var(--border)", color: "var(--text-1)", fontFamily: "Inter, sans-serif", background: "var(--bg-input)" }}
-                  placeholder="Buscar por código o nombre…"
+                  placeholder="Escanee código de barras o busque por código / descripción..."
                   value={search}
                   onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleScan(search);
+                    }
+                  }}
+                  aria-label="Buscar en inventario"
                 />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={clearSearch}
+                    title="Limpiar búsqueda"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 transition-colors hover:bg-[var(--bg-hover)]"
+                    style={{ color: "var(--text-3)" }}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
+              <Button variant="outline" size="sm" onClick={focusSearch} loading={scanning} title="Enfocar buscador (F2)">
+                <Barcode size={15} /> Escanear
+              </Button>
               <select
-                value={categoriaFilter}
-                onChange={(e) => { setCategoriaFilter(e.target.value); setPage(1); }}
+                value={origenFilter}
+                onChange={(e) => { setOrigenFilter(e.target.value); setPage(1); }}
                 className="rounded-lg border px-3 py-2 text-sm outline-none"
                 style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+                title="Origen"
               >
-                <option value="">Todas las categorías</option>
-                {catalogos.categorias.map((c) => (
-                  <option key={c.id} value={c.id}>{c.nombre}</option>
-                ))}
+                <option value="">Todos</option>
+                <option value="Central">Central</option>
+                <option value="Civil">Civil</option>
               </select>
-              <select
-                value={estadoFilter}
-                onChange={(e) => { setEstadoFilter(e.target.value); setPage(1); }}
-                className="rounded-lg border px-3 py-2 text-sm outline-none"
-                style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
-              >
-                <option value="">Todos los estados</option>
-                <option value="Activo">Activo</option>
-                <option value="Baja">Baja</option>
-              </select>
+              <div className="flex items-center gap-2">
+                <DateFilterInput
+                  value={desde}
+                  onChange={(v) => { setDesde(v); setPage(1); }}
+                  title="Desde"
+                />
+                <span style={{ color: "var(--text-3)" }}>—</span>
+                <DateFilterInput
+                  value={hasta}
+                  onChange={(v) => { setHasta(v); setPage(1); }}
+                  title="Hasta"
+                  align="right"
+                />
+                <Button variant="outline" size="sm" onClick={aplicarUltimos6Meses}>
+                  <CalendarDays className="size-4" /> 6 meses
+                </Button>
+              </div>
               <FiltroEliminados
                 visible={isAdmin}
-                checked={estadoFilter === "Baja"}
-                onChange={(v) => { setEstadoFilter(v ? "Baja" : ""); setPage(1); }}
+                checked={mostrarBajas}
+                onChange={(v) => { setMostrarBajas(v); setPage(1); }}
                 label="Papelera (bajas)"
               />
               {stockFilter && (
@@ -1004,206 +800,14 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
                 <Printer className="size-4" /> Imprimir
               </Button>
               {permisosInventario.crear && (
-                <Button variant="brand" onClick={openAdd}>
-                  <Plus className="size-4" /> Nuevo Item
+                <Button variant="brand" onClick={abrirRegistrarIngreso}>
+                  <Package className="size-4" /> Registrar Ingreso
                 </Button>
               )}
             </div>
           </div>
         }
       />
-
-      {/* Item Create / Edit Modal */}
-      <Modal
-        open={editModal !== null}
-        onClose={closeModal}
-        size="xl"
-        variant="glass"
-        title={editModal?.mode === "add" ? "Nuevo Item" : "Editar Item"}
-        description={
-          editModal?.mode === "add"
-            ? "Registra un nuevo insumo o equipo en el inventario."
-            : "Actualiza los datos del item seleccionado."
-        }
-        icon={<Package className="size-6" />}
-        className="before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-[var(--grad-primary)]"
-        footer={
-          <>
-            <Button variant="brand-outline" onClick={handleCancel}>Cancelar</Button>
-            <Button variant="brand" loading={submitting} onClick={handleSave}>Guardar</Button>
-          </>
-        }
-      >
-        <FormErrorSummary show={Object.keys(errors).length > 0} />
-        <div className="mb-4"><DraftBanner draft={draft} online={online} onDiscard={clear} /></div>
-
-        <CollapsibleSection label="Datos" icon={User}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Nombre *"
-              placeholder="Nombre del insumo o equipo"
-              value={form.nombre}
-              onChange={(e) => setField("nombre", e.target.value)}
-              error={errors.nombre}
-            />
-            <CatalogAutocomplete
-              tipo="categorias-inventario"
-              label="Categoría"
-              required
-              value={form.categoriaInvId}
-              onChange={(v) => setField("categoriaInvId", v)}
-              error={errors.categoriaInvId}
-              placeholder="Seleccionar o crear categoría..."
-            />
-            <Input
-              label="Código / Código de Barras"
-              placeholder="Ej. MED-001"
-              value={form.codigoBarras}
-              onChange={(e) => setField("codigoBarras", e.target.value)}
-            />
-            <Input
-              label="Unidad de Medida"
-              placeholder="unidad, comprimidos, bolsas…"
-              value={form.unidadMedida}
-              onChange={(e) => setField("unidadMedida", e.target.value)}
-              error={errors.unidadMedida}
-            />
-            <Input
-              type="number"
-              min={0}
-              step="0.01"
-              label="Valor Unitario (Q)"
-              placeholder="0.00"
-              value={form.valorUnitario}
-              onChange={(e) => setField("valorUnitario", e.target.value)}
-              error={errors.valorUnitario}
-            />
-            <Input
-              label="Ubicación"
-              placeholder="sala de máquina, cocina…"
-              value={form.ubicacion}
-              onChange={(e) => setField("ubicacion", e.target.value)}
-            />
-            <SelectField
-              label="¿Proviene de Central?"
-              value={form.esCentral ? "true" : "false"}
-              onChange={(v) => setField("esCentral", v === "true")}
-              options={[{ value: "false", label: "No" }, { value: "true", label: "Sí" }]}
-              placeholder="No"
-            />
-            {editModal?.mode === "edit" && (
-              <SelectField
-                label="Estado"
-                value={form.estado}
-                onChange={(v) => setField("estado", v)}
-                options={[{ value: "Activo", label: "Activo" }, { value: "Baja", label: "Baja" }]}
-                placeholder="Activo"
-              />
-            )}
-          </div>
-        </CollapsibleSection>
-
-        <CollapsibleSection label="Stock y Valor" icon={Boxes}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {editModal?.mode === "add" && (
-              <Input
-                type="number"
-                min={0}
-                label="Stock Actual *"
-                placeholder="0"
-                value={form.stockActual}
-                onChange={(e) => setField("stockActual", e.target.value)}
-                error={errors.stockActual}
-              />
-            )}
-            <Input
-              type="number"
-              min={0}
-              label="Stock Mínimo"
-              placeholder="0"
-              value={form.stockMinimo}
-              onChange={(e) => setField("stockMinimo", e.target.value)}
-              error={errors.stockMinimo}
-            />
-            <div className="flex flex-col justify-end">
-              <span className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>Total (Q)</span>
-              <div className="rounded-lg px-3 py-2.5 text-sm font-bold" style={{ background: "var(--bg-hover)", color: "var(--text-1)" }}>
-                {formatMoneda((Number(form.stockActual) || 0) * (Number(form.valorUnitario) || 0))}
-              </div>
-            </div>
-          </div>
-        </CollapsibleSection>
-
-        {form.origen !== "Donado" && (
-          <CollapsibleSection label="Proveedor" icon={Truck}>
-            <CatalogAutocomplete
-              tipo="proveedores"
-              label="Proveedor"
-              value={form.proveedorId}
-              onChange={(v) => setField("proveedorId", v)}
-              placeholder="Seleccionar o crear proveedor..."
-            />
-          </CollapsibleSection>
-        )}
-
-        <CollapsibleSection label="Origen" icon={Gift}>
-          <div className="flex flex-col gap-4">
-            <div className="flex gap-2">
-              {(["Compra Propia", "Donado"] as const).map((o) => (
-                <button
-                  key={o}
-                  type="button"
-                  onClick={() => setField("origen", o)}
-                  className="flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition"
-                  style={{
-                    borderColor: form.origen === o ? "var(--brand-500)" : "var(--border)",
-                    background: form.origen === o ? "var(--grad-primary)" : "var(--bg-input)",
-                    color: form.origen === o ? "var(--neutral-0)" : "var(--text-2)",
-                  }}
-                >
-                  {o}
-                </button>
-              ))}
-            </div>
-
-            {form.origen === "Donado" && (
-              <div className="rounded-lg border p-3 space-y-3" style={{ borderColor: "var(--border)", background: "var(--success-50)" }}>
-                <SelectField
-                  label="Donación vinculada"
-                  value={form.donacionId}
-                  onChange={(v) => onSelectDonacion(v)}
-                  options={donacionesMaterial.map((d) => ({ value: String(d.donacionId), label: `${d.noRecibo} — ${d.donante}` }))}
-                  placeholder="Sin vincular"
-                />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input
-                    label="Donante"
-                    placeholder="Nombre del donante"
-                    value={form.nombreDonante}
-                    onChange={(e) => setField("nombreDonante", e.target.value)}
-                  />
-                  <Input
-                    label="No. Recibo"
-                    placeholder="No. recibo"
-                    value={form.noRecibo}
-                    onChange={(e) => setField("noRecibo", e.target.value)}
-                  />
-                </div>
-                {permisosInventario.crear && (
-                  <button
-                    type="button"
-                    onClick={() => setShowDonacionDrawer(true)}
-                    className="flex items-center gap-1 text-xs font-semibold transition"
-                    style={{ color: "var(--brand-600)", background: "transparent", border: "none", cursor: "pointer" }}
-                  >
-                    <Plus size={13} /> Nueva donación
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </CollapsibleSection>
-      </Modal>
 
       {/* Item Detail Drawer */}
       <Drawer
@@ -1240,77 +844,31 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
                   <Ban className="size-4" /> Dar de baja
                 </Button>
               ))}
-            {isAdmin && permisosInventario.editar && (
-              <Button variant="brand" onClick={handleEditFromDetail}>
-                <Pencil className="size-4" /> Editar
-              </Button>
-            )}
           </>
         }
       >
         {selectedItem && <Tabs variant="glass" tabs={detailTabs} />}
       </Drawer>
 
-      {/* Nueva Donación (Modal anidado, se superpone al Modal de Nuevo Item) */}
+      {/* Registrar ingreso de activo (formulario compartido Donaciones/Inventario) */}
       <Modal
-        open={showDonacionDrawer}
-        onClose={() => setShowDonacionDrawer(false)}
-        size="md"
+        open={showIngreso}
+        onClose={() => setShowIngreso(false)}
+        size="lg"
         variant="glass"
-        title="Nueva Donación (Material)"
-        description="Registra la donación y vincúlala al item."
-        icon={<Gift className="size-6" />}
+        title="Registrar ingreso de activo"
+        description="Captura el activo recibido y su valor; se incorporará al inventario."
+        icon={<Package className="size-6" />}
         className="before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-[var(--grad-primary)]"
-        footer={
-          <>
-            <Button variant="brand-outline" onClick={() => setShowDonacionDrawer(false)}>Cancelar</Button>
-            <Button variant="brand" loading={donacionSaving} onClick={handleCrearDonacionRapida}>Crear y vincular</Button>
-          </>
-        }
       >
-        <div className="flex flex-col gap-4">
-          <Input
-            label="Donante *"
-            placeholder="Nombre del donante"
-            value={donacionForm.donante}
-            onChange={(e) => setDonacionForm((p) => ({ ...p, donante: e.target.value }))}
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="DPI / NIT *"
-              placeholder="DPI/NIT"
-              value={donacionForm.dpiNit}
-              onChange={(e) => setDonacionForm((p) => ({ ...p, dpiNit: e.target.value }))}
-            />
-            <Input
-              label="Teléfono *"
-              placeholder="xxxx-xxxx"
-              value={donacionForm.telefono}
-              onChange={(e) => setDonacionForm((p) => ({ ...p, telefono: e.target.value }))}
-            />
-          </div>
-          <SelectField
-            label="Categoría"
-            value={donacionForm.categoria}
-            onChange={(v) => setDonacionForm((p) => ({ ...p, categoria: v }))}
-            options={["Insumos Médicos", "Equipo/Herramientas"].map((c) => ({ value: c, label: c }))}
-            placeholder="Seleccionar…"
-          />
-          <Input
-            label="Descripción del artículo *"
-            placeholder="Ej. Camillas plegables"
-            value={donacionForm.descripcion}
-            onChange={(e) => setDonacionForm((p) => ({ ...p, descripcion: e.target.value }))}
-          />
-          <Input
-            type="number"
-            min={1}
-            label="Cantidad"
-            placeholder="1"
-            value={donacionForm.cantidad}
-            onChange={(e) => setDonacionForm((p) => ({ ...p, cantidad: e.target.value }))}
-          />
-        </div>
+        <RegistroActivoDonacionForm
+          mode="Central"
+          onSubmit={handleRegistrarIngreso}
+          onCancel={() => setShowIngreso(false)}
+          saving={ingresoSaving}
+          submitLabel="Registrar ingreso"
+          cancelLabel="Cancelar"
+        />
       </Modal>
 
       <PrintSheetHost
@@ -1439,23 +997,49 @@ function ValorizadoTab() {
   const { items, loading, loadItems } = useInventario();
   const [subestacion, setSubestacion] = useState("");
   const [direccion, setDireccion] = useState("");
+  const [vdesde, setVdesde] = useState("");
+  const [vhasta, setVhasta] = useState("");
+  const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
+  const [printOpen, setPrintOpen] = useState(false);
+
+  const cargarValorizado = useCallback(
+    (desde?: string, hasta?: string) => {
+      loadItems({ pagina: 1, tamanio: 100, desde: desde || undefined, hasta: hasta || undefined });
+    },
+    [loadItems]
+  );
 
   useEffect(() => {
-    loadItems({ pagina: 1, tamanio: 100 });
+    cargarValorizado();
     getParametros()
       .then((params) => {
         setSubestacion(params.find((p) => p.clave === "NOMBRE_SUBESTACION")?.valor ?? "");
         setDireccion(params.find((p) => p.clave === "DIRECCION")?.valor ?? "");
+        setFirmas(buildFirmasOficiales(params));
       })
       .catch(() => {
         setSubestacion("");
         setDireccion("");
+        setFirmas([]);
       });
-  }, [loadItems]);
+  }, [cargarValorizado]);
+
+  useEffect(() => {
+    cargarValorizado(vdesde, vhasta);
+  }, [vdesde, vhasta, cargarValorizado]);
 
   useDataChanged("inventario", () => {
-    void loadItems({ pagina: 1, tamanio: 100 });
+    cargarValorizado(vdesde, vhasta);
   });
+
+  function aplicarSeisMeses() {
+    const hoy = new Date();
+    const desdeDate = new Date(hoy.getFullYear(), hoy.getMonth() - 6, hoy.getDate());
+    const toISO = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    setVdesde(toISO(desdeDate));
+    setVhasta(toISO(hoy));
+  }
 
   const grupos = useMemo(() => {
     const map = new Map<string, { categoria: string; items: InventarioItem[]; subtotal: number }>();
@@ -1474,37 +1058,24 @@ function ValorizadoTab() {
 
   const totalGeneral = useMemo(() => grupos.reduce((acc, g) => acc + g.subtotal, 0), [grupos]);
 
-  const { user } = useAuth();
-  const impresoPor = (user?.name || user?.username || "Usuario").trim();
-  const printList = usePrintList<InventarioItem>({
-    titulo: `${subestacion || "Inventario"} — Inventario Valorizado`,
-    impresoPor,
-    filtros: direccion || undefined,
-    fetchAll: async () => items,
-    columnas: () => ["Código", "Cant.", "Descripción", "Valor Unit.", "Total", "Estado", "Donación", "Central", "Ubicación", "Categoría"],
-    filas: () => {
-      const rows: string[][] = [];
-      for (const g of grupos) {
-        for (const it of g.items) {
-          rows.push([
-            it.codigoBarras || "—",
-            String(it.stockActual),
-            it.nombre,
-            formatMoneda(it.valorUnitario),
-            formatMoneda(it.total),
-            it.estado ?? "Activo",
-            (it.origen ?? "") === "Donado" ? "Sí" : "",
-            it.esCentral ? "Sí" : "",
-            it.ubicacion || "—",
-            g.categoria,
-          ]);
-        }
-        rows.push(["", "", `Subtotal ${g.categoria}`, "", formatMoneda(g.subtotal), "", "", "", "", g.categoria]);
-      }
-      rows.push(["", "", "TOTAL GENERAL", "", formatMoneda(totalGeneral), "", "", "", "", ""]);
-      return rows;
-    },
-  });
+  const printRows = useMemo(
+    () =>
+      items.map((it) => ({
+        subestacion: it.subestacion ?? "33",
+        codigo: it.codigoBarras ?? "—",
+        descripcion: it.nombre,
+        valor: Number(it.total) || 0,
+      })),
+    [items]
+  );
+
+  const anioFiltro = useMemo(() => {
+    if (vhasta) return new Date(`${vhasta}T00:00:00`).getFullYear();
+    if (vdesde) return new Date(`${vdesde}T00:00:00`).getFullYear();
+    return new Date().getFullYear();
+  }, [vdesde, vhasta]);
+
+  const tituloOficial = `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${nombrePeriodo(vdesde, vhasta)}`;
 
   function handleExport() {
     const headers = ["Código", "Cantidad", "Descripción", "Valor Unitario", "Total", "Activo/Baja", "Donación", "Central", "Ubicación", "Categoría"];
@@ -1549,11 +1120,28 @@ function ValorizadoTab() {
             {direccion || "—"} · Generado el {new Date().toLocaleDateString("es-GT", { dateStyle: "long" })}
           </p>
         </div>
-        <div className="flex gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <DateFilterInput
+              value={vdesde}
+              onChange={(v) => setVdesde(v)}
+              title="Desde"
+            />
+            <span style={{ color: "var(--text-3)" }}>—</span>
+            <DateFilterInput
+              value={vhasta}
+              onChange={(v) => setVhasta(v)}
+              title="Hasta"
+              align="right"
+            />
+            <Button variant="outline" size="sm" onClick={aplicarSeisMeses}>
+              <CalendarDays className="size-4" /> 6 meses
+            </Button>
+          </div>
           <Button variant="brand-outline" onClick={handleExport}>
             <Download className="size-4" /> Exportar CSV
           </Button>
-          <Button variant="brand-outline" onClick={() => void printList.imprimir()}>
+          <Button variant="brand" onClick={() => setPrintOpen(true)}>
             <Printer className="size-4" /> Imprimir
           </Button>
         </div>
@@ -1639,11 +1227,13 @@ function ValorizadoTab() {
         </div>
       </div>
 
-      <PrintSheetHost
-        titulo={printList.titulo}
-        impresoPor={printList.impresoPor}
-        filtros={printList.filtros}
-        state={printList.state}
+      <InventarioCentralPrintSheet
+        open={printOpen}
+        rows={printRows}
+        firmas={firmas}
+        titulo={tituloOficial}
+        anio={anioFiltro}
+        onClose={() => setPrintOpen(false)}
       />
     </div>
   );
@@ -1663,9 +1253,6 @@ export function InventarioPage() {
       const f = key === "inventario.stock.agotado" ? "agotado" : "bajo";
       setTopTab("items");
       setItemsFilter(f);
-    } else if (key.startsWith("inventario.item")) {
-      setTopTab("items");
-      requestOpenDraft("inventario-items", key);
     } else if (key.startsWith("inventario.asignar-equipo")) {
       setTopTab("equipo");
       requestOpenDraft("inventario-equipo", key);

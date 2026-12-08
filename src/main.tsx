@@ -32,6 +32,36 @@ window.addEventListener("unhandledrejection", (event) => {
   persistGlobalError(message, reason instanceof Error ? reason.stack : undefined);
 });
 
+// Recorta automáticamente los campos de texto nativos al perder el foco.
+// Se usa el setter nativo para que React detecte el cambio (evita valores
+// "fantasma" con espacios que luego rompen validaciones y búsquedas).
+const TRIM_INPUT_TYPES = new Set(["text", "search", "email", "tel", "url"]);
+
+function trimNativeField(el: HTMLInputElement | HTMLTextAreaElement): void {
+  const value = el.value;
+  const trimmed = value.trim();
+  if (trimmed === value) return;
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  if (setter) setter.call(el, trimmed);
+  else el.value = trimmed;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+document.addEventListener(
+  "blur",
+  (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement) {
+      const type = (target.type || "text").toLowerCase();
+      if (TRIM_INPUT_TYPES.has(type)) trimNativeField(target);
+      return;
+    }
+    if (target instanceof HTMLTextAreaElement) trimNativeField(target);
+  },
+  true,
+);
+
 createRoot(document.getElementById("root")!).render(
   <>
     <ErrorBoundary label="app">

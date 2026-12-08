@@ -29,5 +29,9 @@ namespace Backend_Sub33.Models.Entities
         [MaxLength(50)]
         [Column("categoria")]
         public string? Categoria { get; set; }
+
+        [MaxLength(100)]
+        [Column("codigo_barras")]
+        public string? CodigoBarras { get; set; }
     }
 }

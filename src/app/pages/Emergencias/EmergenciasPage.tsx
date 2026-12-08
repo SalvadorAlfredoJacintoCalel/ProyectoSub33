@@ -16,6 +16,7 @@ import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { useEmergencias } from "@/hooks/useEmergencias";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
@@ -167,11 +168,11 @@ const pf = {
     display: "inline-block",
     width,
     borderBottom: "1px solid #000",
-    fontSize: "12.5px",
+    fontSize: "14px",
     verticalAlign: "bottom",
     marginRight: "6px",
     paddingLeft: "2px",
-    lineHeight: "1.22",
+    lineHeight: "1.35",
     minWidth: "30px",
   }),
 };
@@ -179,17 +180,17 @@ const pf = {
 function ULine({ value, width, label }: { value: string; width: string | number; label?: string }) {
   return (
     <>
-      {label && <span style={{ fontSize: "12.5px" }}>{label}: </span>}
+      {label && <span style={{ fontSize: "14px" }}>{label}: </span>}
       <span
         style={{
           display: "inline-block",
           width,
           borderBottom: "1px solid #000",
-          fontSize: "12.5px",
+          fontSize: "14px",
           verticalAlign: "bottom",
           marginRight: "6px",
           paddingLeft: "2px",
-          lineHeight: "1.3",
+          lineHeight: "1.35",
         }}
       >
         {value}
@@ -228,7 +229,7 @@ function UnitBox({ label, checked }: { label: string; checked: boolean }) {
         border: "1px solid #000",
         padding: "2px 6px",
         marginRight: "6px",
-        fontSize: "12.5px",
+        fontSize: "14px",
         gap: "4px",
       }}
     >
@@ -305,9 +306,9 @@ function PrintForm({ service }: { service: Service }) {
 
   const baseFont: React.CSSProperties = {
     fontFamily: "Times New Roman, Times, serif",
-    fontSize: "12.5px",
+    fontSize: "14px",
     color: "#000",
-    lineHeight: "1.22",
+    lineHeight: "1.35",
   };
 
   const row: React.CSSProperties = {
@@ -320,8 +321,8 @@ function PrintForm({ service }: { service: Service }) {
 
   const sectionHead: React.CSSProperties = {
     fontWeight: "bold",
-    fontSize: "13px",
-    marginTop: "8px",
+    fontSize: "14px",
+    marginTop: "10px",
     marginBottom: "4px",
     display: "block",
   };
@@ -336,33 +337,33 @@ function PrintForm({ service }: { service: Service }) {
           style={{ position: "absolute", top: "0", right: "0", width: "64px", height: "64px", objectFit: "contain" }}
         />
 
-        <div style={{ textAlign: "center", fontWeight: "bold", fontSize: "15px", lineHeight: "1.25", paddingRight: "72px" }}>
+        <div style={{ textAlign: "center", fontWeight: "bold", fontSize: "17px", lineHeight: "1.25", paddingRight: "72px" }}>
           SUB ESTACION 33 CIA, DE BOMBEROS VOLUNTARIOS<br />
           SAN LUCAS TOLIMAN, SOLOLÁ.
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "16px", marginTop: "8px" }}>
-          <span style={{ fontWeight: "bold", fontSize: "13px", textDecoration: "underline" }}>"REPORTES DE SERVICIOS"</span>
-          <span style={{ fontSize: "12.5px", marginLeft: "auto", marginRight: "80px", display: "flex", alignItems: "center", gap: "6px" }}>
+          <span style={{ fontWeight: "bold", fontSize: "14.5px", textDecoration: "underline" }}>"REPORTES DE SERVICIOS"</span>
+          <span style={{ fontSize: "14.5px", marginLeft: "auto", marginRight: "80px", display: "flex", alignItems: "center", gap: "6px" }}>
             No.
-            <span style={{ display: "inline-block", border: "1px solid #000", padding: "1px 10px", minWidth: "80px", fontSize: "12.5px", textAlign: "center" }}>
+            <span style={{ display: "inline-block", border: "1px solid #000", padding: "1px 10px", minWidth: "80px", fontSize: "14.5px", textAlign: "center" }}>
               {service.id}
             </span>
           </span>
         </div>
 
         <div style={{ ...row, marginTop: "6px" }}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px" }}>Solicitud:</span>
-          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>vía telefónica</span>
+          <span style={{ fontSize: "14px", marginRight: "4px" }}>Solicitud:</span>
+          <span style={{ fontSize: "14px", marginRight: "2px" }}>vía telefónica</span>
           <Chk checked={service.solicitud === "Vía Telefónica"} />
-          <span style={{ fontSize: "12.5px", marginLeft: "10px", marginRight: "2px" }}>personal</span>
+          <span style={{ fontSize: "14px", marginLeft: "10px", marginRight: "2px" }}>personal</span>
           <Chk checked={service.solicitud === "Personal"} />
         </div>
 
         <div style={{ ...row }}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px" }}>Hora de salida en la estación</span>
+          <span style={{ fontSize: "14px", marginRight: "4px" }}>Hora de salida en la estación</span>
           <ULine value={service.horaSalida} width="70px" />
-          <span style={{ fontSize: "12.5px", marginRight: "4px", marginLeft: "16px" }}>Hora de entrada en la estación</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", marginLeft: "16px" }}>Hora de entrada en la estación</span>
           <ULine value={service.horaEntrada} width="70px" />
         </div>
       </div>
@@ -372,29 +373,29 @@ function PrintForm({ service }: { service: Service }) {
         <span style={sectionHead}>DATOS DEL PACIENTE</span>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre de Solicitante:</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre de Solicitante:</span>
           <ULine value={service.solicitante} width="calc(100% - 160px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre (s) de Paciente (s):</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Nombre (s) de Paciente (s):</span>
           <ULine value={service.paciente} width="calc(100% - 190px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Acompañante</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Acompañante</span>
           <ULine value={service.acompanante} width="calc(100% - 105px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Domicilio:</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Domicilio:</span>
           <ULine value={service.domicilio} width="260px" />
-          <span style={{ fontSize: "12.5px", marginRight: "4px" }}>Edad:</span>
+          <span style={{ fontSize: "14px", marginRight: "4px" }}>Edad:</span>
           <ULine value={service.edad} width="45px" />
-          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>Falleció:</span>
-          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>SI</span>
+          <span style={{ fontSize: "14px", marginRight: "2px" }}>Falleció:</span>
+          <span style={{ fontSize: "14px", marginRight: "2px" }}>SI</span>
           <Chk checked={service.fallecio} />
-          <span style={{ fontSize: "12.5px", marginRight: "2px" }}>NO</span>
+          <span style={{ fontSize: "14px", marginRight: "2px" }}>NO</span>
           <Chk checked={!service.fallecio} />
         </div>
       </div>
@@ -404,22 +405,22 @@ function PrintForm({ service }: { service: Service }) {
         <span style={sectionHead}>ASISTENCIA</span>
 
         <div style={{ ...row, flexWrap: "nowrap" }}>
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio por Maternidad:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio por Maternidad:</span>
           <ULine value={isMaternidad ? "✓" : ""} width="55px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de tránsito:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de tránsito:</span>
           <ULine value={isAccidenteTransito ? "✓" : ""} width="60px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de trabajo:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Accidente de trabajo:</span>
           <ULine value={isAccidenteTrabajo ? "✓" : ""} width="55px" />
         </div>
 
         <div style={{ ...row, flexWrap: "nowrap" }}>
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio Social</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Servicio Social</span>
           <ULine value={isServicioSocial ? "✓" : ""} width="45px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Prevención</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Prevención</span>
           <ULine value={isPrevención ? "✓" : ""} width="45px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Capacitación</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Capacitación</span>
           <ULine value={isCapacitación ? "✓" : ""} width="45px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Otros Especifique</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Otros Especifique</span>
           <ULine value={isOtros ? (otrosText || "✓") : ""} width="80px" />
         </div>
       </div>
@@ -429,27 +430,27 @@ function PrintForm({ service }: { service: Service }) {
         <span style={sectionHead}>LUGAR DE TRASLADO</span>
 
         <div style={{ ...row, flexWrap: "nowrap", marginBottom: "4px" }}>
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospitalito HOSMG:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospitalito HOSMG:</span>
           <ULine value={hosmg ? "✓" : ""} width="40px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>C.A.P</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>C.A.P</span>
           <ULine value={cap ? "✓" : ""} width="40px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Clínica de especialidades Vida:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Clínica de especialidades Vida:</span>
           <ULine value={vida ? "✓" : ""} width="40px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Nacional de Sololá:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Nacional de Sololá:</span>
           <ULine value={nacional ? "✓" : ""} width="40px" />
         </div>
 
         <div style={{ ...row, flexWrap: "nowrap", marginBottom: "4px" }}>
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Tecniscan Escuintla:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Tecniscan Escuintla:</span>
           <ULine value={tecniscan ? "✓" : ""} width="55px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Roosevelt:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>Hospital Roosevelt:</span>
           <ULine value={roosevelt ? "✓" : ""} width="55px" />
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "2px" }}>H. N. San Juan De Dios Guatemala:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "2px" }}>H. N. San Juan De Dios Guatemala:</span>
           <ULine value={juanDeDios ? "✓" : ""} width="50px" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", whiteSpace: "nowrap", marginRight: "4px" }}>Otros:</span>
+          <span style={{ fontSize: "14px", whiteSpace: "nowrap", marginRight: "4px" }}>Otros:</span>
           <ULine value={otrosLugar} width="calc(100% - 50px)" />
         </div>
       </div>
@@ -459,7 +460,7 @@ function PrintForm({ service }: { service: Service }) {
         <span style={sectionHead}>UNIDAD (ES) DESTACADA (S):</span>
 
         <div style={{ ...row, alignItems: "center" }}>
-          <span style={{ fontSize: "12.5px", marginRight: "8px" }}>Descripción:</span>
+          <span style={{ fontSize: "14px", marginRight: "8px" }}>Descripción:</span>
           <UnitBox label="96" checked={service.unidades.some((u) => u.includes("96"))} />
           <UnitBox label="240" checked={service.unidades.some((u) => u.includes("240") || u === "BD-01")} />
           <UnitBox label="1419" checked={service.unidades.some((u) => u.includes("1419") || u === "AD-02")} />
@@ -476,12 +477,12 @@ function PrintForm({ service }: { service: Service }) {
         <span style={sectionHead}>PERSONALES DESTACADOS</span>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Piloto (s):</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Piloto (s):</span>
           <ULine value={service.pilotos.join(", ")} width="calc(100% - 72px)" />
         </div>
 
         <div style={row}>
-          <span style={{ fontSize: "12.5px", marginRight: "4px", whiteSpace: "nowrap" }}>Camillero (s):</span>
+          <span style={{ fontSize: "14px", marginRight: "4px", whiteSpace: "nowrap" }}>Camillero (s):</span>
           <ULine value={service.camilleros.join(", ")} width="calc(100% - 84px)" />
         </div>
       </div>
@@ -492,37 +493,37 @@ function PrintForm({ service }: { service: Service }) {
 
         <div style={{ ...row, justifyContent: "space-between" }}>
           <span style={{ display: "flex", alignItems: "flex-end", gap: "4px", flex: 1 }}>
-            <span style={{ fontSize: "12.5px", whiteSpace: "nowrap" }}>Formulado por:</span>
+            <span style={{ fontSize: "14px", whiteSpace: "nowrap" }}>Formulado por:</span>
             <ULine value={service.formuladoPor} width="calc(100% - 110px)" />
           </span>
           <span style={{ display: "flex", alignItems: "flex-end", gap: "4px", marginLeft: "12px" }}>
-            <span style={{ fontSize: "12.5px" }}>f.</span>
+            <span style={{ fontSize: "14px" }}>f.</span>
             <ULine value="" width="110px" />
           </span>
         </div>
 
         <div style={{ textAlign: "center", marginTop: "10px" }}>
           <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "0" }}>
-            <span style={{ fontSize: "12.5px", display: "flex", alignItems: "flex-end", gap: "4px" }}>
+            <span style={{ fontSize: "14px", display: "flex", alignItems: "flex-end", gap: "4px" }}>
               Vo. Bo.
               <span style={{ display: "inline-block", width: "140px", borderBottom: "1px solid #000" }} />
             </span>
-            <span style={{ fontSize: "12.5px", marginTop: "1px" }}>Jefatura</span>
+            <span style={{ fontSize: "14px", marginTop: "1px" }}>Jefatura</span>
           </div>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: "8px", fontSize: "12.5px" }}>
+        <div style={{ textAlign: "center", marginTop: "8px", fontSize: "14px" }}>
           San Lucas Toliman, Sololá,{" "}
-          <span style={{ display: "inline-block", width: "60px", borderBottom: "1px solid #000", fontSize: "12.5px", textAlign: "center" }}>{day}</span>
+          <span style={{ display: "inline-block", width: "60px", borderBottom: "1px solid #000", fontSize: "14px", textAlign: "center" }}>{day}</span>
           {" "}de{" "}
-          <span style={{ display: "inline-block", width: "90px", borderBottom: "1px solid #000", fontSize: "12.5px", textAlign: "center" }}>{month}</span>
+          <span style={{ display: "inline-block", width: "90px", borderBottom: "1px solid #000", fontSize: "14px", textAlign: "center" }}>{month}</span>
           {" "}de {service.anio}.
         </div>
       </div>
 
       {/* ── 8. RESUMEN ── */}
       <div className="srm-pf-section" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <div style={{ border: "1px solid #000", borderRadius: "10px", padding: "8px 12px", flex: 1, marginTop: "8px", overflow: "hidden", fontSize: "12.5px", lineHeight: "1.3" }}>
+        <div style={{ border: "1px solid #000", borderRadius: "10px", padding: "8px 12px", flex: 1, marginTop: "8px", overflow: "hidden", fontSize: "14px", lineHeight: "1.35" }}>
           <span style={{ fontWeight: "bold", display: "block", marginBottom: "4px" }}>RESUMEN:</span>
           {service.resumen ?? ""}
         </div>
@@ -643,6 +644,7 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTe
               <FieldRow label="Hospital / Lugar de Traslado" value={emergencia.hospitalDestinoNombre ?? ""} />
               <FieldRow label="Estado al Entregar" value={emergencia.estadoEntrega ?? ""} />
               <FieldRow label="Unidad Asignada" value={emergencia.unidadAsignadaNombre ?? ""} />
+              <FieldRow label="Kilometraje Recorrido" value={`${emergencia.kilometrajeRecorrido ?? 0} km`} />
             </div>
           </div>
 
@@ -1264,16 +1266,23 @@ export function EmergenciasPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 shrink-0 w-full lg:w-[240px]">
                 <div className="flex flex-col gap-1.5">
                   <label className="font-['Inter:Bold',sans-serif] font-bold text-[10px] tracking-[1px] uppercase text-[var(--neutral-500)]">Desde</label>
-                  <input type="date" value={desde} onChange={(e) => { setDesde(e.target.value); setPreset(null); setPage(1); }}
-                    className="w-full px-3 py-[9px] rounded-lg border text-[12px] text-[var(--neutral-700)] outline-none transition-colors"
-                    style={{ borderColor: preset ? "#1b2e4b" : "var(--neutral-200)", background: preset ? "#f8faff" : "var(--neutral-50)" }}
+                  <DateFilterInput
+                    className="w-full"
+                    value={desde}
+                    onChange={(v) => { setDesde(v); setPreset(null); setPage(1); }}
+                    title="Desde"
+                    style={{ borderColor: preset ? "#1b2e4b" : "var(--neutral-200)", background: preset ? "#f8faff" : "var(--neutral-50)", color: "var(--neutral-700)" }}
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="font-['Inter:Bold',sans-serif] font-bold text-[10px] tracking-[1px] uppercase text-[var(--neutral-500)]">Hasta</label>
-                  <input type="date" value={hasta} onChange={(e) => { setHasta(e.target.value); setPreset(null); setPage(1); }}
-                    className="w-full px-3 py-[9px] rounded-lg border text-[12px] text-[var(--neutral-700)] outline-none transition-colors"
-                    style={{ borderColor: preset ? "#1b2e4b" : "var(--neutral-200)", background: preset ? "#f8faff" : "var(--neutral-50)" }}
+                  <DateFilterInput
+                    className="w-full"
+                    value={hasta}
+                    onChange={(v) => { setHasta(v); setPreset(null); setPage(1); }}
+                    title="Hasta"
+                    align="right"
+                    style={{ borderColor: preset ? "#1b2e4b" : "var(--neutral-200)", background: preset ? "#f8faff" : "var(--neutral-50)", color: "var(--neutral-700)" }}
                   />
                 </div>
               </div>

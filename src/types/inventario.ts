@@ -19,6 +19,8 @@ export interface InventarioItem {
   origen?: string | null;
   nombreDonante?: string | null;
   noRecibo?: string | null;
+  subestacion?: string | null;
+  origenRecepcion?: string | null;
   createdAt?: string;
 }
 
@@ -105,6 +107,8 @@ export interface InventarioItemCreate {
   origen?: string;
   nombreDonante?: string;
   noRecibo?: string;
+  subestacion?: string;
+  origenRecepcion?: string;
 }
 
 export interface InventarioItemUpdate {
@@ -122,6 +126,8 @@ export interface InventarioItemUpdate {
   origen?: string;
   nombreDonante?: string;
   noRecibo?: string;
+  subestacion?: string;
+  origenRecepcion?: string;
 }
 
 export interface InventarioMovimientoCreate {
@@ -175,6 +181,9 @@ export interface InventarioItemFiltros {
   categoriaInvId?: number;
   stockStatus?: string;
   estado?: string;
+  origenRecepcion?: string;
+  desde?: string;
+  hasta?: string;
   pagina: number;
   tamanio: number;
 }

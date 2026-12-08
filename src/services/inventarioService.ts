@@ -33,6 +33,9 @@ export const inventarioService = {
     if (filtros.categoriaInvId) params.categoriaInvId = filtros.categoriaInvId;
     if (filtros.stockStatus) params.stockStatus = filtros.stockStatus;
     if (filtros.estado) params.estado = filtros.estado;
+    if (filtros.origenRecepcion) params.origenRecepcion = filtros.origenRecepcion;
+    if (filtros.desde) params.desde = filtros.desde;
+    if (filtros.hasta) params.hasta = filtros.hasta;
 
     const res = await apiClient.get<ApiEnvelope<PaginacionInventario>>(`${API_BASE}/items`, { params });
     return res.data;

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Wrench } from "lucide-react";
 import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import {
   getUsuarios,
   getCatalogo,
@@ -178,12 +179,10 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, on
           <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
             Fecha programada
           </label>
-          <input
-            type="date"
+          <DateFilterInput
             value={fechaProgramada}
-            onChange={(e) => setFechaProgramada(e.target.value)}
-            className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+            onChange={setFechaProgramada}
+            className="w-full"
           />
         </div>
 

@@ -25,6 +25,8 @@ public class InventarioItemDto
     public string? Origen { get; set; }
     public string? NombreDonante { get; set; }
     public string? NoRecibo { get; set; }
+    public string? Subestacion { get; set; }
+    public string? OrigenRecepcion { get; set; }
     public DateTime? CreatedAt { get; set; }
 }
 
@@ -45,6 +47,8 @@ public class InventarioItemCreateDto
     public string? Origen { get; set; }
     public string? NombreDonante { get; set; }
     public string? NoRecibo { get; set; }
+    public string? Subestacion { get; set; }
+    public string? OrigenRecepcion { get; set; }
 }
 
 public class InventarioItemUpdateDto
@@ -63,6 +67,8 @@ public class InventarioItemUpdateDto
     public string? Origen { get; set; }
     public string? NombreDonante { get; set; }
     public string? NoRecibo { get; set; }
+    public string? Subestacion { get; set; }
+    public string? OrigenRecepcion { get; set; }
 }
 
 public class InventarioItemBajaDto
@@ -76,6 +82,9 @@ public class InventarioItemFiltrosDto
     public int? CategoriaInvId { get; set; }
     public string? StockStatus { get; set; }
     public string? Estado { get; set; }
+    public string? OrigenRecepcion { get; set; }
+    public DateTime? Desde { get; set; }
+    public DateTime? Hasta { get; set; }
     public int Pagina { get; set; } = 1;
     public int TamanoPagina { get; set; } = 10;
 }

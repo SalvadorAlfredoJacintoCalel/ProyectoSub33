@@ -12,6 +12,7 @@ import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
 import { DRAFT_SCHEMA_VERSION, readDraftValue } from "@/services/drafts/draftRegistry";
 import { getErrorMessage } from "@/services/errors/errorMessage";
+import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
 import { useEmergencias } from "@/hooks/useEmergencias";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
@@ -70,9 +71,10 @@ const errorField = (bad?: boolean): React.CSSProperties =>
     ? {
         border: "1px solid var(--brand-500)",
         boxShadow: "0 0 0 3px var(--red, var(--red))40",
-        animation: "shake 0.4s ease-in-out",
       }
     : {};
+
+const errorClass = (bad?: boolean): string | undefined => (bad ? "field-error-shake" : undefined);
 
 const OpcionesGenero = ["Masculino", "Femenino"];
 
@@ -691,9 +693,18 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     if (!tipoEmergenciaId) newErrors.tipoEmergenciaId = true;
     if (tiposAsistencia.length === 0) newErrors.tiposAsistencia = true;
     if (!ubicacion.trim()) newErrors.ubicacion = true;
-    if (!nombrePaciente.trim()) newErrors.nombrePaciente = true;
     if (!hospitalDestinoId) newErrors.hospitalDestinoId = true;
     if (!vehiculoId) newErrors.vehiculoId = true;
+
+    // En "Llamadas falsas" los datos del paciente son opcionales. En el resto,
+    // Nombre, Edad, Género y Solicitante son obligatorios.
+    const esLlamadaFalsa = /llamadas?\s*falsas?/.test(normalizeRol(tipoEmergenciaTexto));
+    if (!esLlamadaFalsa) {
+      if (!nombrePaciente.trim()) newErrors.nombrePaciente = true;
+      if (!edad.trim()) newErrors.edad = true;
+      if (!genero.trim()) newErrors.genero = true;
+      if (!solicitante.trim()) newErrors.solicitante = true;
+    }
 
     const kmRecorridoNum = Number(kilometrajeRecorrido);
     if (kilometrajeRecorrido !== "" && (Number.isNaN(kmRecorridoNum) || kmRecorridoNum < 0)) {
@@ -746,6 +757,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       toast.warning(personalErrorMsg || "Complete los datos obligatorios marcados en rojo.");
+      window.setTimeout(() => focusFirstInvalidField(), 50);
       return;
     }
 
@@ -810,6 +822,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
 
       if (Object.keys(erroresFrescos).length > 0) {
         setErrors((prev) => ({ ...prev, ...erroresFrescos }));
+        window.setTimeout(() => focusFirstInvalidField(), 50);
         return;
       }
 
@@ -1075,6 +1088,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                   setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
                 }}
                 style={{ ...selectBase, paddingRight: 32, ...errorField(errors.tipoEmergenciaId) }}
+                className={errorClass(errors.tipoEmergenciaId)}
+                aria-invalid={errors.tipoEmergenciaId || undefined}
               >
                 <option value="">Seleccionar tipo de emergencia...</option>
                 {catalogos.tiposEmergencia.map((t) => (
@@ -1187,6 +1202,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                   setErrors((prev) => ({ ...prev, tiposAsistencia: false }));
                 }}
                 style={{ ...selectBase, paddingRight: 32, ...errorField(errors.tiposAsistencia) }}
+                className={errorClass(errors.tiposAsistencia)}
+                aria-invalid={errors.tiposAsistencia || undefined}
               >
                 <option value="">
                   {catalogos.tiposAsistencia.length === 0
@@ -1248,6 +1265,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                   paddingLeft: 32,
                   ...errorField(errors.ubicacion),
                 }}
+                className={errorClass(errors.ubicacion)}
+                aria-invalid={errors.ubicacion || undefined}
               />
             </div>
           </section>
@@ -1266,6 +1285,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                   setErrors((prev) => ({ ...prev, hospitalDestinoId: false }));
                 }}
                 style={{ ...selectBase, paddingRight: 32, ...errorField(errors.hospitalDestinoId) }}
+                className={errorClass(errors.hospitalDestinoId)}
+                aria-invalid={errors.hospitalDestinoId || undefined}
               >
                 <option value="">Seleccionar hospital de destino...</option>
                 <option value={SIN_TRASLADO}>No fue trasladado</option>
@@ -1288,9 +1309,6 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 }}
               />
             </div>
-            <p style={{ fontSize: 11, color: "var(--text-3)", marginTop: 6 }}>
-              Los hospitales se administran en Configuración → Listas maestras.
-            </p>
           </section>
 
           {/* 8. Datos del Paciente */}
@@ -1313,12 +1331,14 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     ...inputBase,
                     ...errorField(errors.nombrePaciente),
                   }}
+                  className={errorClass(errors.nombrePaciente)}
+                  aria-invalid={errors.nombrePaciente || undefined}
                 />
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "12px" }}>
                 <div>
                   <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
-                    Edad
+                    Edad <span style={{ color: "var(--red)" }}>*</span>
                   </label>
                   <input
                     type="number"
@@ -1336,13 +1356,24 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                       width: 80,
                       ...errorField(errors.edad),
                     }}
+                    className={errorClass(errors.edad)}
+                    aria-invalid={errors.edad || undefined}
                   />
                 </div>
                 <div>
                   <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
-                    Género
+                    Género <span style={{ color: "var(--red)" }}>*</span>
                   </label>
-                  <select value={genero} onChange={(e) => setGenero(e.target.value)} style={{ ...selectBase, paddingRight: 32 }}>
+                  <select
+                    value={genero}
+                    onChange={(e) => {
+                      setGenero(e.target.value);
+                      setErrors((prev) => ({ ...prev, genero: false }));
+                    }}
+                    style={{ ...selectBase, paddingRight: 32, ...errorField(errors.genero) }}
+                    className={errorClass(errors.genero)}
+                    aria-invalid={errors.genero || undefined}
+                  >
                     <option value="" disabled>
                       Seleccione una opción
                     </option>
@@ -1355,10 +1386,21 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 </div>
               </div>
               <div>
-                <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
-                  Solicitante
-                </label>
-                <input type="text" value={solicitante} onChange={(e) => setSolicitante(e.target.value)} placeholder="Nombre del solicitante" style={inputBase} />
+                  <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
+                    Solicitante <span style={{ color: "var(--red)" }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={solicitante}
+                    onChange={(e) => {
+                      setSolicitante(e.target.value);
+                      setErrors((prev) => ({ ...prev, solicitante: false }));
+                    }}
+                    placeholder="Nombre del solicitante"
+                    style={{ ...inputBase, ...errorField(errors.solicitante) }}
+                    className={errorClass(errors.solicitante)}
+                    aria-invalid={errors.solicitante || undefined}
+                  />
               </div>
               <div>
                 <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
@@ -1447,6 +1489,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     ...inputBase,
                     ...errorField(errors.frecuenciaCardiaca),
                   }}
+                  className={errorClass(errors.frecuenciaCardiaca)}
+                  aria-invalid={errors.frecuenciaCardiaca || undefined}
                 />
               </div>
               <div>
@@ -1464,6 +1508,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                   onWheel={(e) => e.currentTarget.blur()}
                   placeholder="16"
                   style={{ ...inputBase, ...errorField(errors.frecuenciaRespiratoria) }}
+                  className={errorClass(errors.frecuenciaRespiratoria)}
+                  aria-invalid={errors.frecuenciaRespiratoria || undefined}
                 />
               </div>
               <div>
@@ -1484,6 +1530,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     ...inputBase,
                     ...errorField(errors.saturacion),
                   }}
+                  className={errorClass(errors.saturacion)}
+                  aria-invalid={errors.saturacion || undefined}
                 />
               </div>
             </div>
@@ -1548,6 +1596,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     paddingRight: 32,
                     ...errorField(errors.vehiculoId),
                   }}
+                  className={errorClass(errors.vehiculoId)}
+                  aria-invalid={errors.vehiculoId || undefined}
                 >
                   <option value="">Seleccionar unidad…</option>
                   {vehiculosOpciones.map((v) => {
@@ -1599,6 +1649,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 onWheel={(e) => e.currentTarget.blur()}
                 placeholder="0"
                 style={{ ...inputBase, width: 160, ...errorField(errors.kilometrajeRecorrido) }}
+                className={errorClass(errors.kilometrajeRecorrido)}
+                aria-invalid={errors.kilometrajeRecorrido || undefined}
               />
             </div>
             <div>
@@ -1616,7 +1668,9 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                     if (p) togglePersonal(p.personalId, p.nombreCompleto);
                   }}
                   disabled={personalDisponibleParaAgregar.length === 0}
-                  style={{ ...selectBase, paddingRight: 32 }}
+                  style={{ ...selectBase, paddingRight: 32, ...errorField(errors.personalAsignado) }}
+                  className={errorClass(errors.personalAsignado)}
+                  aria-invalid={errors.personalAsignado || undefined}
                 >
                   <option value="">
                     {personalDisponibleParaAgregar.length === 0 ? "No hay mas personal disponible" : "Agregar personal..."}
@@ -1793,6 +1847,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
               rows={3}
               placeholder="Descripción breve del incidente…"
               style={{ ...inputBase, resize: "vertical", minHeight: 80 }}
+              className={errorClass(errors.resumen)}
+              aria-invalid={errors.resumen || undefined}
             />
           </section>
         </div>

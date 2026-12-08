@@ -74,6 +74,30 @@ function createJsonHeaders(token?: string | null): Record<string, string> {
   };
 }
 
+/**
+ * Claves cuyo valor NO debe recortarse (contraseñas, tokens, contenido binario).
+ * Se comparan en minúsculas y por coincidencia parcial.
+ */
+const SENSITIVE_KEY_PATTERN = /(password|contrasena|contraseña|token|secret|base64|imagen|image|foto|firma|avatar)/i;
+
+function sanitizeJsonBody(value: unknown, sensitive = false): unknown {
+  if (typeof value === "string") {
+    // Conserva tal cual el contenido sensible; recorta solo espacios al inicio/final.
+    return sensitive ? value : value.trim();
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeJsonBody(item, sensitive));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = sanitizeJsonBody(item, SENSITIVE_KEY_PATTERN.test(key));
+    }
+    return out;
+  }
+  return value;
+}
+
 export function createApiClient(config?: Partial<ApiClientConfig>): {
   get: <T>(path: string, options?: RequestOptions) => Promise<T>;
   post: <T>(path: string, body: unknown, options?: RequestOptions) => Promise<T>;
@@ -156,11 +180,11 @@ export function createApiClient(config?: Partial<ApiClientConfig>): {
   return {
     get: <T>(path: string, options?: RequestOptions) => request<T>(path, { ...options, method: "GET" }),
     post: <T>(path: string, body: unknown, options?: RequestOptions) =>
-      request<T>(path, { ...options, method: "POST", body: JSON.stringify(body) }),
+      request<T>(path, { ...options, method: "POST", body: JSON.stringify(sanitizeJsonBody(body)) }),
     put: <T>(path: string, body: unknown, options?: RequestOptions) =>
-      request<T>(path, { ...options, method: "PUT", body: JSON.stringify(body) }),
+      request<T>(path, { ...options, method: "PUT", body: JSON.stringify(sanitizeJsonBody(body)) }),
     patch: <T>(path: string, body: unknown, options?: RequestOptions) =>
-      request<T>(path, { ...options, method: "PATCH", body: JSON.stringify(body) }),
+      request<T>(path, { ...options, method: "PATCH", body: JSON.stringify(sanitizeJsonBody(body)) }),
     delete: <T>(path: string, options?: RequestOptions) => request<T>(path, { ...options, method: "DELETE" }),
   };
 }

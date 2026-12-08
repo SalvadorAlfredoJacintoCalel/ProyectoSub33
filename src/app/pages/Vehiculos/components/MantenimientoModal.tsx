@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
@@ -512,13 +513,13 @@ export function MantenimientoModal({
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Fecha de registro <span style={{ color: "var(--brand-600)" }}>*</span>
               </label>
-              <Input type="date" value={form.fechaIngreso} onChange={(e) => set("fechaIngreso", e.target.value)} />
+              <DateFilterInput value={form.fechaIngreso} onChange={(v) => set("fechaIngreso", v)} required className="w-full" />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Fecha de retorno
               </label>
-              <Input type="date" value={form.fechaRetorno} onChange={(e) => set("fechaRetorno", e.target.value)} />
+              <DateFilterInput value={form.fechaRetorno} onChange={(v) => set("fechaRetorno", v)} className="w-full" />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
@@ -571,7 +572,7 @@ export function MantenimientoModal({
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Fecha siguiente mantenimiento
               </label>
-              <Input type="date" value={form.fechaSiguienteMantenimiento} onChange={(e) => set("fechaSiguienteMantenimiento", e.target.value)} />
+              <DateFilterInput value={form.fechaSiguienteMantenimiento} onChange={(v) => set("fechaSiguienteMantenimiento", v)} className="w-full" />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>

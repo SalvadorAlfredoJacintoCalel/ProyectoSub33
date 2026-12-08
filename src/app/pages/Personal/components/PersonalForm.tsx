@@ -4,6 +4,7 @@ import { RefreshCw, KeyRound, Shield, ChevronDown, User, Award, Phone, AlertTria
 import type { FormState, RangoItem, RolItem } from "@/types/personal";
 import { Modal } from "@/app/components/ui/modal";
 import { Input } from "@/app/components/ui/input";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { PasswordField } from "@/app/components/ui/PasswordField";
 import { Button } from "@/app/components/ui/button";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
@@ -313,11 +314,10 @@ export function PersonalForm({
             error={errors.dpi}
             className="font-mono"
           />
-          <Input
-            type="date"
+          <DateFilterInput
             label="Fecha de Nacimiento"
             value={form.fechaNacimiento}
-            onChange={(e) => setField("fechaNacimiento", e.target.value)}
+            onChange={(v) => setField("fechaNacimiento", v)}
           />
         </div>
       </CollapsibleSection>

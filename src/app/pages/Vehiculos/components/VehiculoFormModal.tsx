@@ -1,4 +1,4 @@
-import {
+﻿import {
   cloneElement,
   isValidElement,
   useEffect,
@@ -14,6 +14,7 @@ import { Modal } from "@/app/components/ui/modal";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
@@ -22,7 +23,6 @@ import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError, crearCatalogo, getCatalogo } from "@/services/configuracionService";
-import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 import type {
   CatalogoItem,
   EstadoOperativo,
@@ -146,7 +146,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
   );
   const { draft, savedAt, online, save, clear } = useFormDraft<FormState>(draftKey, {
     module: "vehiculos",
-    label: vehiculo ? "Editar vehículo" : "Nuevo vehículo",
+    label: vehiculo ? "Editar vehÃ­culo" : "Nuevo vehÃ­culo",
     entityId: vehiculo ? String(vehiculo.vehiculoId) : null,
     username: user?.username ?? null,
     dirty,
@@ -186,7 +186,6 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
   };
 
   const esDonado = form.origen === "Donado";
-  const hoy = guatemalaTodayISO();
   const opcionesLlantas = LLANTAS.includes(form.condicionLlantas) || !form.condicionLlantas
     ? LLANTAS.map((v) => ({ value: v, label: v }))
     : [...LLANTAS.map((v) => ({ value: v, label: v })), { value: form.condicionLlantas, label: form.condicionLlantas }];
@@ -217,7 +216,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
     const next: Record<string, string> = {};
     if (!form.marca.trim()) next.marca = "La marca es obligatoria";
     if (!form.modelo.trim()) next.modelo = "El modelo es obligatorio";
-    if (esDonado && !form.donante.trim()) next.donante = "Indica el donante del vehículo";
+    if (esDonado && !form.donante.trim()) next.donante = "Indica el donante del vehÃ­culo";
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -229,7 +228,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
         tipoId = await resolverTipoId();
       } catch (error) {
         setErrors({
-          tipoNombre: error instanceof Error ? error.message : "No se pudo guardar el tipo de vehículo",
+          tipoNombre: error instanceof Error ? error.message : "No se pudo guardar el tipo de vehÃ­culo",
         });
         return;
       }
@@ -266,7 +265,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
       clear();
       onClose();
     } catch (error) {
-      toast.error(getErrorMessage(error, "No se pudo guardar el vehículo. Revisa los datos e intenta de nuevo."));
+      toast.error(getErrorMessage(error, "No se pudo guardar el vehÃ­culo. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
       submitLock.unlock();
@@ -283,7 +282,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
       open={open}
       onClose={onClose}
       size="xl"
-      title={vehiculo ? "Editar vehículo" : "Nuevo vehículo"}
+      title={vehiculo ? "Editar vehÃ­culo" : "Nuevo vehÃ­culo"}
       description="Registra los datos de la unidad y su origen."
       footer={
         <div className="flex items-center justify-end gap-2">
@@ -291,7 +290,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
             Cancelar
           </Button>
           <Button variant="brand" type="submit" form="vehiculo-form" loading={saving}>
-            {vehiculo ? "Guardar cambios" : "Registrar vehículo"}
+            {vehiculo ? "Guardar cambios" : "Registrar vehÃ­culo"}
           </Button>
         </div>
       }
@@ -300,10 +299,10 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
         <DraftBanner draft={draft} online={online} onDiscard={clear} />
         <section>
           <h3 className="mb-3 text-sm font-bold" style={{ color: "var(--text-1)" }}>
-            Identificación
+            IdentificaciÃ³n
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Código interno">
+            <Field label="CÃ³digo interno">
               <Input
                 value={form.codigo}
                 onChange={(e) => set("codigo", e.target.value)}
@@ -311,13 +310,13 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                 maxLength={20}
               />
             </Field>
-            <Field label="Tipo de vehículo" error={errors.tipoNombre}>
+            <Field label="Tipo de vehÃ­culo" error={errors.tipoNombre}>
               <Input
                 list="tipos-vehiculo-opciones"
                 value={form.tipoNombre}
                 onChange={(e) => set("tipoNombre", e.target.value)}
                 placeholder="Ej. Pick-up o escribe uno nuevo"
-                hint="Selecciona una opción existente o escribe un tipo nuevo para agregarlo."
+                hint="Selecciona una opciÃ³n existente o escribe un tipo nuevo para agregarlo."
                 maxLength={80}
               />
             </Field>
@@ -345,7 +344,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                 maxLength={80}
               />
             </Field>
-            <Field label="Año">
+            <Field label="AÃ±o">
               <Input
                 type="number"
                 inputMode="numeric"
@@ -378,7 +377,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                 value={form.motor}
                 onChange={(e) => set("motor", e.target.value)}
                 placeholder="Ej. F85012345"
-                hint="Ejemplo: F85012345. Código grabado en el bloque del motor; si no es visible o no aplica, escribe S/M (sin número)."
+                hint="Ejemplo: F85012345. CÃ³digo grabado en el bloque del motor; si no es visible o no aplica, escribe S/M (sin nÃºmero)."
                 maxLength={80}
               />
             </Field>
@@ -400,7 +399,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
 
         <section>
           <h3 className="mb-3 text-sm font-bold" style={{ color: "var(--text-1)" }}>
-            Condición y uso
+            CondiciÃ³n y uso
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectField
@@ -424,7 +423,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
               <Input
                 value={form.combustible}
                 onChange={(e) => set("combustible", e.target.value)}
-                placeholder="Ej. Diésel"
+                placeholder="Ej. DiÃ©sel"
                 maxLength={40}
               />
             </Field>
@@ -440,13 +439,13 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
               />
             </Field>
             <SelectField
-              label="Condición de llantas"
-              placeholder="Selecciona condición"
+              label="CondiciÃ³n de llantas"
+              placeholder="Selecciona condiciÃ³n"
               value={form.condicionLlantas}
               onChange={(v) => set("condicionLlantas", v)}
               options={opcionesLlantas}
             />
-            <Field label="Volante / Sistema de Dirección">
+            <Field label="Volante / Sistema de DirecciÃ³n">
               <Input
                 value={form.volanteDireccion}
                 onChange={(e) => set("volanteDireccion", e.target.value)}
@@ -454,11 +453,11 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                 maxLength={120}
               />
             </Field>
-            <Field label="Ubicación">
+            <Field label="UbicaciÃ³n">
               <Input
                 value={form.ubicacion}
                 onChange={(e) => set("ubicacion", e.target.value)}
-                placeholder="Ej. Sala de máquina"
+                placeholder="Ej. Sala de mÃ¡quina"
                 maxLength={120}
               />
             </Field>
@@ -492,14 +491,14 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
             </Field>
           </div>
           <p className="mt-2 text-xs" style={{ color: "var(--text-3)" }}>
-            El vehículo se refleja automáticamente en Inventario, categoría Vehículos.
+            El vehÃ­culo se refleja automÃ¡ticamente en Inventario, categorÃ­a VehÃ­culos.
           </p>
         </section>
 
         {esDonado && (
           <section>
             <h3 className="mb-1 text-sm font-bold" style={{ color: "var(--text-1)" }}>
-              Datos de la donación
+              Datos de la donaciÃ³n
             </h3>
             <p className="mb-3 text-xs" style={{ color: "var(--text-3)" }}>
               Al guardar se crea el registro en Donaciones y su entrada en el libro mensual.
@@ -509,7 +508,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                 <Input
                   value={form.donante}
                   onChange={(e) => set("donante", e.target.value)}
-                  placeholder="Nombre o institución"
+                  placeholder="Nombre o instituciÃ³n"
                   maxLength={150}
                 />
               </Field>
@@ -517,11 +516,11 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                 <Input
                   value={form.dpiNit}
                   onChange={(e) => set("dpiNit", e.target.value)}
-                  placeholder="Documento de identificación"
+                  placeholder="Documento de identificaciÃ³n"
                   maxLength={20}
                 />
               </Field>
-              <Field label="Teléfono">
+              <Field label="TelÃ©fono">
                 <Input
                   type="tel"
                   inputMode="tel"
@@ -531,19 +530,18 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
                   maxLength={20}
                 />
               </Field>
-              <Field label="Fecha de donación">
-                <Input
-                  type="date"
-                  max={hoy}
+              <Field label="Fecha de donaciÃ³n">
+                <DateFilterInput
                   value={form.fechaDonacion}
-                  onChange={(e) => set("fechaDonacion", e.target.value)}
+                  onChange={(v) => set("fechaDonacion", v)}
+                  className="w-full"
                 />
               </Field>
               <Field label="No. de recibo">
                 <Input
                   value={form.noReciboDonacion}
                   onChange={(e) => set("noReciboDonacion", e.target.value)}
-                  placeholder="Se genera si se deja vacío"
+                  placeholder="Se genera si se deja vacÃ­o"
                   maxLength={40}
                 />
               </Field>

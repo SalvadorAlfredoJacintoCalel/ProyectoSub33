@@ -20,6 +20,9 @@ export const donacionService = {
     if (filtros.tipo) params.tipo = filtros.tipo;
     if (filtros.categoria) params.categoria = filtros.categoria;
     if (filtros.estado) params.estado = filtros.estado;
+    if (filtros.origen) params.origen = filtros.origen;
+    if (filtros.desde) params.desde = filtros.desde;
+    if (filtros.hasta) params.hasta = filtros.hasta;
     if (filtros.incluirEliminados) params.incluirEliminados = true;
 
     const res = await apiClient.get<ApiEnvelope<DonacionListResponse>>(API_BASE, { params });

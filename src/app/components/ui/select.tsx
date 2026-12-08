@@ -22,6 +22,7 @@ interface SelectProps {
   multi?: boolean;
   groups?: boolean;
   disabled?: boolean;
+  error?: string;
   className?: string;
   containerClassName?: string;
 }
@@ -35,6 +36,7 @@ export function Select({
   multi = false,
   groups = false,
   disabled = false,
+  error,
   className,
   containerClassName,
 }: SelectProps) {
@@ -141,11 +143,13 @@ export function Select({
         onKeyDown={handleKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-invalid={error ? true : undefined}
         className={cn(
           "group flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border bg-[var(--bg-input)] px-3 py-2 text-left text-sm text-[var(--text-1)]",
           "transition-[border-color,box-shadow] duration-200",
           "focus-ring-premium hover:border-[var(--brand-300)] focus:border-[var(--brand-500)]",
           "disabled:cursor-not-allowed disabled:opacity-50",
+          error && "field-error-shake",
           className,
         )}
       >

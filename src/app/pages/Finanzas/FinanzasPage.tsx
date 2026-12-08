@@ -82,7 +82,7 @@ export function FinanzasPage() {
             { label: "Descripción", value: detailTarget.descripcion },
             { label: "Monto", value: `${detailTarget.tipo === "GASTO" ? "-" : "+"}${fmt(detailTarget.monto)}` },
             { label: "Responsable", value: detailTarget.responsableNombre || "—" },
-            { label: "Referencia", value: detailTarget.referencia || "—" },
+            { label: "No. de comprobante / servicio", value: detailTarget.referencia || "—" },
             { label: "Origen", value: detailTarget.moduloOrigen || "Manual" },
             { label: "Referencia de origen", value: detailTarget.referenciaOrigen || "—" },
             { label: "Creado", value: detailTarget.createdAt ? formatDate(detailTarget.createdAt) : "—" },
@@ -110,7 +110,7 @@ export function FinanzasPage() {
       });
       return res.items;
     },
-    columnas: () => ["Fecha", "Tipo", "Descripción", "Monto", "Responsable", "Referencia", "Origen"],
+    columnas: () => ["Fecha", "Tipo", "Descripción", "Monto", "Responsable", "No. de comprobante / servicio", "Origen"],
     filas: (items) =>
       items.map((t) => [
         formatDate(t.fecha),
@@ -285,7 +285,7 @@ export function FinanzasPage() {
     },
     {
       key: "referencia",
-      header: "Referencia",
+      header: "No. de comprobante / servicio",
       cell: (r) => <span style={{ color: "var(--text-2)" }}>{r.referencia || "—"}</span>,
     },
     {
@@ -300,7 +300,7 @@ export function FinanzasPage() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-1)]">Finanzas</h1>
-          <p className="mt-0.5 text-sm text-[var(--text-3)]">Gestión de ingresos, gastos y donaciones</p>
+          <p className="mt-0.5 text-sm text-[var(--text-3)]">Gestión de ingresos y gastos</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={() => void printList.imprimir()}>
@@ -406,7 +406,7 @@ export function FinanzasPage() {
               { label: "Descripción", value: detailTarget.descripcion, span: true },
               { label: "Monto", value: `${detailTarget.tipo === "GASTO" ? "-" : "+"}${fmt(detailTarget.monto)}` },
               { label: "Responsable", value: detailTarget.responsableNombre || "—" },
-              { label: "Referencia", value: detailTarget.referencia || "—" },
+              { label: "No. de comprobante / servicio", value: detailTarget.referencia || "—" },
               { label: "Origen", value: detailTarget.moduloOrigen || "Manual" },
               { label: "Referencia de origen", value: detailTarget.referenciaOrigen || "—" },
               { label: "Creado", value: detailTarget.createdAt ? formatDate(detailTarget.createdAt) : "—" },

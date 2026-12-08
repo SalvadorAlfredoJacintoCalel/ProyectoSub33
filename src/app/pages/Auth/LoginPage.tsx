@@ -8,6 +8,7 @@ import { ImageWithFallback } from "@/app/components/figma/ImageWithFallback";
 import imgCrossBadge from "@/imports/DashboardPrincipalDesktop/39b842ab5db9edc3f36b77dcb333e6063de137a7.png";
 import imgCvbLogo from "@/imports/DashboardPrincipalDesktop/382ba90f17ab58630c2735b72b71bff037f7ba87.png";
 import { useAlert } from "@/app/components/ui/AlertSystem";
+import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
 import {
   login as authLogin,
   solicitarRecuperacion,
@@ -31,14 +32,16 @@ type Step = "login" | "forgot" | "verify" | "reset" | "success";
 function IconInput({
   icon,
   rightSlot,
+  invalid = false,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   icon: ReactNode;
   rightSlot?: ReactNode;
+  invalid?: boolean;
 }) {
   return (
     <div
-      className="flex items-center rounded-xl overflow-hidden bg-white"
+      className={`flex items-center rounded-xl overflow-hidden bg-white${invalid ? " field-error-shake" : ""}`}
       style={{ border: "1px solid #d4d4d8" }}
     >
       <div
@@ -49,6 +52,7 @@ function IconInput({
       </div>
       <input
         {...props}
+        aria-invalid={invalid ? true : undefined}
         className="flex-1 min-w-0 px-4 py-[14px] text-[14px] text-[#1b1b1c] outline-none bg-white placeholder:text-[var(--text-3)]"
         style={{ fontFamily: "Inter, sans-serif" }}
       />
@@ -493,6 +497,7 @@ export function LoginPage({ onLogin }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loginErrors, setLoginErrors] = useState<{ username?: string; password?: string }>({});
   const [recovUser, setRecovUser] = useState("");
   const [recovEmail, setRecovEmail] = useState("");
   const [resetToken, setResetToken] = useState("");
@@ -503,8 +508,20 @@ export function LoginPage({ onLogin }: Props) {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    const trimmedUser = username.trim();
+    setUsername(trimmedUser);
+
+    const nextErrors: { username?: string; password?: string } = {};
+    if (!trimmedUser) nextErrors.username = "Ingresa tu usuario";
+    if (!password) nextErrors.password = "Ingresa tu contraseña";
+    setLoginErrors(nextErrors);
+    if (nextErrors.username || nextErrors.password) {
+      focusFirstInvalidField();
+      return;
+    }
+
     setSubmitting(true);
-    const result = await authLogin(username, password, rememberMe);
+    const result = await authLogin(trimmedUser, password, rememberMe);
     setSubmitting(false);
 
     if (result.success) {
@@ -608,7 +625,16 @@ export function LoginPage({ onLogin }: Props) {
                 type="text"
                 placeholder="Usuario"
                 value={username}
-                onChange={e => setUsername(e.target.value)}
+                invalid={Boolean(loginErrors.username)}
+                onChange={e => {
+                  setUsername(e.target.value);
+                  if (loginErrors.username) setLoginErrors(prev => ({ ...prev, username: undefined }));
+                }}
+                onBlur={() => {
+                  const trimmed = username.trim();
+                  if (trimmed !== username) setUsername(trimmed);
+                  if (trimmed) setLoginErrors(prev => ({ ...prev, username: undefined }));
+                }}
               />
 
               <IconInput
@@ -616,7 +642,11 @@ export function LoginPage({ onLogin }: Props) {
                 type={showPassword ? "text" : "password"}
                 placeholder="Contraseña"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                invalid={Boolean(loginErrors.password)}
+                onChange={e => {
+                  setPassword(e.target.value);
+                  if (loginErrors.password) setLoginErrors(prev => ({ ...prev, password: undefined }));
+                }}
                 rightSlot={
                   <button
                     type="button"

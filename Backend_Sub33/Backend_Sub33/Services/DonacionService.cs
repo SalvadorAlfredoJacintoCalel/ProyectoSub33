@@ -47,6 +47,9 @@ namespace Backend_Sub33.Services
                    estado,
                    metodo_pago,
                    no_comprobante,
+                   subestacion,
+                   origen_recepcion,
+                   eliminado_en,
                    created_at,
                    updated_at
             FROM donaciones";
@@ -54,7 +57,7 @@ namespace Backend_Sub33.Services
         private static async Task<List<MaterialDonacionDto>> CargarMaterialesAsync(
             System.Data.Common.DbConnection connection, int donacionId, System.Data.Common.DbTransaction? transaction = null)
         {
-            var sql = "SELECT material_id, donacion_id, descripcion, cantidad, valor_estimado, categoria FROM materiales_donacion WHERE donacion_id = @Id ORDER BY material_id";
+            var sql = "SELECT material_id, donacion_id, descripcion, cantidad, valor_estimado, categoria, codigo_barras FROM materiales_donacion WHERE donacion_id = @Id ORDER BY material_id";
             var items = await connection.QueryAsync<MaterialDonacionDto>(sql, new { Id = donacionId }, transaction);
             return items.ToList();
         }
@@ -90,11 +93,16 @@ namespace Backend_Sub33.Services
 
         private static async Task SincronizarInventarioAsync(
             System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
-            int donacionId, string noRecibo, string donante, string? categoria, IEnumerable<MaterialDonacionCreateDto> materiales)
+            int donacionId, string noRecibo, string donante, string? categoria,
+            string? subestacion, string? origenRecepcion, IEnumerable<MaterialDonacionCreateDto> materiales)
         {
             var tipoEntrada = await connection.QueryFirstOrDefaultAsync<int?>(
                 "SELECT tipo_mov_id FROM cat_tipos_movimiento WHERE codigo = 'ENTRADA' LIMIT 1",
                 transaction: transaction);
+
+            var esCentral = string.Equals(origenRecepcion, "Central", StringComparison.OrdinalIgnoreCase);
+            var sub = string.IsNullOrWhiteSpace(subestacion) ? "33" : subestacion.Trim();
+            var origenRec = esCentral ? "Central" : "Civil";
 
             foreach (var m in materiales)
             {
@@ -110,31 +118,73 @@ namespace Backend_Sub33.Services
                 }
 
                 var categoriaInvId = await ResolverCategoriaInvIdAsync(connection, transaction, cat);
+                var codigo = string.IsNullOrWhiteSpace(m.CodigoBarras) ? null : m.CodigoBarras.Trim();
+                var nombre = m.Descripcion.Trim();
 
-                var itemId = await connection.QueryFirstOrDefaultAsync<int?>(
-                    "SELECT item_id FROM inventario_items WHERE nombre = @Nombre LIMIT 1",
-                    new { Nombre = m.Descripcion.Trim() }, transaction);
+                int? itemId;
+                if (!string.IsNullOrWhiteSpace(codigo))
+                {
+                    itemId = await connection.QueryFirstOrDefaultAsync<int?>(
+                        "SELECT item_id FROM inventario_items WHERE codigo_barras = @Codigo LIMIT 1",
+                        new { Codigo = codigo }, transaction);
+                }
+                else
+                {
+                    itemId = await connection.QueryFirstOrDefaultAsync<int?>(
+                        "SELECT item_id FROM inventario_items WHERE nombre = @Nombre ORDER BY item_id LIMIT 1",
+                        new { Nombre = nombre }, transaction);
+                }
 
                 if (itemId.HasValue)
                 {
                     await connection.ExecuteAsync(@"
                         UPDATE inventario_items SET
                             stock_actual = stock_actual + @Cantidad,
+                            valor_unitario = @ValorUnitario,
                             origen = 'Donado',
                             donacion_id = @DonacionId,
                             nombre_donante = @Donante,
-                            no_recibo = @NoRecibo
+                            no_recibo = @NoRecibo,
+                            es_central = @EsCentral,
+                            subestacion = @Subestacion,
+                            origen_recepcion = @OrigenRecepcion,
+                            codigo_barras = COALESCE(codigo_barras, @Codigo)
                         WHERE item_id = @ItemId",
-                        new { ItemId = itemId.Value, Cantidad = m.Cantidad, DonacionId = donacionId, Donante = donante, NoRecibo = noRecibo },
+                        new
+                        {
+                            ItemId = itemId.Value,
+                            Cantidad = m.Cantidad,
+                            ValorUnitario = m.ValorEstimado,
+                            DonacionId = donacionId,
+                            Donante = donante,
+                            NoRecibo = noRecibo,
+                            EsCentral = esCentral,
+                            Subestacion = sub,
+                            OrigenRecepcion = origenRec,
+                            Codigo = codigo
+                        },
                         transaction);
                 }
                 else
                 {
                     itemId = await connection.QuerySingleAsync<int>(@"
-                        INSERT INTO inventario_items (categoria_inv_id, nombre, stock_actual, stock_minimo, unidad_medida, origen, donacion_id, nombre_donante, no_recibo)
-                        VALUES (@CategoriaInvId, @Nombre, @Cantidad, 0, 'Unidad', 'Donado', @DonacionId, @Donante, @NoRecibo)
+                        INSERT INTO inventario_items (categoria_inv_id, codigo_barras, nombre, stock_actual, stock_minimo, unidad_medida, valor_unitario, origen, donacion_id, nombre_donante, no_recibo, es_central, subestacion, origen_recepcion, created_at)
+                        VALUES (@CategoriaInvId, @Codigo, @Nombre, @Cantidad, 0, 'Unidad', @ValorUnitario, 'Donado', @DonacionId, @Donante, @NoRecibo, @EsCentral, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP)
                         RETURNING item_id;",
-                        new { CategoriaInvId = categoriaInvId, Nombre = m.Descripcion.Trim(), Cantidad = m.Cantidad, DonacionId = donacionId, Donante = donante, NoRecibo = noRecibo },
+                        new
+                        {
+                            CategoriaInvId = categoriaInvId,
+                            Codigo = codigo,
+                            Nombre = nombre,
+                            Cantidad = m.Cantidad,
+                            ValorUnitario = m.ValorEstimado,
+                            DonacionId = donacionId,
+                            Donante = donante,
+                            NoRecibo = noRecibo,
+                            EsCentral = esCentral,
+                            Subestacion = sub,
+                            OrigenRecepcion = origenRec
+                        },
                         transaction);
                 }
 
@@ -145,6 +195,43 @@ namespace Backend_Sub33.Services
                         VALUES (@ItemId, @TipoMovId, @Cantidad, @Motivo, CURRENT_TIMESTAMP);",
                         new { ItemId = itemId.Value, TipoMovId = tipoEntrada.Value, Cantidad = m.Cantidad, Motivo = $"Donación {noRecibo}" },
                         transaction);
+                }
+            }
+        }
+
+        private static async Task RevertirInventarioAsync(
+            System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+            int donacionId, string? noRecibo)
+        {
+            var materiales = await connection.QueryAsync(@"
+                SELECT i.item_id, m.cantidad
+                FROM materiales_donacion m
+                JOIN inventario_items i ON i.donacion_id = m.donacion_id
+                    AND (i.nombre = m.descripcion OR (m.codigo_barras IS NOT NULL AND i.codigo_barras = m.codigo_barras))
+                WHERE m.donacion_id = @DonacionId",
+                new { DonacionId = donacionId }, transaction);
+
+            foreach (var m in materiales)
+            {
+                int itemId = (int)m.item_id;
+                int cantidad = (int)m.cantidad;
+
+                await connection.ExecuteAsync(@"
+                    UPDATE inventario_items
+                    SET stock_actual = GREATEST(stock_actual - @Cantidad, 0)
+                    WHERE item_id = @ItemId",
+                    new { ItemId = itemId, Cantidad = cantidad }, transaction);
+
+                if (!string.IsNullOrWhiteSpace(noRecibo))
+                {
+                    await connection.ExecuteAsync(@"
+                        DELETE FROM inventario_movimientos
+                        WHERE ctid IN (
+                            SELECT ctid FROM inventario_movimientos
+                            WHERE item_id = @ItemId AND motivo = @Motivo
+                            LIMIT 1
+                        )",
+                        new { ItemId = itemId, Motivo = $"Donación {noRecibo}" }, transaction);
                 }
             }
         }
@@ -180,6 +267,24 @@ namespace Backend_Sub33.Services
                 {
                     where.Add("estado = @Estado");
                     parameters.Add("Estado", filtros.Estado);
+                }
+
+                if (!string.IsNullOrWhiteSpace(filtros.Origen))
+                {
+                    where.Add("COALESCE(origen_recepcion, 'Central') = @Origen");
+                    parameters.Add("Origen", filtros.Origen);
+                }
+
+                if (filtros.Desde.HasValue)
+                {
+                    where.Add("fecha::date >= @Desde");
+                    parameters.Add("Desde", filtros.Desde.Value.Date);
+                }
+
+                if (filtros.Hasta.HasValue)
+                {
+                    where.Add("fecha::date <= @Hasta");
+                    parameters.Add("Hasta", filtros.Hasta.Value.Date);
                 }
 
                 if (filtros.IncluirEliminados)
@@ -273,9 +378,14 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.Conflict("El número de recibo ya existe.");
                 }
 
+                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+                var montoTotal = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
+                var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
+                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+
                 var donacionId = await connection.QuerySingleAsync<int>(@"
-                    INSERT INTO donaciones (fecha, no_recibo, donante, dpi_nit, telefono, tipo, categoria, descripcion, monto, estado, metodo_pago, no_comprobante, created_at, updated_at)
-                    VALUES (COALESCE(@Fecha, CURRENT_DATE), @NoRecibo, @Donante, @DpiNit, @Telefono, @Tipo, @Categoria, @Descripcion, @Monto, @Estado, @MetodoPago, @NoComprobante, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    INSERT INTO donaciones (fecha, no_recibo, donante, dpi_nit, telefono, tipo, categoria, descripcion, monto, estado, metodo_pago, no_comprobante, subestacion, origen_recepcion, created_at, updated_at)
+                    VALUES (COALESCE(@Fecha, CURRENT_DATE), @NoRecibo, @Donante, @DpiNit, @Telefono, 'Material', @Categoria, @Descripcion, @Monto, @Estado, NULL, NULL, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     RETURNING donacion_id;",
                     new
                     {
@@ -284,27 +394,37 @@ namespace Backend_Sub33.Services
                         Donante = donante,
                         DpiNit = dto.DpiNit,
                         Telefono = dto.Telefono,
-                        Tipo = dto.Tipo,
-                        Categoria = dto.Tipo == "Monetaria" ? "Efectivo" : dto.Categoria,
+                        Categoria = dto.Categoria,
                         Descripcion = dto.Descripcion,
-                        Monto = dto.Monto,
+                        Monto = montoTotal,
                         Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente" : dto.Estado,
-                        MetodoPago = dto.MetodoPago,
-                        NoComprobante = dto.NoComprobante
+                        Subestacion = subestacion,
+                        OrigenRecepcion = origenRecepcion
                     }, transaction);
 
-                if (dto.Tipo == "Material" && dto.Materiales != null && dto.Materiales.Any())
+                if (materiales.Any())
                 {
-                    foreach (var m in dto.Materiales)
+                    foreach (var m in materiales)
                     {
                         await connection.ExecuteAsync(@"
-                            INSERT INTO materiales_donacion (donacion_id, descripcion, cantidad, valor_estimado, categoria)
-                            VALUES (@DonacionId, @Descripcion, @Cantidad, @ValorEstimado, @Categoria);",
-                            new { DonacionId = donacionId, Descripcion = m.Descripcion, Cantidad = m.Cantidad, ValorEstimado = m.ValorEstimado, Categoria = m.Categoria ?? dto.Categoria },
+                            INSERT INTO materiales_donacion (donacion_id, descripcion, cantidad, valor_estimado, categoria, codigo_barras)
+                            VALUES (@DonacionId, @Descripcion, @Cantidad, @ValorEstimado, @Categoria, @CodigoBarras);",
+                            new
+                            {
+                                DonacionId = donacionId,
+                                Descripcion = m.Descripcion,
+                                Cantidad = m.Cantidad,
+                                ValorEstimado = m.ValorEstimado,
+                                Categoria = m.Categoria ?? dto.Categoria,
+                                CodigoBarras = string.IsNullOrWhiteSpace(m.CodigoBarras) ? null : m.CodigoBarras.Trim()
+                            },
                             transaction);
                     }
 
-                    await SincronizarInventarioAsync(connection, transaction, donacionId, noRecibo, donante, dto.Categoria, dto.Materiales);
+                    if (origenRecepcion == "Central")
+                    {
+                        await SincronizarInventarioAsync(connection, transaction, donacionId, noRecibo, donante, dto.Categoria, subestacion, origenRecepcion, materiales);
+                    }
                 }
 
                 var descripcionLibro = string.IsNullOrWhiteSpace(dto.Descripcion)
@@ -315,7 +435,7 @@ namespace Backend_Sub33.Services
                     connection, transaction, donacionId,
                     (dto.Fecha ?? DateTime.Today).Date,
                     descripcionLibro,
-                    dto.Monto,
+                    montoTotal,
                     noRecibo);
 
                 transaction.Commit();
@@ -331,11 +451,6 @@ namespace Backend_Sub33.Services
 
         public async Task<ServiceResult<DonacionDto>> UpdateAsync(int id, DonacionUpdateDto dto)
         {
-            if (!_currentUser.EsAdmin)
-            {
-                return ServiceResult<DonacionDto>.Forbidden("Solo los administradores pueden modificar donaciones registradas.");
-            }
-
             using var connection = AbrirConexion();
 
             var existe = await connection.ExecuteScalarAsync<int>(
@@ -365,6 +480,15 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.Conflict("El número de recibo ya existe.");
                 }
 
+                var anterior = await connection.QueryFirstOrDefaultAsync(
+                    "SELECT no_recibo FROM donaciones WHERE donacion_id = @Id", new { Id = id }, transaction);
+                await RevertirInventarioAsync(connection, transaction, id, (string?)anterior?.no_recibo);
+
+                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+                var montoTotal = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
+                var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
+                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+
                 await connection.ExecuteAsync(@"
                     UPDATE donaciones SET
                         fecha = COALESCE(@Fecha, fecha),
@@ -372,13 +496,15 @@ namespace Backend_Sub33.Services
                         donante = @Donante,
                         dpi_nit = @DpiNit,
                         telefono = @Telefono,
-                        tipo = @Tipo,
+                        tipo = 'Material',
                         categoria = @Categoria,
                         descripcion = @Descripcion,
                         monto = @Monto,
                         estado = @Estado,
-                        metodo_pago = @MetodoPago,
-                        no_comprobante = @NoComprobante,
+                        metodo_pago = NULL,
+                        no_comprobante = NULL,
+                        subestacion = @Subestacion,
+                        origen_recepcion = @OrigenRecepcion,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE donacion_id = @Id",
                     new
@@ -389,28 +515,40 @@ namespace Backend_Sub33.Services
                         Donante = donante,
                         DpiNit = dto.DpiNit,
                         Telefono = dto.Telefono,
-                        Tipo = dto.Tipo,
-                        Categoria = dto.Tipo == "Monetaria" ? "Efectivo" : dto.Categoria,
+                        Categoria = dto.Categoria,
                         Descripcion = dto.Descripcion,
-                        Monto = dto.Monto,
+                        Monto = montoTotal,
                         Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente" : dto.Estado,
-                        MetodoPago = dto.MetodoPago,
-                        NoComprobante = dto.NoComprobante
+                        Subestacion = subestacion,
+                        OrigenRecepcion = origenRecepcion
                     }, transaction);
 
-                // Reemplazar materiales (solo para Material)
+                // Reemplazar materiales y reaplicar el inventario sin duplicar.
                 await connection.ExecuteAsync(
                     "DELETE FROM materiales_donacion WHERE donacion_id = @Id", new { Id = id }, transaction);
 
-                if (dto.Tipo == "Material" && dto.Materiales != null && dto.Materiales.Any())
+                if (materiales.Any())
                 {
-                    foreach (var m in dto.Materiales)
+                    foreach (var m in materiales)
                     {
                         await connection.ExecuteAsync(@"
-                            INSERT INTO materiales_donacion (donacion_id, descripcion, cantidad, valor_estimado, categoria)
-                            VALUES (@DonacionId, @Descripcion, @Cantidad, @ValorEstimado, @Categoria);",
-                            new { DonacionId = id, Descripcion = m.Descripcion, Cantidad = m.Cantidad, ValorEstimado = m.ValorEstimado, Categoria = m.Categoria ?? dto.Categoria },
+                            INSERT INTO materiales_donacion (donacion_id, descripcion, cantidad, valor_estimado, categoria, codigo_barras)
+                            VALUES (@DonacionId, @Descripcion, @Cantidad, @ValorEstimado, @Categoria, @CodigoBarras);",
+                            new
+                            {
+                                DonacionId = id,
+                                Descripcion = m.Descripcion,
+                                Cantidad = m.Cantidad,
+                                ValorEstimado = m.ValorEstimado,
+                                Categoria = m.Categoria ?? dto.Categoria,
+                                CodigoBarras = string.IsNullOrWhiteSpace(m.CodigoBarras) ? null : m.CodigoBarras.Trim()
+                            },
                             transaction);
+                    }
+
+                    if (origenRecepcion == "Central")
+                    {
+                        await SincronizarInventarioAsync(connection, transaction, id, noRecibo, donante, dto.Categoria, subestacion, origenRecepcion, materiales);
                     }
                 }
 
@@ -446,11 +584,6 @@ namespace Backend_Sub33.Services
 
         public async Task<ServiceResult> ChangeEstadoAsync(int id, string estado)
         {
-            if (!_currentUser.EsAdmin)
-            {
-                return ServiceResult.Forbidden("Solo los administradores pueden cambiar el estado de una donación.");
-            }
-
             try
             {
                 using var connection = AbrirConexion();
@@ -476,11 +609,6 @@ namespace Backend_Sub33.Services
 
         public async Task<ServiceResult> DeleteAsync(int id)
         {
-            if (!_currentUser.EsAdmin)
-            {
-                return ServiceResult.Forbidden("Solo los administradores pueden eliminar donaciones.");
-            }
-
             try
             {
                 using var connection = AbrirConexion();
@@ -493,7 +621,7 @@ namespace Backend_Sub33.Services
                 }
 
                 await connection.ExecuteAsync(
-                    "UPDATE donaciones SET eliminado_en = CURRENT_TIMESTAMP WHERE donacion_id = @Id", new { Id = id });
+                    "UPDATE donaciones SET eliminado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE donacion_id = @Id", new { Id = id });
 
                 return ServiceResult.Success();
             }
@@ -505,11 +633,6 @@ namespace Backend_Sub33.Services
 
         public async Task<ServiceResult> ReactivarAsync(int id)
         {
-            if (!_currentUser.EsAdmin)
-            {
-                return ServiceResult.Forbidden("Solo los administradores pueden reactivar donaciones.");
-            }
-
             try
             {
                 using var connection = AbrirConexion();

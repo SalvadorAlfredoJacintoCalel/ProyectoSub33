@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, RotateCcw } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { useAuth } from "@/context/AuthContext";
 import logoIzquierdo from "@/imports/image-1.png";
 import logoDerecho from "@/imports/image-2.png";
@@ -26,7 +27,7 @@ type ModuloId = "personal" | "emergencias" | "inventario" | "donaciones" | "vehi
 
 const MODULOS: { id: ModuloId; label: string }[] = [
   { id: "personal", label: "Personal" },
-  { id: "emergencias", label: "Servicios" },
+  { id: "emergencias", label: "Emergencias / Servicios" },
   { id: "inventario", label: "Inventario" },
   { id: "donaciones", label: "Donaciones" },
   { id: "vehiculos", label: "Vehículos" },
@@ -185,7 +186,7 @@ export function ReportesPage() {
         if (mounted) setFirmas(buildFirmasOficiales(params));
       })
       .catch(() => {
-        if (mounted) setFirmas([]);
+        if (mounted) setFirmas(buildFirmasOficiales([]));
       });
     return () => { mounted = false; };
   }, []);
@@ -408,6 +409,8 @@ export function ReportesPage() {
         totalRegistros={totalRegistros}
         size="letter"
         orientation={orientation}
+        showTotalRegistros={false}
+        footerText="Subestación 33, San Lucas Tolimán - Sololá"
       />
     );
   };
@@ -556,11 +559,11 @@ export function ReportesPage() {
             <>
               <div className="flex flex-col gap-1">
                 <label style={labelStyle}>Desde</label>
-                <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} style={inputStyle} />
+                <DateFilterInput className="w-full" value={desde} onChange={setDesde} title="Desde" style={inputStyle} />
               </div>
               <div className="flex flex-col gap-1">
                 <label style={labelStyle}>Hasta</label>
-                <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} style={inputStyle} />
+                <DateFilterInput className="w-full" value={hasta} onChange={setHasta} title="Hasta" align="right" style={inputStyle} />
               </div>
             </>
           )}

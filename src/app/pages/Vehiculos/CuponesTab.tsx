@@ -5,6 +5,7 @@ import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { Input } from "@/app/components/ui/input";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { NumberInput } from "@/app/components/ui/NumberInput";
 import { Modal } from "@/app/components/ui/modal";
 import { SignatureModal } from "@/app/components/ui/SignatureModal";
@@ -231,10 +232,22 @@ export function CuponesTab() {
     }
   }
 
+  async function cargarFirmasActuales(): Promise<FirmaOficial[]> {
+    try {
+      return buildFirmasOficiales(await getParametros());
+    } catch {
+      return [];
+    }
+  }
+
   async function abrirReporte() {
     try {
       setCargandoReporte(true);
-      const data = await vehiculosService.getReporteImpresion(anio, mes);
+      const [data, firmasActuales] = await Promise.all([
+        vehiculosService.getReporteImpresion(anio, mes),
+        cargarFirmasActuales(),
+      ]);
+      setFirmas(firmasActuales);
       setReporte(data);
       setShowReporte(true);
     } catch (e) {
@@ -247,7 +260,11 @@ export function CuponesTab() {
   async function imprimirReporte() {
     try {
       setCargandoReporte(true);
-      const data = await vehiculosService.getReporteImpresion(anio, mes);
+      const [data, firmasActuales] = await Promise.all([
+        vehiculosService.getReporteImpresion(anio, mes),
+        cargarFirmasActuales(),
+      ]);
+      setFirmas(firmasActuales);
       setReporte(data);
       setImprimirDespues(true);
     } catch (e) {
@@ -265,14 +282,6 @@ export function CuponesTab() {
     }, 150);
     return () => clearTimeout(timer);
   }, [imprimirDespues, reporte]);
-
-  useEffect(() => {
-    let mounted = true;
-    getParametros()
-      .then((params) => { if (mounted) setFirmas(buildFirmasOficiales(params)); })
-      .catch(() => { if (mounted) setFirmas([]); });
-    return () => { mounted = false; };
-  }, []);
 
   function exportar() {
     const headers = [
@@ -702,9 +711,6 @@ interface PeriodoDraft {
   comisionRealizada: string;
   notas: string;
   elaboradoPor: string;
-  jefeAbastecimientos: string;
-  jefe33Cia: string;
-  director: string;
 }
 
 function PeriodoModal({
@@ -723,7 +729,6 @@ function PeriodoModal({
   onSave: (data: CuponPeriodoCreate) => Promise<void>;
 }) {
   const { user } = useAuth();
-  const { isAdmin } = usePermisos();
   const { toast } = useAlert();
   const submitLock = useSubmitLock();
 
@@ -735,9 +740,6 @@ function PeriodoModal({
   const [saving, setSaving] = useState(false);
 
   const [elaboradoPor, setElaboradoPor] = useState("");
-  const [jefeAbastecimientos, setJefeAbastecimientos] = useState("");
-  const [jefe33Cia, setJefe33Cia] = useState("");
-  const [director, setDirector] = useState("");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -748,9 +750,6 @@ function PeriodoModal({
     comisionRealizada: "",
     notas: "",
     elaboradoPor: "",
-    jefeAbastecimientos: "",
-    jefe33Cia: "",
-    director: "",
   });
 
   const totalCalculado = useMemo(() => {
@@ -760,8 +759,8 @@ function PeriodoModal({
   }, [del, al]);
 
   const periodoDraft = useMemo<PeriodoDraft>(
-    () => ({ del, al, valor, comisionRealizada, notas, elaboradoPor, jefeAbastecimientos, jefe33Cia, director }),
-    [del, al, valor, comisionRealizada, notas, elaboradoPor, jefeAbastecimientos, jefe33Cia, director]
+    () => ({ del, al, valor, comisionRealizada, notas, elaboradoPor }),
+    [del, al, valor, comisionRealizada, notas, elaboradoPor]
   );
 
   const periodoDirty = useMemo(
@@ -794,10 +793,7 @@ function PeriodoModal({
       valor: String(periodo?.valorCuponDefault ?? 100),
       comisionRealizada: periodo?.comisionRealizada != null ? String(periodo.comisionRealizada) : "",
       notas: periodo?.notas ?? "",
-      elaboradoPor: periodo?.elaboradoPor ?? (user?.name ?? ""),
-      jefeAbastecimientos: periodo?.jefeAbastecimientos ?? "",
-      jefe33Cia: periodo?.jefe33Cia ?? "",
-      director: periodo?.director ?? "",
+      elaboradoPor: user?.name ?? user?.username ?? periodo?.elaboradoPor ?? "",
     };
     periodoBaselineRef.current = base;
     const saved = readDraftValue<PeriodoDraft>("periodo.create");
@@ -808,9 +804,6 @@ function PeriodoModal({
     setComisionRealizada(d.comisionRealizada);
     setNotas(d.notas);
     setElaboradoPor(d.elaboradoPor);
-    setJefeAbastecimientos(d.jefeAbastecimientos);
-    setJefe33Cia(d.jefe33Cia);
-    setDirector(d.director);
     setErrors({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, periodo]);
@@ -837,9 +830,6 @@ function PeriodoModal({
     if (del && al && Number(al) < Number(del)) errs.al = "HASTA debe ser ≥ DE";
     if (!valor || Number(valor) <= 0) errs.valor = "Valor de cupón debe ser > 0";
     if (!elaboradoPor.trim()) errs.elaboradoPor = "Elaborado por es obligatorio";
-    if (!jefeAbastecimientos.trim()) errs.jefeAbastecimientos = "Jefatura de Abastecimientos obligatoria";
-    if (!jefe33Cia.trim()) errs.jefe33Cia = "Jefe 33ª Compañía obligatorio";
-    if (!director.trim()) errs.director = "Director obligatorio";
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       toast.error("Complete los campos obligatorios");
@@ -859,9 +849,6 @@ function PeriodoModal({
         comisionRealizada: comisionRealizada ? Number(comisionRealizada) : null,
         notas: notas.trim() || null,
         elaboradoPor: elaboradoPor.trim() || null,
-        jefeAbastecimientos: jefeAbastecimientos.trim() || null,
-        jefe33Cia: jefe33Cia.trim() || null,
-        director: director.trim() || null,
       });
       clear();
       toast.success("Período guardado");
@@ -928,18 +915,12 @@ function PeriodoModal({
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo label="Elaborado por">
-              <Input value={elaboradoPor} readOnly={!isAdmin} onChange={isAdmin ? (e) => handleChange(setElaboradoPor, "elaboradoPor", e.target.value) : undefined} placeholder="Nombre y apellido" error={errors.elaboradoPor} />
-            </Campo>
-            <Campo label="Jefatura de Abastecimientos">
-              <Input value={jefeAbastecimientos} onChange={(e) => handleChange(setJefeAbastecimientos, "jefeAbastecimientos", e.target.value)} placeholder="Nombre y apellido" error={errors.jefeAbastecimientos} />
-            </Campo>
-            <Campo label="Jefe 33ª Compañía">
-              <Input value={jefe33Cia} onChange={(e) => handleChange(setJefe33Cia, "jefe33Cia", e.target.value)} placeholder="Nombre y apellido" error={errors.jefe33Cia} />
-            </Campo>
-            <Campo label="Director">
-              <Input value={director} onChange={(e) => handleChange(setDirector, "director", e.target.value)} placeholder="Nombre y apellido" error={errors.director} />
+              <Input value={elaboradoPor} readOnly placeholder="Nombre y apellido" error={errors.elaboradoPor} />
             </Campo>
           </div>
+          <p className="mt-2 text-xs" style={{ color: "var(--text-3)" }}>
+            Las firmas de la directiva se administran en Configuración → Catálogos → Directiva / Firmas Oficiales.
+          </p>
         </div>
 
         <Campo label="Notas">
@@ -1221,7 +1202,13 @@ function CuponModal({
             <Input value={responsable} readOnly={!isAdmin} onChange={isAdmin ? (e) => handleChange(setResponsable, "responsable", e.target.value) : undefined} error={errors.responsable} />
           </Campo>
           <Campo label="Fecha" required>
-            <Input type="date" value={fecha} onChange={(e) => handleChange(setFecha, "fecha", e.target.value)} error={errors.fecha} />
+            <DateFilterInput
+              value={fecha}
+              onChange={(v) => handleChange(setFecha, "fecha", v)}
+              error={errors.fecha}
+              required
+              className="w-full"
+            />
           </Campo>
           <Campo label="Kilometraje">
             <NumberInput value={kilometraje} onChange={(v) => handleChange(setKilometraje, "kilometraje", v)} />

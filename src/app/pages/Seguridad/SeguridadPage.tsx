@@ -5,6 +5,7 @@ import { useAlert } from "@/app/components/ui/AlertContext";
 import { Button } from "@/app/components/ui/button";
 import { DataTable } from "@/app/components/ui/data-table";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import {
   getParametros,
   guardarParametros,
@@ -40,6 +41,7 @@ import {
 import { actualizarAccesoSistema } from "../../../services/personalService";
 import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { getErrorMessage } from "@/services/errors/errorMessage";
+import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
 import { useDataChanged } from "@/hooks/useDataChanged";
 
 const RED = "var(--red)";
@@ -273,6 +275,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [modalParametro, setModalParametro] = useState(false);
   const [nuevaClave, setNuevaClave] = useState("");
   const [nuevoValor, setNuevoValor] = useState("");
+  const [firmasError, setFirmasError] = useState<Record<string, boolean>>({});
 
   // ── Tab 2: Catálogos ─────────────────────────────────────────────────────────
   const [catalogoTipo, setCatalogoTipo] = useState<CatalogoTipo>("rangos");
@@ -496,6 +499,31 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       await cargarParametros();
     } catch (error) {
       toast.error("Error al guardar los parámetros.");
+    }
+  };
+
+  const handleGuardarFirmas = async () => {
+    const limpios = parametros.map((p) => ({ ...p, valor: (p.valor ?? "").trim() }));
+    const faltantes: Record<string, boolean> = {};
+    FIRMAS_OFICIALES.forEach((f) => {
+      const valor = limpios.find((p) => p.clave === f.clave)?.valor ?? "";
+      if (!valor) faltantes[f.clave] = true;
+    });
+    if (Object.keys(faltantes).length > 0) {
+      setFirmasError(faltantes);
+      toast.warning("Campos incompletos: Por favor complete los datos obligatorios (*) antes de continuar.");
+      window.setTimeout(() => focusFirstInvalidField(), 50);
+      return;
+    }
+    setFirmasError({});
+    setParametros(limpios);
+    try {
+      await guardarParametros(limpios);
+      toast.success("Las firmas se han guardado correctamente.");
+      emitDataChanged("seguridad", "dashboard");
+      await cargarParametros();
+    } catch (error) {
+      toast.error("Error al guardar las firmas.");
     }
   };
 
@@ -938,15 +966,25 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                     <input
                       type="text"
                       value={getValor(f.clave)}
-                      onChange={(e) => setValor(f.clave, e.target.value)}
+                      onChange={(e) => {
+                        setValor(f.clave, e.target.value);
+                        setFirmasError((prev) => {
+                          if (!prev[f.clave]) return prev;
+                          const next = { ...prev };
+                          delete next[f.clave];
+                          return next;
+                        });
+                      }}
                       placeholder={f.defaultNombre}
                       style={inputStyle()}
+                      className={firmasError[f.clave] ? "field-error-shake" : undefined}
+                      aria-invalid={firmasError[f.clave] || undefined}
                     />
                   </Field>
                 ))}
               </div>
               <div style={{ marginTop: 20 }}>
-                <Button variant="brand" onClick={handleGuardarParametros}>
+                <Button variant="brand" onClick={handleGuardarFirmas}>
                   <Save size={14} /> Guardar Firmas
                 </Button>
               </div>
@@ -1236,8 +1274,8 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                     <option key={m.value} value={m.value}>{m.label}</option>
                   ))}
                 </select>
-                <input type="date" value={audDesde} onChange={(e) => setAudDesde(e.target.value)} style={{ ...inputStyle(), width: 150, maxWidth: "100%" }} />
-                <input type="date" value={audHasta} onChange={(e) => setAudHasta(e.target.value)} style={{ ...inputStyle(), width: 150, maxWidth: "100%" }} />
+                <DateFilterInput value={audDesde} onChange={setAudDesde} title="Desde" style={{ ...inputStyle(), width: 150, maxWidth: "100%" }} />
+                <DateFilterInput value={audHasta} onChange={setAudHasta} title="Hasta" style={{ ...inputStyle(), width: 150, maxWidth: "100%" }} />
               </div>
             }
           />

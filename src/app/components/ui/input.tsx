@@ -37,6 +37,7 @@ function Input({
   validate,
   validateNumeric,
   onChange,
+  onBlur,
   value,
   ...props
 }: InputProps) {
@@ -46,8 +47,18 @@ function Input({
   const resolvedError = error ?? (validate && value !== undefined ? validate(String(value)) : undefined);
   const errorId = resolvedError ? `${resolvedId}-error` : undefined;
 
+  const [errorDismissed, setErrorDismissed] = React.useState(false);
+  React.useEffect(() => {
+    setErrorDismissed(false);
+  }, [resolvedError]);
+  const ariaInvalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
+  const showError = (Boolean(resolvedError) || ariaInvalid) && !errorDismissed;
+
+  const skipTrim = type === "password" || type === "number" || type === "date" || type === "file";
+
   const handleChange = React.useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (resolvedError || ariaInvalid) setErrorDismissed(true);
       if (!validateNumeric) {
         onChange?.(e);
         return;
@@ -56,10 +67,23 @@ function Input({
       const next = { ...e, target: { ...e.target, value: cleaned } };
       onChange?.(next as React.ChangeEvent<HTMLInputElement>);
     },
-    [validateNumeric, onChange]
+    [validateNumeric, onChange, resolvedError, ariaInvalid]
   );
 
-  const borderState = resolvedError
+  const handleBlur = React.useCallback(
+    (e: React.FocusEvent<HTMLInputElement>) => {
+      onBlur?.(e);
+      if (skipTrim) return;
+      const trimmed = e.target.value.trim();
+      if (trimmed !== e.target.value) {
+        e.target.value = trimmed;
+        onChange?.({ ...e, target: e.target } as unknown as React.ChangeEvent<HTMLInputElement>);
+      }
+    },
+    [onBlur, skipTrim, onChange]
+  );
+
+  const borderState = showError
     ? "border-[var(--brand-500)] focus:border-[var(--brand-500)]"
     : success
       ? "border-[var(--success-500)] focus:border-[var(--success-500)]"
@@ -74,7 +98,7 @@ function Input({
     <div className={cn("w-full", containerClassName)}>
       <motion.div
         className="relative"
-        animate={resolvedError ? { x: SHAKE_KEYFRAMES } : { x: 0 }}
+        animate={showError ? { x: SHAKE_KEYFRAMES } : { x: 0 }}
         transition={{ duration: 0.4, ease: "easeInOut" }}
       >
         {startIcon && (
@@ -86,7 +110,6 @@ function Input({
           type={type}
           id={resolvedId}
           data-slot="input"
-          aria-invalid={resolvedError ? true : undefined}
           aria-describedby={resolvedError ? errorId : hintId}
           value={value}
           onChange={handleChange}
@@ -101,10 +124,13 @@ function Input({
             success && !resolvedError && !endIcon && "pr-10",
             "placeholder:text-[var(--text-3)]",
             "disabled:cursor-not-allowed disabled:opacity-70 disabled:bg-[var(--bg-hover)]",
+            showError && "field-error-shake",
             className,
           )}
           placeholder={label ? " " : placeholder}
           {...props}
+          aria-invalid={showError ? true : undefined}
+          onBlur={handleBlur}
         />
         {label && (
           <label

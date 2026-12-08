@@ -8,6 +8,7 @@ import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { Drawer } from "@/app/components/ui/drawer";
 import { Modal } from "@/app/components/ui/modal";
 import { Badge, type BadgeVariant } from "@/app/components/ui/badge";
@@ -291,11 +292,19 @@ export function MovimientosPage() {
             <option value="">Todos los tipos</option>
             {catalogos.tiposMovimiento.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
           </select>
-          <div className="flex items-center gap-1 rounded-lg border px-2" style={{ borderColor: "var(--border)", background: "var(--bg-input)" }}>
-            <span className="text-xs" style={{ color: "var(--text-3)" }}>Desde</span>
-            <input type="date" value={desde} onChange={(e) => { setDesde(e.target.value); setPage(1); }} className="bg-transparent py-2 text-sm outline-none" style={{ color: "var(--text-1)" }} />
-            <span className="text-xs" style={{ color: "var(--text-3)" }}>Hasta</span>
-            <input type="date" value={hasta} onChange={(e) => { setHasta(e.target.value); setPage(1); }} className="bg-transparent py-2 text-sm outline-none" style={{ color: "var(--text-1)" }} />
+          <div className="flex items-center gap-2">
+            <DateFilterInput
+              value={desde}
+              onChange={(v) => { setDesde(v); setPage(1); }}
+              title="Desde"
+            />
+            <span className="text-xs" style={{ color: "var(--text-3)" }}>—</span>
+            <DateFilterInput
+              value={hasta}
+              onChange={(v) => { setHasta(v); setPage(1); }}
+              title="Hasta"
+              align="right"
+            />
           </div>
           {hayFiltros && (
             <Button variant="ghost" size="sm" onClick={limpiarFiltros}>

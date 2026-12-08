@@ -23,6 +23,9 @@ public class DonacionesController : ApiControllerBase
         [FromQuery] string? tipo = null,
         [FromQuery] string? categoria = null,
         [FromQuery] string? estado = null,
+        [FromQuery] string? origen = null,
+        [FromQuery] DateTime? desde = null,
+        [FromQuery] DateTime? hasta = null,
         [FromQuery] bool incluirEliminados = false,
         [FromQuery] int pagina = 1,
         [FromQuery] int tamanio = 10)
@@ -33,6 +36,9 @@ public class DonacionesController : ApiControllerBase
             Tipo = tipo,
             Categoria = categoria,
             Estado = estado,
+            Origen = origen,
+            Desde = desde,
+            Hasta = hasta,
             IncluirEliminados = incluirEliminados,
             Pagina = pagina,
             TamanoPagina = tamanio
@@ -99,13 +105,11 @@ public class DonacionesController : ApiControllerBase
     }
 
     [HttpRequirePermission("donaciones.eliminar")]
-    [HttpRequireRole("Administrador")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteDonacion(int id)
         => Respond(await _donacionService.DeleteAsync(id), "Donaci��n eliminada correctamente.");
 
     [HttpRequirePermission("donaciones.eliminar")]
-    [HttpRequireRole("Administrador")]
     [HttpPost("{id:int}/reactivar")]
     public async Task<IActionResult> ReactivarDonacion(int id)
         => Respond(await _donacionService.ReactivarAsync(id), "Donaci��n reactivada correctamente.");

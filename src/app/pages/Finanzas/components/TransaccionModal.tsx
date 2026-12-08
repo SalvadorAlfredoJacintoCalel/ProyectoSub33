@@ -3,6 +3,7 @@ import { DollarSign } from "lucide-react";
 import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
+import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { NumberInput } from "@/app/components/ui/NumberInput";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import type { Transaccion, TipoTransaccion } from "@/types/finanzas";
@@ -23,11 +24,12 @@ const EMPTY: FormState = {
   referencia: "",
 };
 
-const TIPO_LABEL: Record<TipoTransaccion, string> = {
+const TIPO_LABEL: Partial<Record<TipoTransaccion, string>> = {
   INGRESO: "Ingreso",
   GASTO: "Gasto",
-  DONACION: "Donación",
 };
+
+const TIPOS_MODAL: TipoTransaccion[] = ["INGRESO", "GASTO"];
 
 interface Props {
   open: boolean;
@@ -106,7 +108,7 @@ export function TransaccionModal({ open, onClose, transaccion, saving = false, o
     >
       <div className="flex flex-col gap-4">
         <div className="flex overflow-hidden rounded-lg" style={{ border: "1px solid var(--border)" }}>
-          {(Object.keys(TIPO_LABEL) as TipoTransaccion[]).map((t) => (
+          {TIPOS_MODAL.map((t) => (
             <button
               key={t}
               type="button"
@@ -123,11 +125,11 @@ export function TransaccionModal({ open, onClose, transaccion, saving = false, o
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input
-            type="date"
+          <DateFilterInput
             label="Fecha *"
+            required
             value={form.fecha}
-            onChange={(e) => set("fecha", e.target.value)}
+            onChange={(v) => set("fecha", v)}
             error={errors.fecha}
           />
           <NumberInput
@@ -149,7 +151,7 @@ export function TransaccionModal({ open, onClose, transaccion, saving = false, o
         />
 
         <Input
-          label="Referencia"
+          label="No. de comprobante / servicio"
           placeholder="Ej. FAC-1234"
           value={form.referencia}
           onChange={(e) => set("referencia", e.target.value)}

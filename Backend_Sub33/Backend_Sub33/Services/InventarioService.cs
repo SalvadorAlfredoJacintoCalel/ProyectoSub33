@@ -51,6 +51,8 @@ namespace Backend_Sub33.Services
                    i.origen,
                    i.nombre_donante,
                    i.no_recibo,
+                   i.subestacion,
+                   i.origen_recepcion,
                    i.created_at
             FROM inventario_items i
             LEFT JOIN cat_categorias_inventario c ON c.categoria_inv_id = i.categoria_inv_id
@@ -92,6 +94,24 @@ namespace Backend_Sub33.Services
                 {
                     where.Add("COALESCE(i.estado, 'Activo') = @Estado");
                     parameters.Add("Estado", filtros.Estado);
+                }
+
+                if (!string.IsNullOrWhiteSpace(filtros.OrigenRecepcion))
+                {
+                    where.Add("COALESCE(i.origen_recepcion, 'Central') = @OrigenRecepcion");
+                    parameters.Add("OrigenRecepcion", filtros.OrigenRecepcion);
+                }
+
+                if (filtros.Desde.HasValue)
+                {
+                    where.Add("i.created_at::date >= @Desde");
+                    parameters.Add("Desde", filtros.Desde.Value.Date);
+                }
+
+                if (filtros.Hasta.HasValue)
+                {
+                    where.Add("i.created_at::date <= @Hasta");
+                    parameters.Add("Hasta", filtros.Hasta.Value.Date);
                 }
 
                 var whereClause = string.Join(" AND ", where);
@@ -159,6 +179,15 @@ namespace Backend_Sub33.Services
 
                 using var connection = AbrirConexion();
 
+                if (dto.CategoriaInvId <= 0)
+                {
+                    var defaultCat = await connection.QueryFirstOrDefaultAsync<int?>(
+                        "SELECT categoria_inv_id FROM cat_categorias_inventario WHERE nombre = 'Otros Insumos' LIMIT 1");
+                    defaultCat ??= await connection.QueryFirstOrDefaultAsync<int?>(
+                        "SELECT categoria_inv_id FROM cat_categorias_inventario ORDER BY categoria_inv_id LIMIT 1");
+                    dto.CategoriaInvId = defaultCat ?? 0;
+                }
+
                 var categoriaExiste = await connection.ExecuteScalarAsync<bool>(
                     "SELECT EXISTS(SELECT 1 FROM cat_categorias_inventario WHERE categoria_inv_id = @Id)",
                     new { Id = dto.CategoriaInvId });
@@ -173,8 +202,8 @@ namespace Backend_Sub33.Services
                 }
 
                 var itemId = await connection.QuerySingleAsync<int>(@"
-                    INSERT INTO inventario_items (categoria_inv_id, proveedor_id, codigo_barras, nombre, stock_actual, stock_minimo, unidad_medida, valor_unitario, estado, ubicacion, es_central, donacion_id, origen, nombre_donante, no_recibo, created_at)
-                    VALUES (@CategoriaInvId, @ProveedorId, @CodigoBarras, @Nombre, @StockActual, @StockMinimo, @UnidadMedida, @ValorUnitario, @Estado, @Ubicacion, @EsCentral, @DonacionId, @Origen, @NombreDonante, @NoRecibo, CURRENT_TIMESTAMP)
+                    INSERT INTO inventario_items (categoria_inv_id, proveedor_id, codigo_barras, nombre, stock_actual, stock_minimo, unidad_medida, valor_unitario, estado, ubicacion, es_central, donacion_id, origen, nombre_donante, no_recibo, subestacion, origen_recepcion, created_at)
+                    VALUES (@CategoriaInvId, @ProveedorId, @CodigoBarras, @Nombre, @StockActual, @StockMinimo, @UnidadMedida, @ValorUnitario, @Estado, @Ubicacion, @EsCentral, @DonacionId, @Origen, @NombreDonante, @NoRecibo, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP)
                     RETURNING item_id;",
                     new
                     {
@@ -192,7 +221,9 @@ namespace Backend_Sub33.Services
                         DonacionId = dto.DonacionId,
                         Origen = string.IsNullOrWhiteSpace(dto.Origen) ? "Compra Propia" : dto.Origen,
                         NombreDonante = dto.NombreDonante,
-                        NoRecibo = dto.NoRecibo
+                        NoRecibo = dto.NoRecibo,
+                        Subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim(),
+                        OrigenRecepcion = string.IsNullOrWhiteSpace(dto.OrigenRecepcion) ? "Central" : dto.OrigenRecepcion.Trim()
                     });
 
                 if (dto.StockActual > 0)
@@ -265,7 +296,9 @@ namespace Backend_Sub33.Services
                         donacion_id = @DonacionId,
                         origen = @Origen,
                         nombre_donante = @NombreDonante,
-                        no_recibo = @NoRecibo
+                        no_recibo = @NoRecibo,
+                        subestacion = @Subestacion,
+                        origen_recepcion = @OrigenRecepcion
                     WHERE item_id = @Id",
                     new
                     {
@@ -283,7 +316,9 @@ namespace Backend_Sub33.Services
                         DonacionId = dto.DonacionId,
                         Origen = string.IsNullOrWhiteSpace(dto.Origen) ? "Compra Propia" : dto.Origen,
                         NombreDonante = dto.NombreDonante,
-                        NoRecibo = dto.NoRecibo
+                        NoRecibo = dto.NoRecibo,
+                        Subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim(),
+                        OrigenRecepcion = string.IsNullOrWhiteSpace(dto.OrigenRecepcion) ? "Central" : dto.OrigenRecepcion.Trim()
                     });
 
                 var actualizado = await connection.QueryFirstOrDefaultAsync<InventarioItemDto>(
