@@ -79,17 +79,23 @@ export interface AuditoriaAccion {
   accionId: number;
   usuarioId: string | null;
   usuarioNombre: string | null;
+  usuarioUsername?: string | null;
   nombreCompleto?: string | null;
+  usuarioRol?: string | null;
   metodo: string;
   modulo: string;
   accion: string;
   fechaHora: string;
+  entidadId?: string | null;
+  descripcionLegible?: string | null;
+  detallePayload?: string | null;
 }
 
 export interface AuditoriaFiltros {
   usuarioId?: string;
   modulo?: string;
   metodo?: string;
+  accion?: string;
   desde?: string;
   hasta?: string;
   pagina?: number;

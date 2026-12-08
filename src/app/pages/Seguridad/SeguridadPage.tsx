@@ -43,6 +43,7 @@ import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { getErrorMessage } from "@/services/errors/errorMessage";
 import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
 import { useDataChanged } from "@/hooks/useDataChanged";
+import { DetalleAuditoriaModal } from "./components/DetalleAuditoriaModal";
 
 const RED = "var(--red)";
 
@@ -58,12 +59,29 @@ const MODULOS_AUDITORIA: { value: string; label: string }[] = [
   { value: "reportes", label: "Reportes" },
 ];
 
-const METODOS_AUDITORIA: { value: string; label: string }[] = [
-  { value: "POST", label: "Ingresó" },
-  { value: "PUT", label: "Actualizó" },
-  { value: "PATCH", label: "Modificó" },
-  { value: "DELETE", label: "Eliminó" },
+const ACCIONES_AUDITORIA: { value: string; label: string }[] = [
+  { value: "Crear", label: "Crear" },
+  { value: "Editar", label: "Editar" },
+  { value: "Eliminar / Baja", label: "Eliminar / Baja" },
+  { value: "Reactivar", label: "Reactivar" },
+  { value: "Aprobar", label: "Aprobar" },
 ];
+
+function accionColor(accion: string): { bg: string; fg: string } {
+  const a = accion.toLowerCase();
+  if (a.includes("crear") || a === "ingresó") return { bg: "#dcfce7", fg: "#15803d" };
+  if (a.includes("editar") || a.includes("actualiz") || a.includes("modific")) return { bg: "#dbeafe", fg: "#1d4ed8" };
+  if (a.includes("eliminar") || a.includes("baja")) return { bg: "#fee2e2", fg: "#b91c1c" };
+  if (a.includes("reactivar")) return { bg: "#fef3c7", fg: "#b45309" };
+  if (a.includes("aprobar")) return { bg: "#ede9fe", fg: "#6d28d9" };
+  return { bg: "var(--bg-hover)", fg: "var(--text-2)" };
+}
+
+function rolBadge(rol: string | null | undefined): { label: string; bg: string; fg: string } {
+  const r = (rol ?? "").toLowerCase();
+  if (r.includes("admin")) return { label: "Admin", bg: "#dcfce7", fg: "#15803d" };
+  return { label: rol || "Operador", bg: "#e0e7ff", fg: "#3730a3" };
+}
 
 type UserRole = "admin" | "voluntario" | "secretario";
 type Tab = "estacion" | "catalogos" | "usuarios" | "permisos" | "auditoria";
@@ -316,9 +334,10 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [auditoriaLoading, setAuditoriaLoading] = useState(false);
   const [audUsuarioId, setAudUsuarioId] = useState("");
   const [audModulo, setAudModulo] = useState("");
-  const [audMetodo, setAudMetodo] = useState("");
+  const [audAccion, setAudAccion] = useState("");
   const [audDesde, setAudDesde] = useState("");
   const [audHasta, setAudHasta] = useState("");
+  const [auditoriaDetalle, setAuditoriaDetalle] = useState<AuditoriaAccion | null>(null);
 
   // ── Carga de datos ───────────────────────────────────────────────────────────
   const cargarParametros = useCallback(async () => {
@@ -443,7 +462,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       const res = await getAuditoria({
         usuarioId: audUsuarioId || undefined,
         modulo: audModulo || undefined,
-        metodo: audMetodo || undefined,
+        accion: audAccion || undefined,
         desde: audDesde || undefined,
         hasta: audHasta || undefined,
         tamanio: 100,
@@ -455,7 +474,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     } finally {
       setAuditoriaLoading(false);
     }
-  }, [audUsuarioId, audModulo, audMetodo, audDesde, audHasta]);
+  }, [audUsuarioId, audModulo, audAccion, audDesde, audHasta]);
 
   useEffect(() => {
     if (activeTab === "auditoria") {
@@ -774,12 +793,15 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
 
   const getModuloDescripcion = (moduloCodigo: string): string => {
     const descripciones: Record<string, string> = {
-      personal: "Gestión de miembros y accesos",
-      inventario: "Control de materiales y suministros",
-      vehiculos: "Administración de flota y mantenimientos",
-      donaciones: "Registro y seguimiento de donaciones",
-      emergencias: "Atención y reporte de emergencias",
-      seguridad: "Configuración del sistema",
+      analytics: "Panel de control y analíticas",
+      emergencias: "Servicios de emergencia: registro y atención",
+      inventario: "Insumos, equipos y movimientos",
+      vehiculos: "Flota, mantenimientos y cupones de combustible",
+      donaciones: "Registro, libro mensual y seguimiento",
+      finanzas: "Ingresos, gastos y resumen financiero",
+      personal: "Miembros y accesos al sistema",
+      reportes: "Reportes y estadísticas",
+      seguridad: "Parámetros, catálogos, usuarios, roles y permisos",
       catalogos: "Listas maestras y catálogos",
       roles: "Roles y permisos del sistema",
       usuarios: "Usuarios y accesos",
@@ -1068,6 +1090,9 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
         {/* ── Tab 4: Matriz de Permisos ── */}
         {activeTab === "permisos" && (
           <div style={{ maxWidth: 900, background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border)", padding: 24 }}>
+            <p style={{ margin: "0 0 16px", fontSize: 12, color: "var(--text-3)", lineHeight: 1.5 }}>
+              Acciones exclusivas del <strong style={{ color: "var(--text-1)" }}>Administrador</strong>: Papelera / Reactivación, Aprobación de edición y Asignación de mantenimiento.
+            </p>
             {/* Selector Rol/Usuario */}
             <div style={{ display: "flex", gap: 16, marginBottom: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -1242,11 +1267,18 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
         {activeTab === "auditoria" && (
           <DataTable<AuditoriaAccion>
             columns={[
-              { key: "fecha", header: "Fecha", cell: (a) => <span style={{ color: "var(--text-2)", fontSize: 12 }}>{new Date(a.fechaHora).toLocaleString("es-GT")}</span> },
-              { key: "nombre", header: "Nombre", cell: (a) => <span className="font-semibold" style={{ color: "var(--text-1)" }}>{a.nombreCompleto || a.usuarioNombre || "—"}</span> },
-              { key: "usuario", header: "Usuario", cell: (a) => <span style={{ color: "var(--text-2)" }}>{a.usuarioNombre || "—"}</span> },
-              { key: "accion", header: "Acción", cell: (a) => <span style={{ color: "var(--text-1)" }}>{a.accion}</span> },
+              { key: "fecha", header: "Fecha / Hora", cell: (a) => <span style={{ color: "var(--text-2)", fontSize: 12, whiteSpace: "nowrap" }}>{new Date(a.fechaHora).toLocaleString("es-GT")}</span> },
+              { key: "usuario", header: "Usuario / Rol", cell: (a) => (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
+                    <span className="font-semibold" style={{ color: "var(--text-1)" }}>{a.nombreCompleto || a.usuarioNombre || "—"}</span>
+                    {a.usuarioUsername && <span style={{ color: "var(--text-3)", fontSize: 11 }}>@{a.usuarioUsername}</span>}
+                    {(() => { const b = rolBadge(a.usuarioRol); return <span style={{ background: b.bg, color: b.fg, borderRadius: 999, padding: "1px 8px", fontSize: 11, fontWeight: 700 }}>{b.label}</span>; })()}
+                  </div>
+                ) },
               { key: "modulo", header: "Módulo", cell: (a) => <span style={{ color: "var(--text-2)" }}>{MODULOS_AUDITORIA.find((m) => m.value === a.modulo)?.label ?? a.modulo}</span> },
+              { key: "accion", header: "Acción", cell: (a) => { const c = accionColor(a.accion); return <span style={{ background: c.bg, color: c.fg, borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{a.accion}</span>; } },
+              { key: "resumen", header: "Resumen", cell: (a) => <span style={{ color: "var(--text-2)", fontSize: 12 }}>{a.descripcionLegible || a.accion}</span> },
+              { key: "detalle", header: "", cell: (a) => <Button variant="brand-outline" size="sm" onClick={() => setAuditoriaDetalle(a)}>Ver detalle</Button> },
             ]}
             data={auditoria}
             getRowKey={(a) => a.accionId}
@@ -1268,9 +1300,9 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                     <option key={m.value} value={m.value}>{m.label}</option>
                   ))}
                 </select>
-                <select value={audMetodo} onChange={(e) => setAudMetodo(e.target.value)} style={{ ...inputStyle(), width: 150, maxWidth: "100%" }}>
+                <select value={audAccion} onChange={(e) => setAudAccion(e.target.value)} style={{ ...inputStyle(), width: 170, maxWidth: "100%" }}>
                   <option value="">Todas las acciones</option>
-                  {METODOS_AUDITORIA.map((m) => (
+                  {ACCIONES_AUDITORIA.map((m) => (
                     <option key={m.value} value={m.value}>{m.label}</option>
                   ))}
                 </select>
@@ -1397,6 +1429,9 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           </div>
         </Modal>
       )}
+
+      {/* ── Modal: Detalle de auditoría ── */}
+      <DetalleAuditoriaModal auditoria={auditoriaDetalle} onClose={() => setAuditoriaDetalle(null)} />
 
     </div>
   );

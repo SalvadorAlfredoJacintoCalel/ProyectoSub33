@@ -43,6 +43,15 @@ namespace Backend_Sub33.Models.Entities
         [Column("fecha_hora")]
         public DateTime FechaHora { get; set; }
 
+        [Column("entidad_id")]
+        public string? EntidadId { get; set; }
+
+        [Column("descripcion_legible")]
+        public string? DescripcionLegible { get; set; }
+
+        [Column("detalle_payload")]
+        public string? DetallePayload { get; set; }
+
         [ForeignKey("UsuarioId")]
         public virtual Usuario? Usuario { get; set; }
     }

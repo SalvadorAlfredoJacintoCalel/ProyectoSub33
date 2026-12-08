@@ -443,6 +443,7 @@ public class SeguridadController : ControllerBase
         [FromQuery] Guid? usuarioId = null,
         [FromQuery] string? modulo = null,
         [FromQuery] string? metodo = null,
+        [FromQuery] string? accion = null,
         [FromQuery] DateTime? desde = null,
         [FromQuery] DateTime? hasta = null,
         [FromQuery] int pagina = 1,
@@ -459,6 +460,8 @@ public class SeguridadController : ControllerBase
             var where = new List<string>();
             var parameters = new DynamicParameters();
 
+            // La auditoría es global: por defecto se muestran las acciones de todos los
+            // usuarios. Solo se acota cuando el administrador elige un usuario concreto.
             if (usuarioId.HasValue)
             {
                 where.Add("a.usuario_id = @UsuarioId");
@@ -473,6 +476,11 @@ public class SeguridadController : ControllerBase
             {
                 where.Add("a.metodo = @Metodo");
                 parameters.Add("Metodo", metodo.Trim().ToUpperInvariant());
+            }
+            if (!string.IsNullOrWhiteSpace(accion))
+            {
+                where.Add("a.accion = @Accion");
+                parameters.Add("Accion", accion.Trim());
             }
             if (desde.HasValue)
             {
@@ -495,7 +503,15 @@ public class SeguridadController : ControllerBase
 
             var items = (await connection.QueryAsync<AuditoriaRow>(
                 $@"SELECT a.accion_id, a.usuario_id, a.usuario_nombre, a.metodo, a.modulo, a.accion, a.fecha_hora,
-                          COALESCE(NULLIF(TRIM(CONCAT(p.primer_nombre, ' ', p.segundo_nombre, ' ', p.primer_apellido, ' ', p.segundo_apellido)), ''), a.usuario_nombre) AS nombre_completo
+                          u.username AS usuario_username,
+                          COALESCE(NULLIF(TRIM(CONCAT(p.primer_nombre, ' ', p.segundo_nombre, ' ', p.primer_apellido, ' ', p.segundo_apellido)), ''), a.usuario_nombre) AS nombre_completo,
+                          (SELECT r.nombre
+                             FROM usuario_roles ur
+                             JOIN roles r ON r.rol_id = ur.rol_id
+                            WHERE ur.usuario_id = a.usuario_id
+                            ORDER BY ur.rol_id
+                            LIMIT 1) AS usuario_rol,
+                          a.entidad_id, a.descripcion_legible, a.detalle_payload
                    FROM bitacora_acciones a
                    LEFT JOIN usuarios u ON u.usuario_id = a.usuario_id
                    LEFT JOIN personal p ON p.personal_id = u.personal_id
@@ -521,6 +537,11 @@ public class SeguridadController : ControllerBase
         public string Modulo { get; set; } = string.Empty;
         public string Accion { get; set; } = string.Empty;
         public DateTime FechaHora { get; set; }
+        public string? UsuarioUsername { get; set; }
         public string? NombreCompleto { get; set; }
+        public string? UsuarioRol { get; set; }
+        public string? EntidadId { get; set; }
+        public string? DescripcionLegible { get; set; }
+        public string? DetallePayload { get; set; }
     }
 }
