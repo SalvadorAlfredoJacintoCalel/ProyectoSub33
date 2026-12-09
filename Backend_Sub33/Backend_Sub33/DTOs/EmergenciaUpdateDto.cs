@@ -79,6 +79,14 @@ namespace Backend_Sub33.DTOs
         public List<string> TiposAsistencia { get; set; } = new();
         public List<PersonalAsignadoDto> PersonalAsignado { get; set; } = new();
         public SignosVitalesDto? SignosVitales { get; set; }
+        public List<InsumoEmergenciaDetalleDto> InsumosUtilizados { get; set; } = new();
+    }
+
+    public class InsumoEmergenciaDetalleDto
+    {
+        public int InsumoId { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public int Cantidad { get; set; }
     }
 
     public class EmergenciaListResponseDto

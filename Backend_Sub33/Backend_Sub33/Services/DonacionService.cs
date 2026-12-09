@@ -35,7 +35,7 @@ namespace Backend_Sub33.Services
 
         private const string DonacionSelect = @"
             SELECT donacion_id,
-                   fecha,
+                   COALESCE(fecha, CURRENT_DATE) AS fecha,
                    no_recibo,
                    donante,
                    dpi_nit,
@@ -43,12 +43,12 @@ namespace Backend_Sub33.Services
                    tipo,
                    categoria,
                    descripcion,
-                   monto,
+                   COALESCE(monto, 0) AS monto,
                    estado,
                    metodo_pago,
                    no_comprobante,
-                   subestacion,
-                   origen_recepcion,
+                   COALESCE(subestacion, '33') AS subestacion,
+                   COALESCE(origen_recepcion, 'Central') AS origen_recepcion,
                    eliminado_en,
                    created_at,
                    updated_at
@@ -57,7 +57,14 @@ namespace Backend_Sub33.Services
         private static async Task<List<MaterialDonacionDto>> CargarMaterialesAsync(
             System.Data.Common.DbConnection connection, int donacionId, System.Data.Common.DbTransaction? transaction = null)
         {
-            var sql = "SELECT material_id, donacion_id, descripcion, cantidad, valor_estimado, categoria, codigo_barras FROM materiales_donacion WHERE donacion_id = @Id ORDER BY material_id";
+            var sql = @"SELECT material_id,
+                               donacion_id,
+                               COALESCE(descripcion, '') AS descripcion,
+                               COALESCE(cantidad, 0) AS cantidad,
+                               COALESCE(valor_estimado, 0) AS valor_estimado,
+                               COALESCE(categoria, '') AS categoria,
+                               codigo_barras
+                        FROM materiales_donacion WHERE donacion_id = @Id ORDER BY material_id";
             var items = await connection.QueryAsync<MaterialDonacionDto>(sql, new { Id = donacionId }, transaction);
             return items.ToList();
         }

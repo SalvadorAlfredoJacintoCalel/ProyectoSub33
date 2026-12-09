@@ -104,7 +104,7 @@ export function PrintDetailSheet({
         </table>
 
         <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "6px", fontSize: "11px", color: "#444" }}>
-          SUBESTACIÓN 33 · Documento generado desde el sistema · {fechaImpresion()}
+          Subestación 33, San Lucas Tolimán - Sololá
         </footer>
       </div>
     </>

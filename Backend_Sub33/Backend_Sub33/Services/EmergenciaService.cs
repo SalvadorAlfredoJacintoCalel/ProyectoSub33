@@ -470,6 +470,15 @@ namespace Backend_Sub33.Services
             var signos = await connection.QueryFirstOrDefaultAsync<SignosVitalesDto>(sqlSignos, new { Id = id });
             emergencia.SignosVitales = signos;
 
+            var sqlInsumos = @"
+                SELECT ei.insumo_id, ci.nombre, ei.cantidad
+                  FROM emergencia_insumos ei
+                  INNER JOIN cat_insumos ci ON ci.insumo_id = ei.insumo_id
+                 WHERE ei.emergencia_id = @Id
+                 ORDER BY ci.nombre";
+            var insumos = await connection.QueryAsync<InsumoEmergenciaDetalleDto>(sqlInsumos, new { Id = id });
+            emergencia.InsumosUtilizados = insumos.ToList();
+
             return emergencia;
         }
 
@@ -606,48 +615,20 @@ namespace Backend_Sub33.Services
                               HoraToma = horaToma }, transaction);
                 }
 
-                // Procesar insumos utilizados
+                // Procesar insumos utilizados (catálogo cat_insumos)
                 if (dto.InsumosUtilizados != null && dto.InsumosUtilizados.Any())
                 {
                     foreach (var ins in dto.InsumosUtilizados)
                     {
-                        var item = await connection.QueryFirstOrDefaultAsync<InventarioItemDto>(
-                            "SELECT item_id, nombre, stock_actual FROM inventario_items WHERE item_id = @ItemId",
-                            new { ins.ItemId }, transaction);
-
-                        if (item == null)
-                            throw new ReglaNegocioException(
-                                "ITEM_NO_EXISTE",
-                                $"El insumo con código {ins.ItemId} ya no existe en inventario. Quítalo del detalle y vuelve a guardar.");
-
-                        if (item.StockActual < ins.Cantidad)
-                            throw new ReglaNegocioException(
-                                "STOCK_INSUFICIENTE",
-                                $"Stock insuficiente para {item.Nombre}: hay {item.StockActual} disponibles y solicitaste {ins.Cantidad}. Ajusta la cantidad.");
+                        if (ins.InsumoId <= 0 || ins.Cantidad <= 0) continue;
 
                         await connection.ExecuteAsync(
-                            "UPDATE inventario_items SET stock_actual = stock_actual - @Cantidad WHERE item_id = @ItemId",
-                            new { ins.ItemId, ins.Cantidad }, transaction);
-
-                        var tipoMovId = await connection.QueryFirstOrDefaultAsync<int>(
-                            "SELECT tipo_mov_id FROM cat_tipos_movimiento WHERE codigo = 'USO_SERVICIO'",
-                            transaction: transaction);
+                            "UPDATE cat_insumos SET cantidad_disponible = GREATEST(0, cantidad_disponible - @Cantidad) WHERE insumo_id = @InsumoId",
+                            new { ins.InsumoId, ins.Cantidad }, transaction);
 
                         await connection.ExecuteAsync(
-                            @"INSERT INTO inventario_movimientos (item_id, tipo_mov_id, cantidad, motivo, responsable_id, fecha_hora)
-                              VALUES (@ItemId, @TipoMovId, @Cantidad, @Motivo, @ResponsableId, CURRENT_TIMESTAMP)",
-                            new
-                            {
-                                ins.ItemId,
-                                TipoMovId = tipoMovId,
-                                ins.Cantidad,
-                                Motivo = $"Uso en servicio {numeroIncidente}",
-                                ResponsableId = (object?)dto.FormuladoPorId ?? DBNull.Value
-                            }, transaction);
-
-                        await connection.ExecuteAsync(
-                            "INSERT INTO servicio_insumos_utilizados (servicio_id, item_id, cantidad) VALUES (@ServicioId, @ItemId, @Cantidad)",
-                            new { ServicioId = servicioId, ins.ItemId, ins.Cantidad }, transaction);
+                            "INSERT INTO emergencia_insumos (emergencia_id, insumo_id, cantidad) VALUES (@ServicioId, @InsumoId, @Cantidad)",
+                            new { ServicioId = servicioId, ins.InsumoId, ins.Cantidad }, transaction);
                     }
                 }
 
@@ -857,101 +838,48 @@ namespace Backend_Sub33.Services
                     }
                 }
 
-                // Reconciliar insumos utilizados (edición): ajusta stock y registra movimientos
+                // Reconciliar insumos utilizados (edición): revierte previos y aplica nuevos
                 var insumosNuevos = (dto.InsumosUtilizados ?? new List<InsumoEmergenciaDto>())
-                    .Where(i => i.ItemId > 0 && i.Cantidad > 0)
-                    .GroupBy(i => i.ItemId)
-                    .Select(g => new InsumoEmergenciaDto { ItemId = g.Key, Cantidad = g.Sum(x => x.Cantidad) })
+                    .Where(i => i.InsumoId > 0 && i.Cantidad > 0)
+                    .GroupBy(i => i.InsumoId)
+                    .Select(g => new InsumoEmergenciaDto { InsumoId = g.Key, Cantidad = g.Sum(x => x.Cantidad) })
                     .ToList();
 
-                var insumosPrevios = (await connection.QueryAsync<(int ItemId, int Cantidad)>(
-                    "SELECT item_id, cantidad FROM servicio_insumos_utilizados WHERE servicio_id = @Id",
-                    new { Id = id }, transaction)).ToDictionary(x => x.ItemId, x => x.Cantidad);
+                var insumosPrevios = (await connection.QueryAsync<(int InsumoId, int Cantidad)>(
+                    "SELECT insumo_id, cantidad FROM emergencia_insumos WHERE emergencia_id = @Id",
+                    new { Id = id }, transaction)).ToDictionary(x => x.InsumoId, x => x.Cantidad);
 
-                var tipoUsoInsumo = await connection.QueryFirstOrDefaultAsync<int>(
-                    "SELECT tipo_mov_id FROM cat_tipos_movimiento WHERE codigo = 'USO_SERVICIO'",
-                    transaction: transaction);
-                var tipoReversion = await connection.QueryFirstOrDefaultAsync<int?>(
-                    "SELECT tipo_mov_id FROM cat_tipos_movimiento WHERE codigo = 'REVERSION_SERVICIO'",
-                    transaction: transaction)
-                    ?? await connection.QueryFirstOrDefaultAsync<int?>(
-                        "SELECT tipo_mov_id FROM cat_tipos_movimiento WHERE codigo = 'ENTRADA'",
-                        transaction: transaction);
-
-                var itemIds = insumosPrevios.Keys.Union(insumosNuevos.Select(i => i.ItemId)).ToList();
-                foreach (var itemId in itemIds)
+                var insumoIds = insumosPrevios.Keys.Union(insumosNuevos.Select(i => i.InsumoId)).ToList();
+                foreach (var insumoId in insumoIds)
                 {
-                    var cantidadPrevia = insumosPrevios.TryGetValue(itemId, out var pv) ? pv : 0;
-                    var cantidadNueva = insumosNuevos.FirstOrDefault(i => i.ItemId == itemId)?.Cantidad ?? 0;
+                    var cantidadPrevia = insumosPrevios.TryGetValue(insumoId, out var pv) ? pv : 0;
+                    var cantidadNueva = insumosNuevos.FirstOrDefault(i => i.InsumoId == insumoId)?.Cantidad ?? 0;
                     var delta = cantidadNueva - cantidadPrevia;
                     if (delta == 0) continue;
 
-                    var item = await connection.QueryFirstOrDefaultAsync<(string Nombre, int StockActual)>(
-                        "SELECT nombre, stock_actual FROM inventario_items WHERE item_id = @Id",
-                        new { Id = itemId }, transaction);
-
-                    if (item == default)
-                        throw new ReglaNegocioException(
-                            "ITEM_NO_EXISTE",
-                            $"El insumo con código {itemId} ya no existe en inventario. Quítalo del detalle y vuelve a guardar.");
-
                     if (delta > 0)
                     {
-                        if (item.StockActual < delta)
-                            throw new ReglaNegocioException(
-                                "STOCK_INSUFICIENTE",
-                                $"Stock insuficiente para {item.Nombre}: hay {item.StockActual} disponibles y requieres {delta} adicionales. Ajusta la cantidad.");
-
                         await connection.ExecuteAsync(
-                            "UPDATE inventario_items SET stock_actual = stock_actual - @Cantidad WHERE item_id = @Id",
-                            new { Id = itemId, Cantidad = delta }, transaction);
-
-                        await connection.ExecuteAsync(
-                            @"INSERT INTO inventario_movimientos (item_id, tipo_mov_id, cantidad, motivo, responsable_id, fecha_hora)
-                              VALUES (@ItemId, @TipoMovId, @Cantidad, @Motivo, @ResponsableId, CURRENT_TIMESTAMP)",
-                            new
-                            {
-                                ItemId = itemId,
-                                TipoMovId = tipoUsoInsumo,
-                                Cantidad = delta,
-                                Motivo = $"Uso en servicio {dto.NumeroIncidente} (edición)",
-                                ResponsableId = (object?)dto.FormuladoPorId ?? DBNull.Value
-                            }, transaction);
+                            "UPDATE cat_insumos SET cantidad_disponible = GREATEST(0, cantidad_disponible - @Cantidad) WHERE insumo_id = @Id",
+                            new { Id = insumoId, Cantidad = delta }, transaction);
                     }
                     else
                     {
-                        var devolver = -delta;
-
                         await connection.ExecuteAsync(
-                            "UPDATE inventario_items SET stock_actual = stock_actual + @Cantidad WHERE item_id = @Id",
-                            new { Id = itemId, Cantidad = devolver }, transaction);
-
-                        if (tipoReversion.HasValue)
-                        {
-                            await connection.ExecuteAsync(
-                                @"INSERT INTO inventario_movimientos (item_id, tipo_mov_id, cantidad, motivo, responsable_id, fecha_hora)
-                                  VALUES (@ItemId, @TipoMovId, @Cantidad, @Motivo, @ResponsableId, CURRENT_TIMESTAMP)",
-                                new
-                                {
-                                    ItemId = itemId,
-                                    TipoMovId = tipoReversion.Value,
-                                    Cantidad = devolver,
-                                    Motivo = $"Reversión por edición de servicio {dto.NumeroIncidente}",
-                                    ResponsableId = (object?)dto.FormuladoPorId ?? DBNull.Value
-                                }, transaction);
-                        }
+                            "UPDATE cat_insumos SET cantidad_disponible = cantidad_disponible + @Cantidad WHERE insumo_id = @Id",
+                            new { Id = insumoId, Cantidad = -delta }, transaction);
                     }
                 }
 
                 await connection.ExecuteAsync(
-                    "DELETE FROM servicio_insumos_utilizados WHERE servicio_id = @Id",
+                    "DELETE FROM emergencia_insumos WHERE emergencia_id = @Id",
                     new { Id = id }, transaction);
 
                 foreach (var ins in insumosNuevos)
                 {
                     await connection.ExecuteAsync(
-                        "INSERT INTO servicio_insumos_utilizados (servicio_id, item_id, cantidad) VALUES (@ServicioId, @ItemId, @Cantidad)",
-                        new { ServicioId = id, ins.ItemId, ins.Cantidad }, transaction);
+                        "INSERT INTO emergencia_insumos (emergencia_id, insumo_id, cantidad) VALUES (@ServicioId, @InsumoId, @Cantidad)",
+                        new { ServicioId = id, ins.InsumoId, ins.Cantidad }, transaction);
                 }
 
                 transaction.Commit();
@@ -1012,6 +940,32 @@ namespace Backend_Sub33.Services
                 if (destino == "Terminado" && actual.Estado == "En proceso" && actual.VehiculoId.HasValue)
                 {
                     await LiberarVehiculoAsync(connection, transaction, actual.VehiculoId.Value);
+                }
+
+                // Al dar de baja se devuelven los insumos al catálogo; al reactivar se
+                // vuelven a descontar.
+                if ((destino == "Inactivo" && actual.Estado == "Terminado") ||
+                    (destino == "Terminado" && actual.Estado == "Inactivo"))
+                {
+                    var insumos = await connection.QueryAsync<(int InsumoId, int Cantidad)>(
+                        "SELECT insumo_id, cantidad FROM emergencia_insumos WHERE emergencia_id = @Id",
+                        new { Id = id }, transaction);
+
+                    foreach (var ins in insumos)
+                    {
+                        if (destino == "Inactivo")
+                        {
+                            await connection.ExecuteAsync(
+                                "UPDATE cat_insumos SET cantidad_disponible = cantidad_disponible + @Cantidad WHERE insumo_id = @InsumoId",
+                                new { ins.InsumoId, ins.Cantidad }, transaction);
+                        }
+                        else
+                        {
+                            await connection.ExecuteAsync(
+                                "UPDATE cat_insumos SET cantidad_disponible = GREATEST(0, cantidad_disponible - @Cantidad) WHERE insumo_id = @InsumoId",
+                                new { ins.InsumoId, ins.Cantidad }, transaction);
+                        }
+                    }
                 }
 
                 transaction.Commit();

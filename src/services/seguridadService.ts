@@ -20,6 +20,8 @@ export interface PermisoGranular {
   nombre: string;
   descripcion: string;
   asignado: boolean;
+  heredado?: boolean;
+  personalizado?: boolean;
 }
 
 export interface ModuloConPermisos {
@@ -71,6 +73,10 @@ export const listarPermisosPorUsuario = async (usuarioId: string): Promise<Permi
 
 export const asignarPermisosUsuario = async (usuarioId: string, permisoIds: number[]): Promise<void> => {
   await apiClient.post<void>("/seguridad/permisos/usuario/asignar", { usuarioId, permisoIds });
+};
+
+export const restablecerPermisosUsuario = async (usuarioId: string): Promise<void> => {
+  await apiClient.delete<unknown>(`/seguridad/permisos/usuario/${usuarioId}`);
 };
 
 // ── Auditoría de acciones ────────────────────────────────────────────────────────

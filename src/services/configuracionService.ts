@@ -60,6 +60,13 @@ export interface CatalogoItem {
   descripcion?: string | null;
 }
 
+export interface InsumoCatalogo {
+  id: number;
+  nombre: string;
+  cantidadDisponible: number;
+  totalUtilizado: number;
+}
+
 // ── Parámetros de la estación ───────────────────────────────────────────────────
 export const getParametros = async (): Promise<ParametroSistema[]> => {
   return apiClient.get<ParametroSistema[]>("/configuracion/parametros");
@@ -139,3 +146,33 @@ export const actualizarHospitalCompleto = (
   data: { nombre: string; direccion?: string; telefono?: string }
 ): Promise<{ id: number; nombre: string }> =>
   apiClient.put<{ id: number; nombre: string }>(`/configuracion/catalogos/hospitales-completo/${id}`, data);
+
+// ── Insumos médicos (catálogo con cantidad disponible y consumo) ──────────────
+export const getInsumos = async (): Promise<InsumoCatalogo[]> => {
+  return apiClient.get<InsumoCatalogo[]>("/configuracion/catalogos/insumos");
+};
+
+export const crearInsumo = async (
+  nombre: string,
+  cantidadDisponible: number
+): Promise<InsumoCatalogo> => {
+  return apiClient.post<InsumoCatalogo>("/configuracion/catalogos/insumos", {
+    nombre,
+    cantidadDisponible,
+  });
+};
+
+export const actualizarInsumo = async (
+  id: number,
+  nombre: string,
+  cantidadDisponible: number
+): Promise<void> => {
+  await apiClient.put<void>(`/configuracion/catalogos/insumos/${id}`, {
+    nombre,
+    cantidadDisponible,
+  });
+};
+
+export const eliminarInsumo = async (id: number): Promise<void> => {
+  await apiClient.delete<void>(`/configuracion/catalogos/insumos/${id}`);
+};

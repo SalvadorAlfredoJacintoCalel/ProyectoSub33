@@ -45,6 +45,8 @@ const CODIGOS_SECRETARIO = new Set([
   "finanzas.crear",
   "finanzas.editar",
   "finanzas.eliminar",
+  "reportes.ver",
+  "reportes.imprimir",
 ]);
 
 const CODIGOS_VOLUNTARIO = new Set([
@@ -126,6 +128,11 @@ export interface PermisosFinanzas {
   eliminar: boolean;
 }
 
+export interface PermisosReportes {
+  ver: boolean;
+  imprimir: boolean;
+}
+
 export function usePermisos() {
   const { role, user, modulos, permisos } = useAuth();
 
@@ -137,8 +144,8 @@ export function usePermisos() {
   const sinPermisosCargados = permisos.length === 0;
 
   const tiene = (codigo: string): boolean => {
+    if (isAdmin) return true;
     if (sinPermisosCargados) {
-      if (isAdmin) return true;
       if (isSecretario) return CODIGOS_SECRETARIO.has(codigo);
       if (isVoluntario) return CODIGOS_VOLUNTARIO.has(codigo);
       return false;
@@ -218,6 +225,11 @@ export function usePermisos() {
     eliminar: tiene("finanzas.eliminar"),
   };
 
+  const reportes: PermisosReportes = {
+    ver: tiene("reportes.ver"),
+    imprimir: tiene("reportes.imprimir"),
+  };
+
   return {
     isAdmin,
     isSecretario,
@@ -231,5 +243,6 @@ export function usePermisos() {
     emergencias,
     seguridad,
     finanzas,
+    reportes,
   };
 }

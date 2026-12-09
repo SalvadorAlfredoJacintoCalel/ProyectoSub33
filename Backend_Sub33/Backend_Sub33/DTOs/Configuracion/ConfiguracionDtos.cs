@@ -111,4 +111,26 @@ namespace Backend_Sub33.DTOs.Configuracion
 
         public string? Telefono { get; set; }
     }
+
+    public class InsumoCatalogoDto
+    {
+        [JsonPropertyName("id")]
+        public int Id { get; set; }
+
+        public string Nombre { get; set; } = string.Empty;
+
+        [JsonPropertyName("cantidadDisponible")]
+        public int CantidadDisponible { get; set; }
+
+        [JsonPropertyName("totalUtilizado")]
+        public int TotalUtilizado { get; set; }
+    }
+
+    public class InsumoUpsertDto
+    {
+        public string Nombre { get; set; } = string.Empty;
+
+        [JsonPropertyName("cantidadDisponible")]
+        public int CantidadDisponible { get; set; }
+    }
 }

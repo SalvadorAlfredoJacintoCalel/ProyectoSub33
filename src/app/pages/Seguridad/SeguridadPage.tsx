@@ -20,12 +20,17 @@ import {
   eliminarCatalogo,
   crearHospitalCompleto,
   actualizarHospitalCompleto,
+  getInsumos,
+  crearInsumo,
+  actualizarInsumo,
+  eliminarInsumo,
   ApiError,
   type ParametroSistema,
   type UsuarioConfig,
   type RolItem,
   type CatalogoTipo,
   type CatalogoItem,
+  type InsumoCatalogo,
 } from "../../../services/configuracionService";
 import { FIRMAS_OFICIALES, FIRMA_CLAVES } from "@/app/components/print/firmasOficiales";
 import {
@@ -310,6 +315,15 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [hospitalInicial, setHospitalInicial] = useState<Record<string, string>>({});
   const [editandoHospitalId, setEditandoHospitalId] = useState<number | null>(null);
 
+  const [insumos, setInsumos] = useState<InsumoCatalogo[]>([]);
+  const [loadingInsumos, setLoadingInsumos] = useState(false);
+  const [modalInsumo, setModalInsumo] = useState(false);
+  const [editandoInsumo, setEditandoInsumo] = useState<InsumoCatalogo | null>(null);
+  const [insumoNombre, setInsumoNombre] = useState("");
+  const [insumoCantidad, setInsumoCantidad] = useState("");
+  const [insumoNombreError, setInsumoNombreError] = useState(false);
+  const [modalEliminarInsumo, setModalEliminarInsumo] = useState<InsumoCatalogo | null>(null);
+
   // ── Tab 3: Usuarios y roles ──────────────────────────────────────────────────
   const [usuarios, setUsuarios] = useState<UsuarioConfig[]>([]);
   const [roles, setRoles] = useState<RolItem[]>([]);
@@ -378,6 +392,18 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     }
   }, []);
 
+  const cargarInsumos = useCallback(async () => {
+    try {
+      setLoadingInsumos(true);
+      const data = await getInsumos();
+      setInsumos(Array.isArray(data) ? data : []);
+    } catch (error) {
+      console.error("Error loading insumos:", error);
+    } finally {
+      setLoadingInsumos(false);
+    }
+  }, []);
+
   const cargarPermisos = useCallback(async () => {
     try {
       setLoadingPermisos(true);
@@ -427,6 +453,12 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   useEffect(() => {
     cargarCatalogo(catalogoTipo);
   }, [catalogoTipo, cargarCatalogo]);
+
+  useEffect(() => {
+    if (activeTab === "catalogos") {
+      void cargarInsumos();
+    }
+  }, [activeTab, cargarInsumos]);
 
   useEffect(() => {
     if (usuarios.length > 0 && !selectedUsuarioId) {
@@ -648,6 +680,58 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       await cargarCatalogo(catalogoTipo);
     } catch (error) {
       toast.error(getErrorMessage(error, "No se pudo eliminar el registro. Es posible que tenga registros asociados en otros módulos."));
+    }
+  };
+
+  // ── Handlers: Insumos ────────────────────────────────────────────────────────
+  const abrirCrearInsumo = () => {
+    setEditandoInsumo(null);
+    setInsumoNombre("");
+    setInsumoCantidad("");
+    setInsumoNombreError(false);
+    setModalInsumo(true);
+  };
+
+  const abrirEditarInsumo = (ins: InsumoCatalogo) => {
+    setEditandoInsumo(ins);
+    setInsumoNombre(ins.nombre);
+    setInsumoCantidad(String(ins.cantidadDisponible));
+    setInsumoNombreError(false);
+    setModalInsumo(true);
+  };
+
+  const guardarInsumo = async () => {
+    if (!insumoNombre.trim()) {
+      setInsumoNombreError(true);
+      toast.warning("El nombre del insumo es obligatorio.");
+      return;
+    }
+    try {
+      const cantidad = Math.max(0, Number(insumoCantidad) || 0);
+      if (editandoInsumo) {
+        await actualizarInsumo(editandoInsumo.id, insumoNombre.trim(), cantidad);
+      } else {
+        await crearInsumo(insumoNombre.trim(), cantidad);
+      }
+      setModalInsumo(false);
+      toast.success("Insumo guardado correctamente.");
+      emitDataChanged("seguridad", "emergencias");
+      await cargarInsumos();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "No se pudo guardar el insumo."));
+    }
+  };
+
+  const confirmarEliminarInsumo = async () => {
+    if (!modalEliminarInsumo) return;
+    try {
+      await eliminarInsumo(modalEliminarInsumo.id);
+      setModalEliminarInsumo(null);
+      toast.success("Insumo eliminado correctamente.");
+      emitDataChanged("seguridad", "emergencias");
+      await cargarInsumos();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "No se pudo eliminar el insumo. Es posible que ya haya sido utilizado en emergencias."));
     }
   };
 
@@ -980,6 +1064,57 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
             )}
 
             <div style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 20 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
+                <p style={{ fontSize: 15, fontWeight: 800, color: "var(--text-1)", margin: 0 }}>Insumos</p>
+                <Button variant="brand" onClick={abrirCrearInsumo}>
+                  <Plus size={14} /> Nuevo insumo
+                </Button>
+              </div>
+              <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>
+                Catálogo de insumos médicos con cantidad disponible (editable para reabastecer) y total utilizado en servicios.
+              </p>
+
+              {loadingInsumos ? (
+                <p style={{ color: "var(--text-3)", fontSize: 13 }}>Cargando...</p>
+              ) : insumos.length === 0 ? (
+                <p style={{ color: "var(--text-3)", fontSize: 13 }}>No hay insumos registrados.</p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {insumos.map((ins) => (
+                    <div
+                      key={ins.id}
+                      style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-input)" }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--text-1)" }}>{ins.nombre}</p>
+                        <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--text-3)" }}>
+                          Disponible: <strong style={{ color: "var(--text-2)" }}>{ins.cantidadDisponible}</strong>
+                          {" · "}Utilizado: <strong style={{ color: "var(--text-2)" }}>{ins.totalUtilizado}</strong>
+                        </p>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          onClick={() => abrirEditarInsumo(ins)}
+                          style={{ background: "transparent", border: "none", color: "var(--text-2)", cursor: "pointer", padding: 6 }}
+                          title="Editar / reabastecer"
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          onClick={() => setModalEliminarInsumo(ins)}
+                          style={{ background: "transparent", border: "none", color: RED, cursor: "pointer", padding: 6 }}
+                          title="Eliminar"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 20 }}>
               <p style={{ fontSize: 15, fontWeight: 800, color: "var(--text-1)", margin: "0 0 4px" }}>Directiva / Firmas Oficiales</p>
               <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>Cargos de la directiva para las impresiones de Servicios, Cupones e Inventario (se actualizan cada 12 meses).</p>
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -1244,7 +1379,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                                 className="w-4 h-4 flex-shrink-0"
                               />
                               <div className="flex-1 min-w-0">
-                                <p style={{ margin: 0, fontSize: 12, fontWeight: 500, color: "var(--text-1)" }}>
+                                <p style={{ margin: 0, fontSize: 12, fontWeight: 500, color: "var(--text-1)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                   {permiso.nombre}
                                 </p>
                                 {permiso.descripcion && (
@@ -1380,6 +1515,61 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
             <Button variant="brand-outline" onClick={() => setModalEliminar(null)}>Cancelar</Button>
             <Button variant="brand" onClick={confirmarEliminarCatalogo}>Eliminar</Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Modal: Crear / Editar insumo ── */}
+      {modalInsumo && (
+        <Modal width={420} onClose={() => setModalInsumo(false)}>
+          <h3 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
+            {editandoInsumo ? "Editar insumo" : "Nuevo insumo"}
+          </h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Field label="Nombre" required>
+              <input
+                type="text"
+                value={insumoNombre}
+                onChange={(e) => { setInsumoNombre(e.target.value); setInsumoNombreError(false); }}
+                style={inputStyle(insumoNombreError)}
+                className={insumoNombreError ? "field-error-shake" : undefined}
+              />
+            </Field>
+            <Field label={editandoInsumo ? "Cantidad disponible (editable para reabastecer)" : "Cantidad disponible inicial"}>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={insumoCantidad}
+                onChange={(e) => setInsumoCantidad(e.target.value)}
+                onWheel={(e) => e.currentTarget.blur()}
+                style={inputStyle()}
+                placeholder="0"
+              />
+            </Field>
+            {editandoInsumo && (
+              <p style={{ margin: 0, fontSize: 11, color: "var(--text-3)" }}>
+                Total utilizado en servicios: <strong style={{ color: "var(--text-2)" }}>{editandoInsumo.totalUtilizado}</strong>
+              </p>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
+            <Button variant="brand-outline" onClick={() => setModalInsumo(false)}>Cancelar</Button>
+            <Button variant="brand" onClick={guardarInsumo}>{editandoInsumo ? "Guardar" : "Agregar"}</Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Modal: Confirmar eliminación de insumo ── */}
+      {modalEliminarInsumo && (
+        <Modal width={400} onClose={() => setModalEliminarInsumo(null)}>
+          <h3 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>Eliminar insumo</h3>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
+            ¿Está seguro de que desea eliminar <strong style={{ color: "var(--text-1)" }}>{modalEliminarInsumo.nombre}</strong>?
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
+            <Button variant="brand-outline" onClick={() => setModalEliminarInsumo(null)}>Cancelar</Button>
+            <Button variant="brand" onClick={confirmarEliminarInsumo}>Eliminar</Button>
           </div>
         </Modal>
       )}

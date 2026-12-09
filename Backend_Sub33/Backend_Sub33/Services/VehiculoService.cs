@@ -102,19 +102,36 @@ public class VehiculoService : IVehiculoService
                    NULLIF(TRIM(CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre,
                                              p.primer_apellido, p.segundo_apellido)), ''),
                    u.username) AS piloto_nombre,
-               a.tipo_servicio, a.fecha_programada, a.observaciones,
-               a.aceptada, a.aceptada_en, a.mantenimiento_id, a.completada_en, a.created_at,
-               CASE
-                   WHEN a.mantenimiento_id IS NOT NULL THEN 'Realizado'
-                   WHEN CURRENT_DATE > a.fecha_programada THEN 'No lo realizó'
-                   WHEN a.aceptada THEN 'Aceptada'
-                   ELSE 'Pendiente de aceptar'
-               END AS estado
+                a.tipo_servicio, a.fecha_programada, a.observaciones,
+                a.aceptada, a.aceptada_en, a.mantenimiento_id, a.completada_en, a.created_at,
+                CASE
+                    WHEN a.mantenimiento_id IS NOT NULL THEN 'Realizado'
+                    WHEN CURRENT_DATE > a.fecha_programada THEN 'No lo realizó'
+                    WHEN a.aceptada THEN 'Aceptada'
+                    ELSE 'Pendiente de aceptar'
+                END AS estado,
+                m.tipo AS mantenimiento_tipo,
+                m.fecha_ingreso AS mantenimiento_fecha_ingreso,
+                m.fecha_retorno AS mantenimiento_fecha_retorno,
+                tl.nombre AS mantenimiento_taller_nombre,
+                m.kilometraje AS mantenimiento_kilometraje,
+                m.kilometraje_proximo_servicio AS mantenimiento_kilometraje_proximo_servicio,
+                m.fecha_siguiente_mantenimiento AS mantenimiento_fecha_siguiente,
+                m.tipo_aceite AS mantenimiento_tipo_aceite,
+                m.costo AS mantenimiento_costo,
+                m.descripcion AS mantenimiento_descripcion,
+                m.recomendaciones AS mantenimiento_recomendaciones,
+                m.piloto_permanente AS mantenimiento_piloto_permanente,
+                m.piloto_voluntario AS mantenimiento_piloto_voluntario,
+                m.horario_turno AS mantenimiento_horario_turno,
+                m.estado AS mantenimiento_estado
         FROM asignaciones_mantenimiento a
         LEFT JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
         LEFT JOIN cat_tipos_vehiculo t ON t.tipo_vehiculo_id = v.tipo_id
         LEFT JOIN usuarios u ON u.usuario_id = a.piloto_usuario_id
-        LEFT JOIN personal p ON p.personal_id = u.personal_id";
+        LEFT JOIN personal p ON p.personal_id = u.personal_id
+        LEFT JOIN vehiculo_mantenimientos m ON m.mantenimiento_id = a.mantenimiento_id
+        LEFT JOIN cat_talleres tl ON tl.taller_id = m.taller_id";
 
     // ── Listado ──────────────────────────────────────────────────────────────
     public async Task<ServiceResult<VehiculoResumenDto>> GetResumenAsync()

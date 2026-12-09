@@ -57,6 +57,26 @@ namespace Backend_Sub33.Controllers
             return connection;
         }
 
+        // Garantiza que las tablas del catálogo de insumos existan antes de operar
+        // (idempotente), evitando 500 si la migración aún no se aplicó.
+        private const string InsumosDdl = @"
+            CREATE TABLE IF NOT EXISTS cat_insumos (
+                insumo_id           serial PRIMARY KEY,
+                nombre              varchar(150) NOT NULL,
+                cantidad_disponible integer NOT NULL DEFAULT 0,
+                activo              boolean NOT NULL DEFAULT true,
+                created_at          timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS emergencia_insumos (
+                emergencia_insumo_id serial PRIMARY KEY,
+                emergencia_id        integer NOT NULL,
+                insumo_id            integer NOT NULL REFERENCES cat_insumos(insumo_id),
+                cantidad             integer NOT NULL DEFAULT 1
+            );";
+
+        private static Task AsegurarTablasInsumosAsync(System.Data.Common.DbConnection connection)
+            => connection.ExecuteAsync(InsumosDdl);
+
         private static string NormalizarTexto(string? texto)
         {
             if (string.IsNullOrWhiteSpace(texto))
@@ -719,6 +739,154 @@ namespace Backend_Sub33.Controllers
             {
                 _logger.LogError(ex, "Error al actualizar hospital {Id}", id);
                 return StatusCode(500, new { mensaje = "Error al actualizar el hospital", detalle = ex.Message });
+            }
+        }
+
+        // ── Insumos médicos (catálogo con cantidad disponible y consumo) ────────
+        [HttpGet("catalogos/insumos")]
+        public async Task<IActionResult> GetInsumos()
+        {
+            try
+            {
+                using var connection = AbrirConexion();
+                await AsegurarTablasInsumosAsync(connection);
+                var items = await connection.QueryAsync<InsumoCatalogoDto>(@"
+                    SELECT ci.insumo_id AS id, ci.nombre, ci.cantidad_disponible,
+                           COALESCE((SELECT SUM(ei.cantidad)
+                                       FROM emergencia_insumos ei
+                                       INNER JOIN emergencias_servicios es ON es.servicio_id = ei.emergencia_id
+                                      WHERE ei.insumo_id = ci.insumo_id AND es.estado <> 'Inactivo'), 0)::int AS total_utilizado
+                      FROM cat_insumos ci
+                     ORDER BY ci.nombre");
+
+                return Ok(items);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al obtener insumos");
+                return StatusCode(500, new { mensaje = "Error al obtener los insumos", detalle = ex.Message });
+            }
+        }
+
+        [HttpPost("catalogos/insumos")]
+        public async Task<IActionResult> CrearInsumo([FromBody] InsumoUpsertDto? dto)
+        {
+            var nombre = NormalizarNombre(dto?.Nombre);
+            if (string.IsNullOrWhiteSpace(nombre))
+            {
+                return BadRequest(new { mensaje = "El nombre del insumo es obligatorio" });
+            }
+
+            try
+            {
+                using var connection = AbrirConexion();
+                await AsegurarTablasInsumosAsync(connection);
+
+                var existe = await connection.ExecuteScalarAsync<bool>(
+                    "SELECT EXISTS(SELECT 1 FROM cat_insumos WHERE LOWER(nombre) = LOWER(@Nombre));",
+                    new { Nombre = nombre });
+                if (existe)
+                {
+                    return Conflict(new { mensaje = "El insumo ya existe" });
+                }
+
+                var cantidad = Math.Max(0, dto?.CantidadDisponible ?? 0);
+                var id = await connection.ExecuteScalarAsync<int>(
+                    "INSERT INTO cat_insumos (nombre, cantidad_disponible) VALUES (@Nombre, @CantidadDisponible) RETURNING insumo_id;",
+                    new { Nombre = nombre, CantidadDisponible = cantidad });
+
+                return Ok(new InsumoCatalogoDto { Id = id, Nombre = nombre, CantidadDisponible = cantidad });
+            }
+            catch (PostgresException ex) when (ex.SqlState == "23505")
+            {
+                return Conflict(new { mensaje = "El insumo ya existe" });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al crear insumo");
+                return StatusCode(500, new { mensaje = "Error al crear el insumo", detalle = ex.Message });
+            }
+        }
+
+        [HttpPut("catalogos/insumos/{id:int}")]
+        public async Task<IActionResult> ActualizarInsumo(int id, [FromBody] InsumoUpsertDto? dto)
+        {
+            var nombre = NormalizarNombre(dto?.Nombre);
+            if (string.IsNullOrWhiteSpace(nombre))
+            {
+                return BadRequest(new { mensaje = "El nombre del insumo es obligatorio" });
+            }
+
+            try
+            {
+                using var connection = AbrirConexion();
+                await AsegurarTablasInsumosAsync(connection);
+
+                var existe = await connection.ExecuteScalarAsync<bool>(
+                    "SELECT EXISTS(SELECT 1 FROM cat_insumos WHERE LOWER(nombre) = LOWER(@Nombre) AND insumo_id <> @Id);",
+                    new { Nombre = nombre, Id = id });
+                if (existe)
+                {
+                    return Conflict(new { mensaje = "Ya existe otro insumo con ese nombre" });
+                }
+
+                var cantidad = Math.Max(0, dto?.CantidadDisponible ?? 0);
+                var affected = await connection.ExecuteAsync(
+                    "UPDATE cat_insumos SET nombre = @Nombre, cantidad_disponible = @CantidadDisponible WHERE insumo_id = @Id;",
+                    new { Nombre = nombre, CantidadDisponible = cantidad, Id = id });
+
+                if (affected == 0)
+                {
+                    return NotFound(new { mensaje = "Insumo no encontrado" });
+                }
+
+                return Ok(new { id, nombre, cantidadDisponible = cantidad });
+            }
+            catch (PostgresException ex) when (ex.SqlState == "23505")
+            {
+                return Conflict(new { mensaje = "Ya existe otro insumo con ese nombre" });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al actualizar insumo {Id}", id);
+                return StatusCode(500, new { mensaje = "Error al actualizar el insumo", detalle = ex.Message });
+            }
+        }
+
+        [HttpDelete("catalogos/insumos/{id:int}")]
+        public async Task<IActionResult> EliminarInsumo(int id)
+        {
+            try
+            {
+                using var connection = AbrirConexion();
+                await AsegurarTablasInsumosAsync(connection);
+
+                var enUso = await connection.ExecuteScalarAsync<bool>(
+                    "SELECT EXISTS(SELECT 1 FROM emergencia_insumos WHERE insumo_id = @Id);",
+                    new { Id = id });
+                if (enUso)
+                {
+                    return BadRequest(new { mensaje = "No se puede eliminar el insumo porque ya fue utilizado en emergencias." });
+                }
+
+                var affected = await connection.ExecuteAsync(
+                    "DELETE FROM cat_insumos WHERE insumo_id = @Id;", new { Id = id });
+
+                if (affected == 0)
+                {
+                    return NotFound(new { mensaje = "Insumo no encontrado" });
+                }
+
+                return Ok(new { mensaje = "Insumo eliminado correctamente" });
+            }
+            catch (PostgresException ex) when (ex.SqlState == "23503")
+            {
+                return BadRequest(new { mensaje = "No se puede eliminar el insumo porque ya fue utilizado en emergencias." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al eliminar insumo {Id}", id);
+                return StatusCode(500, new { mensaje = "Error al eliminar el insumo", detalle = ex.Message });
             }
         }
 

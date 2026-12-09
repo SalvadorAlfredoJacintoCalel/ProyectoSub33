@@ -406,6 +406,23 @@ public class AsignacionMantenimientoDto
     public DateTime? CompletadaEn { get; set; }
     public string Estado { get; set; } = "";
     public DateTime? CreatedAt { get; set; }
+
+    // Datos del mantenimiento realizado (null cuando aún no hay hoja vinculada).
+    public string? MantenimientoTipo { get; set; }
+    public DateTime? MantenimientoFechaIngreso { get; set; }
+    public DateTime? MantenimientoFechaRetorno { get; set; }
+    public string? MantenimientoTallerNombre { get; set; }
+    public int? MantenimientoKilometraje { get; set; }
+    public int? MantenimientoKilometrajeProximoServicio { get; set; }
+    public DateTime? MantenimientoFechaSiguiente { get; set; }
+    public string? MantenimientoTipoAceite { get; set; }
+    public decimal? MantenimientoCosto { get; set; }
+    public string? MantenimientoDescripcion { get; set; }
+    public string? MantenimientoRecomendaciones { get; set; }
+    public string? MantenimientoPilotoPermanente { get; set; }
+    public string? MantenimientoPilotoVoluntario { get; set; }
+    public string? MantenimientoHorarioTurno { get; set; }
+    public string? MantenimientoEstado { get; set; }
 }
 
 public class AlertaMantenimientoDto

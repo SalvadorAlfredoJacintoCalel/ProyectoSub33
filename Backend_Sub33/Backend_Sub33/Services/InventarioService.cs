@@ -38,11 +38,11 @@ namespace Backend_Sub33.Services
                    p.nombre_empresa AS proveedor_nombre,
                    i.codigo_barras,
                    i.nombre,
-                   i.stock_actual,
-                   i.stock_minimo,
+                   COALESCE(i.stock_actual, 0) AS stock_actual,
+                   COALESCE(i.stock_minimo, 0) AS stock_minimo,
                    COALESCE(i.unidad_medida, '') AS unidad_medida,
-                   i.valor_unitario,
-                   (i.stock_actual * COALESCE(i.valor_unitario, 0))::numeric(12,2) AS total,
+                   COALESCE(i.valor_unitario, 0) AS valor_unitario,
+                   (COALESCE(i.stock_actual, 0) * COALESCE(i.valor_unitario, 0))::numeric(12,2) AS total,
                    COALESCE(i.estado, 'Activo') AS estado,
                    i.fecha_baja,
                    i.ubicacion,
@@ -51,9 +51,9 @@ namespace Backend_Sub33.Services
                    i.origen,
                    i.nombre_donante,
                    i.no_recibo,
-                   i.subestacion,
-                   i.origen_recepcion,
-                   i.created_at
+                   COALESCE(i.subestacion, '33') AS subestacion,
+                   COALESCE(i.origen_recepcion, 'Central') AS origen_recepcion,
+                   COALESCE(i.created_at, LOCALTIMESTAMP) AS created_at
             FROM inventario_items i
             LEFT JOIN cat_categorias_inventario c ON c.categoria_inv_id = i.categoria_inv_id
             LEFT JOIN cat_proveedores p ON p.proveedor_id = i.proveedor_id";
@@ -83,11 +83,11 @@ namespace Backend_Sub33.Services
 
                 if (string.Equals(filtros.StockStatus, "agotado", StringComparison.OrdinalIgnoreCase))
                 {
-                    where.Add("i.stock_actual <= 0");
+                    where.Add("COALESCE(i.stock_actual, 0) <= 0");
                 }
                 else if (string.Equals(filtros.StockStatus, "bajo", StringComparison.OrdinalIgnoreCase))
                 {
-                    where.Add("i.stock_actual > 0 AND i.stock_actual <= i.stock_minimo");
+                    where.Add("COALESCE(i.stock_actual, 0) > 0 AND COALESCE(i.stock_actual, 0) <= COALESCE(i.stock_minimo, 0)");
                 }
 
                 if (!string.IsNullOrWhiteSpace(filtros.Estado))

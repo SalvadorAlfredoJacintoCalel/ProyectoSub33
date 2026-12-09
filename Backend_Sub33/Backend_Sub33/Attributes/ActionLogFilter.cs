@@ -126,26 +126,56 @@ public class ActionLogFilter : IAsyncActionFilter
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync(http.RequestAborted);
 
-            await connection.ExecuteAsync(
-                @"INSERT INTO bitacora_acciones
-                    (usuario_id, usuario_nombre, metodo, ruta, modulo, accion, fecha_hora,
-                     entidad_id, descripcion_legible, detalle_payload)
-                  VALUES
-                    (@UsuarioId, @UsuarioNombre, @Metodo, @Ruta, @Modulo, @Accion, @FechaHora,
-                     @EntidadId, @DescripcionLegible, @DetallePayload)",
-                new
-                {
-                    UsuarioId = usuarioId,
-                    UsuarioNombre = username,
-                    Metodo = method.ToUpperInvariant(),
-                    Ruta = path,
-                    Modulo = modulo,
-                    Accion = accion,
-                    FechaHora = GuatemalaTime.Now,
-                    EntidadId = entidadId,
-                    DescripcionLegible = descripcionLegible,
-                    DetallePayload = detallePayload,
-                });
+            var baseParams = new
+            {
+                UsuarioId = usuarioId,
+                UsuarioNombre = username,
+                Metodo = method.ToUpperInvariant(),
+                Ruta = path,
+                Modulo = modulo,
+                Accion = accion,
+                FechaHora = GuatemalaTime.Now,
+            };
+
+            try
+            {
+                // INSERT enriquecido: requiere las columnas opcionales de auditoría.
+                // Si aún no se aplicó la migración (docs/migracion_auditoria.sql), falla
+                // y se reintenta con la inserción base para no perder el registro.
+                await connection.ExecuteAsync(
+                    @"INSERT INTO bitacora_acciones
+                        (usuario_id, usuario_nombre, metodo, ruta, modulo, accion, fecha_hora,
+                         entidad_id, descripcion_legible, detalle_payload)
+                      VALUES
+                        (@UsuarioId, @UsuarioNombre, @Metodo, @Ruta, @Modulo, @Accion, @FechaHora,
+                         @EntidadId, @DescripcionLegible, @DetallePayload)",
+                    new
+                    {
+                        baseParams.UsuarioId,
+                        baseParams.UsuarioNombre,
+                        baseParams.Metodo,
+                        baseParams.Ruta,
+                        baseParams.Modulo,
+                        baseParams.Accion,
+                        baseParams.FechaHora,
+                        EntidadId = entidadId,
+                        DescripcionLegible = descripcionLegible,
+                        DetallePayload = detallePayload,
+                    });
+            }
+            catch (Exception enriquecidoEx)
+            {
+                _logger.LogWarning(
+                    "Columnas de auditoría enriquecida no disponibles; se registra la acción base. {Mensaje}",
+                    enriquecidoEx.Message);
+
+                await connection.ExecuteAsync(
+                    @"INSERT INTO bitacora_acciones
+                        (usuario_id, usuario_nombre, metodo, ruta, modulo, accion, fecha_hora)
+                      VALUES
+                        (@UsuarioId, @UsuarioNombre, @Metodo, @Ruta, @Modulo, @Accion, @FechaHora)",
+                    baseParams);
+            }
         }
         catch (Exception ex)
         {

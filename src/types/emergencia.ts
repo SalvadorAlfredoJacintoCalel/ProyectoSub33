@@ -37,7 +37,13 @@ export interface PersonalAsignado {
 }
 
 export interface InsumoEmergenciaDto {
-  itemId: number;
+  insumoId: number;
+  cantidad: number;
+}
+
+export interface InsumoEmergenciaDetalle {
+  insumoId: number;
+  nombre: string;
   cantidad: number;
 }
 
@@ -73,6 +79,7 @@ export interface Emergencia {
   tiposAsistencia: string[];
   personalAsignado: PersonalAsignado[];
   signosVitales?: SignosVitales | null;
+  insumosUtilizados: InsumoEmergenciaDetalle[];
 }
 
 export interface EmergenciaListItem {

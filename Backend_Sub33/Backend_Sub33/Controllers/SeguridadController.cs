@@ -239,10 +239,13 @@ public class SeguridadController : ControllerBase
             return Unauthorized(new { mensaje = "Usuario no autenticado" });
         }
 
-        // Prioridad: overrides explícitos del usuario (usuario_permisos).
+        // Si el usuario tiene una selección explícita (usuario_permisos), se
+        // devuelve EXACTAMENTE esa selección, sin re-inyectar los permisos del rol
+        // que el administrador le desmarcó. Si no tiene, hereda los del rol.
         var usuarioPermisos = await _context.UsuarioPermisos
             .Where(up => up.UsuarioId == usuarioId)
             .Select(up => up.Permiso.Codigo)
+            .Distinct()
             .ToListAsync();
 
         if (usuarioPermisos.Count > 0)
@@ -250,7 +253,6 @@ public class SeguridadController : ControllerBase
             return Ok(usuarioPermisos);
         }
 
-        // Fallback: permisos heredados de sus roles (rol_permisos).
         var rolPermisos = await _context.UsuarioRoles
             .Where(ur => ur.UsuarioId == usuarioId)
             .SelectMany(ur => ur.Rol.RolPermisos.Select(rp => rp.Permiso.Codigo))
@@ -322,11 +324,14 @@ public class SeguridadController : ControllerBase
                 .ToListAsync();
             _context.RolPermisos.RemoveRange(existentes);
 
-            foreach (var permisoId in (dto.PermisoIds ?? new List<int>()).Distinct())
+            var nuevosIds = (dto.PermisoIds ?? new List<int>()).Distinct().ToList();
+            foreach (var permisoId in nuevosIds)
             {
                 _context.RolPermisos.Add(new RolPermiso { RolId = dto.RolId, PermisoId = permisoId });
             }
 
+            // Guarda exactamente los permisos marcados para el rol. No modifica las
+            // selecciones individuales de los usuarios (usuario_permisos).
             await _context.SaveChangesAsync();
 
             return Ok(new { mensaje = "Permisos asignados correctamente" });
@@ -356,28 +361,24 @@ public class SeguridadController : ControllerBase
                 .ThenBy(p => p.PermisoId)
                 .ToListAsync();
 
-            // Overrides explícitos del usuario; si no hay, se heredan del rol.
+            // Permisos heredados del rol y excepciones explícitas del usuario.
+            var rolPermisos = await _context.UsuarioRoles
+                .Where(ur => ur.UsuarioId == usuarioId)
+                .SelectMany(ur => ur.Rol.RolPermisos.Select(rp => rp.PermisoId))
+                .Distinct()
+                .ToListAsync();
+
             var overrides = await _context.UsuarioPermisos
                 .Where(up => up.UsuarioId == usuarioId)
                 .Select(up => up.PermisoId)
                 .ToListAsync();
 
-            HashSet<int> asignados;
-
-            if (overrides.Count > 0)
-            {
-                asignados = overrides.ToHashSet();
-            }
-            else
-            {
-                var delRol = await _context.UsuarioRoles
-                    .Where(ur => ur.UsuarioId == usuarioId)
-                    .SelectMany(ur => ur.Rol.RolPermisos.Select(rp => rp.PermisoId))
-                    .Distinct()
-                    .ToListAsync();
-
-                asignados = delRol.ToHashSet();
-            }
+            var rolSet = rolPermisos.ToHashSet();
+            var overrideSet = overrides.ToHashSet();
+            // Si el usuario ya tiene una selección explícita (usuario_permisos),
+            // esa selección manda: se muestran exactamente esos permisos y NO se
+            // re-inyectan los del rol que el administrador le desmarcó.
+            var tieneSeleccion = overrideSet.Count > 0;
 
             var resultado = permisos.Select(p => new
             {
@@ -388,7 +389,9 @@ public class SeguridadController : ControllerBase
                 codigo = p.Codigo,
                 nombre = p.Nombre,
                 descripcion = p.Descripcion ?? string.Empty,
-                asignado = asignados.Contains(p.PermisoId)
+                asignado = tieneSeleccion ? overrideSet.Contains(p.PermisoId) : rolSet.Contains(p.PermisoId),
+                heredado = !tieneSeleccion && rolSet.Contains(p.PermisoId),
+                personalizado = tieneSeleccion && overrideSet.Contains(p.PermisoId)
             });
 
             return Ok(resultado);
@@ -399,7 +402,7 @@ public class SeguridadController : ControllerBase
         }
     }
 
-    // ── Asignar permisos a un usuario (override; reemplaza los heredados) ───────
+    // ── Asignar permisos a un usuario (guarda exactamente la selección elegida) ─
     [HttpPost("permisos/usuario/asignar")]
     public async Task<IActionResult> AsignarPermisosUsuario([FromBody] AsignarPermisoUsuarioDto? dto)
     {
@@ -416,12 +419,16 @@ public class SeguridadController : ControllerBase
                 return NotFound(new { mensaje = "El usuario no existe" });
             }
 
+            // Guarda EXACTAMENTE la selección elegida para el usuario: permite tanto
+            // otorgar permisos nuevos como quitar los que traía su rol.
+            var seleccion = (dto.PermisoIds ?? new List<int>()).Distinct().ToList();
+
             var existentes = await _context.UsuarioPermisos
                 .Where(up => up.UsuarioId == dto.UsuarioId)
                 .ToListAsync();
             _context.UsuarioPermisos.RemoveRange(existentes);
 
-            foreach (var permisoId in (dto.PermisoIds ?? new List<int>()).Distinct())
+            foreach (var permisoId in seleccion)
             {
                 _context.UsuarioPermisos.Add(new UsuarioPermiso { UsuarioId = dto.UsuarioId, PermisoId = permisoId });
             }
@@ -433,6 +440,33 @@ public class SeguridadController : ControllerBase
         catch (Exception ex)
         {
             return StatusCode(500, new { mensaje = "Error al asignar los permisos", detalle = ex.Message });
+        }
+    }
+
+    // ── Restablecer permisos del usuario (borra excepciones; obedece 100% al rol) ─
+    [HttpDelete("permisos/usuario/{usuarioId:guid}")]
+    public async Task<IActionResult> RestablecerPermisosUsuario(Guid usuarioId)
+    {
+        try
+        {
+            var usuarioExiste = await _context.Usuarios.AnyAsync(u => u.UsuarioId == usuarioId);
+            if (!usuarioExiste)
+            {
+                return NotFound(new { mensaje = "El usuario no existe" });
+            }
+
+            var existentes = await _context.UsuarioPermisos
+                .Where(up => up.UsuarioId == usuarioId)
+                .ToListAsync();
+            _context.UsuarioPermisos.RemoveRange(existentes);
+
+            await _context.SaveChangesAsync();
+
+            return Ok(new { mensaje = "Permisos del rol restablecidos" });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { mensaje = "Error al restablecer los permisos", detalle = ex.Message });
         }
     }
 
@@ -484,12 +518,12 @@ public class SeguridadController : ControllerBase
             }
             if (desde.HasValue)
             {
-                where.Add("a.fecha_hora >= @Desde");
+                where.Add("a.fecha_hora::date >= @Desde::date");
                 parameters.Add("Desde", desde.Value);
             }
             if (hasta.HasValue)
             {
-                where.Add("a.fecha_hora <= @Hasta");
+                where.Add("a.fecha_hora::date <= @Hasta::date");
                 parameters.Add("Hasta", hasta.Value);
             }
 
@@ -511,7 +545,9 @@ public class SeguridadController : ControllerBase
                             WHERE ur.usuario_id = a.usuario_id
                             ORDER BY ur.rol_id
                             LIMIT 1) AS usuario_rol,
-                          a.entidad_id, a.descripcion_legible, a.detalle_payload
+                          to_jsonb(a)->>'entidad_id' AS entidad_id,
+                          to_jsonb(a)->>'descripcion_legible' AS descripcion_legible,
+                          to_jsonb(a)->>'detalle_payload' AS detalle_payload
                    FROM bitacora_acciones a
                    LEFT JOIN usuarios u ON u.usuario_id = a.usuario_id
                    LEFT JOIN personal p ON p.personal_id = u.personal_id

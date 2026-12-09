@@ -152,13 +152,9 @@ export function AvisosImportantesModal({
   }, [user, isAdmin, shownFlag]);
 
   function marcarMostrado() {
-    if (hasSessionStorage()) {
-      try {
-        sessionStorage.setItem(sessionKey(user?.username ?? null), "1");
-      } catch {
-        /* noop */
-      }
-    }
+    // Cierra el modal solo para esta sesión visual. No persiste la supresión:
+    // las notificaciones no confirmadas deben volver a mostrarse en el próximo
+    // inicio de sesión hasta que el usuario pulse "Confirmar recibido".
     setOpen(false);
   }
 
@@ -178,18 +174,10 @@ export function AvisosImportantesModal({
     });
   }
 
-  async function revisar(aviso: AvisoItem) {
-    // Marca como leída únicamente la notificación revisada; el resto permanece
-    // activo en la campana. Luego refresca el contador real de notificaciones.
-    if (aviso.notificacionId != null) {
-      try {
-        await notificacionesService.marcarLeida(aviso.notificacionId);
-        emitDataChanged("notificaciones");
-      } catch {
-        /* noop */
-      }
-    }
-    marcarMostrado();
+  function revisar(aviso: AvisoItem) {
+    // Revisar solo navega: NO marca la notificación como leída, NO cierra el
+    // modal y NO oculta los demás avisos pendientes. La notificación sigue
+    // pendiente hasta que el usuario la confirme con "Confirmar recibido".
     if (aviso.nav) onNavigate(aviso.nav, aviso.module, aviso.key);
   }
 
@@ -244,12 +232,12 @@ export function AvisosImportantesModal({
                 {aviso.detalle}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="sm" variant="brand-outline" onClick={() => void revisar(aviso)}>
+                <Button size="sm" variant="brand-outline" onClick={() => revisar(aviso)}>
                   Revisar
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => void cerrar(aviso)}>
                   <CheckCircle2 size={14} />
-                  Cerrar aviso
+                  Confirmar recibido
                 </Button>
               </div>
             </div>

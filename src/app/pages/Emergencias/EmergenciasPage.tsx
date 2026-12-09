@@ -22,9 +22,7 @@ import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
-import { inventarioService } from "@/services/inventarioService";
 import type { Emergencia, EmergenciaListItem, EmergenciaFiltros, EstadoEmergencia } from "@/types/emergencia";
-import type { ServicioInsumoUtilizado } from "@/types/inventario";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const RED = "var(--red)";
@@ -600,20 +598,6 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTe
 
   const sv = emergencia.signosVitales;
 
-  const [insumos, setInsumos] = useState<ServicioInsumoUtilizado[]>([]);
-  const [loadingInsumos, setLoadingInsumos] = useState(true);
-
-  useEffect(() => {
-    let mounted = true;
-    setLoadingInsumos(true);
-    inventarioService
-      .getServicioInsumos({ servicioId: emergencia.servicioId })
-      .then((r) => { if (mounted) setInsumos(r ?? []); })
-      .catch(() => { if (mounted) setInsumos([]); })
-      .finally(() => { if (mounted) setLoadingInsumos(false); });
-    return () => { mounted = false; };
-  }, [emergencia.servicioId]);
-
   useEffect(() => {
     const el = document.createElement("style");
     el.id = "srm-print-css";
@@ -757,11 +741,7 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTe
 
           <div>
             <SectionHeading>Insumos Utilizados</SectionHeading>
-            {loadingInsumos ? (
-              <div className="flex items-center gap-2 text-[13px]" style={{ color: "var(--text-2)" }}>
-                <Loader2 className="w-4 h-4 animate-spin" /> Cargando insumos…
-              </div>
-            ) : insumos.length === 0 ? (
+            {(emergencia.insumosUtilizados ?? []).length === 0 ? (
               <p className="text-[13px]" style={{ color: "var(--text-2)" }}>No se registraron insumos utilizados.</p>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
@@ -773,9 +753,9 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTe
                     </tr>
                   </thead>
                   <tbody>
-                    {insumos.map((ins) => (
-                      <tr key={ins.itemId} className="border-t border-[var(--divider)]">
-                        <td className="px-3 py-2" style={{ color: "var(--text-1)" }}>{ins.itemNombre}</td>
+                    {(emergencia.insumosUtilizados ?? []).map((ins) => (
+                      <tr key={ins.insumoId} className="border-t border-[var(--divider)]">
+                        <td className="px-3 py-2" style={{ color: "var(--text-1)" }}>{ins.nombre}</td>
                         <td className="px-3 py-2 text-right font-semibold" style={{ color: "var(--text-2)" }}>{ins.cantidad}</td>
                       </tr>
                     ))}

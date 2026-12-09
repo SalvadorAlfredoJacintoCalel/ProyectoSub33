@@ -1,8 +1,9 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Search, RotateCcw } from "lucide-react";
+import { Download, Search, RotateCcw, Lock } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { useAuth } from "@/context/AuthContext";
+import { usePermisos } from "@/hooks/usePermisos";
 import logoIzquierdo from "@/imports/image-1.png";
 import logoDerecho from "@/imports/image-2.png";
 import { PrintSheet } from "@/app/components/print/PrintSheet";
@@ -158,6 +159,7 @@ const labelStyle: React.CSSProperties = {
 
 export function ReportesPage() {
   const { user } = useAuth();
+  const { reportes: permisosReportes, isAdmin } = usePermisos();
   const [modulo, setModulo] = useState<ModuloId>("personal");
   const [busqueda, setBusqueda] = useState("");
   const [desde, setDesde] = useState("");
@@ -530,6 +532,26 @@ export function ReportesPage() {
     }
   };
 
+  if (!isAdmin && !permisosReportes.ver) {
+    return (
+      <div style={{ minHeight: "100vh", background: "var(--bg-page)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+        <div style={{ background: "var(--bg-card)", borderRadius: 24, padding: "48px 40px", textAlign: "center", maxWidth: 400, width: "100%", boxShadow: "var(--shadow)", border: "1px solid var(--border)" }}>
+          <div style={{ width: 72, height: 72, borderRadius: "50%", background: "var(--brand-100)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 20px" }}>
+            <Lock size={34} color="var(--red)" />
+          </div>
+          <h2 style={{ fontFamily: "Manrope, sans-serif", fontWeight: 800, fontSize: 22, color: "var(--text-1)", margin: "0 0 10px" }}>
+            Acceso Restringido
+          </h2>
+          <p style={{ fontFamily: "Inter, sans-serif", fontSize: 14, color: "var(--text-2)", lineHeight: 1.6, margin: 0 }}>
+            No tienes permiso para ver el módulo de Reportes.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const puedeImprimir = isAdmin || permisosReportes.imprimir;
+
   return (
     <div className="flex-1 flex flex-col gap-4 overflow-y-auto px-4 py-6 sm:px-8 lg:px-10 animate-page-enter">
       <div className="flex items-start justify-between gap-3">
@@ -666,7 +688,7 @@ export function ReportesPage() {
             <Button variant="outline" size="sm" onClick={resetFiltros}>
               <RotateCcw size={14} /> Limpiar
             </Button>
-            {modulo === "emergencias" && (
+            {modulo === "emergencias" && puedeImprimir && (
               <Button
                 variant="brand-outline"
                 size="sm"
@@ -676,14 +698,16 @@ export function ReportesPage() {
                 <Download size={15} /> {pdfGenerando ? "Generando..." : "Descargar PDF"}
               </Button>
             )}
-            <PrintFlow
-              key={modulo}
-              orientation="landscape"
-              renderSheet={renderHoja}
-              buttonVariant="brand"
-              label="Imprimir"
-              disabled={loading || (modulo !== "emergencias" && filas.length === 0)}
-            />
+            {puedeImprimir && (
+              <PrintFlow
+                key={modulo}
+                orientation="landscape"
+                renderSheet={renderHoja}
+                buttonVariant="brand"
+                label="Imprimir"
+                disabled={loading || (modulo !== "emergencias" && filas.length === 0)}
+              />
+            )}
           </div>
         </div>
       </div>

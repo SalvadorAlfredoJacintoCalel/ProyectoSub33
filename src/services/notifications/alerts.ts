@@ -1,5 +1,4 @@
 import { listDraftsForUser } from "@/services/drafts/draftRegistry";
-import { inventarioService } from "@/services/inventarioService";
 import { vehiculosService } from "@/services/vehiculosService";
 import { notificacionesService } from "@/services/notificacionesService";
 
@@ -11,7 +10,8 @@ export type AlertKind =
   | "vehiculo-fuera-servicio"
   | "vehiculo-servicio-proximo"
   | "mantenimiento-asignado"
-  | "mantenimiento-aceptado";
+  | "mantenimiento-aceptado"
+  | "notificacion";
 
 export interface AlertItem {
   id: string;
@@ -122,6 +122,7 @@ const KIND_LABEL: Record<AlertKind, string> = {
   "vehiculo-servicio-proximo": "servicios próximos o vencidos",
   "mantenimiento-asignado": "servicios asignados",
   "mantenimiento-aceptado": "tareas aceptadas",
+  notificacion: "notificaciones",
 };
 
 export function summarizeNovelties(novelties: AlertItem[]): string {
@@ -146,6 +147,19 @@ function vehiculoLabel(v: { noUnidad?: string | null; codigo?: string | null; ma
   return `${v.marca} ${v.modelo}`;
 }
 
+function navForNotif(tipo: string): { nav: string; module?: string } {
+  const t = (tipo || "").toLowerCase();
+  if (t.includes("solicitud")) return { nav: "seguridad" };
+  if (t.includes("emergencia")) return { nav: "emergencias", module: "emergencias" };
+  if (t.includes("inventario") || t.includes("insumo") || t.includes("stock")) {
+    return { nav: "inventario", module: "inventario" };
+  }
+  if (t.includes("donacion")) return { nav: "donaciones", module: "donaciones" };
+  if (t.includes("finanza") || t.includes("ingreso") || t.includes("gasto")) return { nav: "finanzas" };
+  if (t.includes("personal")) return { nav: "personal", module: "personal" };
+  return { nav: "vehiculos", module: "vehiculos" };
+}
+
 export async function fetchAlerts(username?: string | null): Promise<AlertItem[]> {
   const alerts: AlertItem[] = [];
 
@@ -164,47 +178,6 @@ export async function fetchAlerts(username?: string | null): Promise<AlertItem[]
       module: d.module,
       key: d.key,
     });
-  }
-
-  try {
-    const [agotados, bajos] = await Promise.all([
-      inventarioService.getItems({ pagina: 1, tamanio: 20, stockStatus: "agotado" }),
-      inventarioService.getItems({ pagina: 1, tamanio: 20, stockStatus: "bajo" }),
-    ]);
-
-    for (const it of agotados.items) {
-      alerts.push({
-        id: `stock-agotado:${it.itemId}`,
-        kind: "stock-agotado",
-        scope: "global",
-        signature: String(it.stockActual),
-        dot: "var(--red)",
-        title: it.nombre,
-        body: "Stock agotado",
-        time: "",
-        nav: "inventario",
-        module: "inventario",
-        key: "inventario.stock.agotado",
-      });
-    }
-
-    for (const it of bajos.items) {
-      alerts.push({
-        id: `stock-bajo:${it.itemId}`,
-        kind: "stock-bajo",
-        scope: "global",
-        signature: String(it.stockActual),
-        dot: "var(--warning-700)",
-        title: it.nombre,
-        body: `Stock bajo (${it.stockActual} ${it.unidadMedida || ""})`,
-        time: "",
-        nav: "inventario",
-        module: "inventario",
-        key: "inventario.stock.bajo",
-      });
-    }
-  } catch {
-    /* inventory offline */
   }
 
   try {
@@ -291,7 +264,24 @@ export async function fetchAlerts(username?: string | null): Promise<AlertItem[]
           time: fmtTime(new Date(n.createdAt).getTime()),
           nav: "vehiculos",
         });
+        continue;
       }
+
+      // Fallback: cualquier otra notificación no leída también aparece en la
+      // campana hasta que sea confirmada o atendida.
+      const destino = navForNotif(n.tipo);
+      alerts.push({
+        id: `notif:${n.notificacionId}`,
+        kind: "notificacion",
+        scope: "user",
+        signature: String(n.notificacionId),
+        dot: "var(--brand-600)",
+        title: n.titulo,
+        body: n.mensaje,
+        time: fmtTime(new Date(n.createdAt).getTime()),
+        nav: destino.nav,
+        module: destino.module,
+      });
     }
   } catch {
     /* notifications offline */

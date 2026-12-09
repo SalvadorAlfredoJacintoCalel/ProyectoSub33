@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardList, RefreshCw, Wrench } from "lucide-react";
+import { ClipboardList, Eye, Printer, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { useDataChanged } from "@/hooks/useDataChanged";
-import { useAlert } from "@/app/components/ui/AlertSystem";
 import { vehiculosService } from "@/services/vehiculosService";
 import { formatFechaCorta } from "@/app/pages/Inventario/components/format";
 import type { AsignacionMantenimiento, EstadoAsignacion } from "@/types/vehiculos";
@@ -11,6 +10,8 @@ import type { AsignacionMantenimiento, EstadoAsignacion } from "@/types/vehiculo
 interface Props {
   onVerMantenimiento: (vehiculoId: number, mantenimientoId: number) => void;
   onRegistrar: (vehiculoId: number) => void;
+  onVerDetalle: (asignacion: AsignacionMantenimiento) => void;
+  onImprimir: (asignacion: AsignacionMantenimiento) => void;
 }
 
 const ESTADO_COLOR: Record<EstadoAsignacion, { fg: string; bg: string }> = {
@@ -27,8 +28,7 @@ function hora(iso?: string | null): string {
   return d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
 }
 
-export function AsignacionesTab({ onVerMantenimiento, onRegistrar }: Props) {
-  const { toast } = useAlert();
+export function AsignacionesTab({ onVerMantenimiento, onRegistrar, onVerDetalle, onImprimir }: Props) {
   const [items, setItems] = useState<AsignacionMantenimiento[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -113,21 +113,28 @@ export function AsignacionesTab({ onVerMantenimiento, onRegistrar }: Props) {
     {
       key: "acciones",
       header: "Acciones",
-      cell: (a) =>
-        a.mantenimientoId ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onVerMantenimiento(a.vehiculoId, a.mantenimientoId!)}
-          >
-            Ver mantenimiento
+      cell: (a) => (
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => onVerDetalle(a)}>
+            <Eye size={14} />
+            Ver detalle
           </Button>
-        ) : (
-          <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a.vehiculoId)}>
-            <Wrench size={14} />
-            Registrar
+          <Button size="sm" variant="outline" onClick={() => onImprimir(a)}>
+            <Printer size={14} />
+            Imprimir
           </Button>
-        ),
+          {a.mantenimientoId ? (
+            <Button size="sm" variant="outline" onClick={() => onVerMantenimiento(a.vehiculoId, a.mantenimientoId!)}>
+              Ver hoja
+            </Button>
+          ) : (
+            <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a.vehiculoId)}>
+              <Wrench size={14} />
+              Registrar
+            </Button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -150,13 +157,6 @@ export function AsignacionesTab({ onVerMantenimiento, onRegistrar }: Props) {
         emptyIcon={ClipboardList}
         emptyTitle="Sin asignaciones"
         emptyDescription="Usa «Asignar unidad a servicio» para crear la primera tarea."
-        onRowClick={(a) => {
-          if (a.mantenimientoId) {
-            onVerMantenimiento(a.vehiculoId, a.mantenimientoId);
-          } else {
-            toast.info("Esta tarea aún no tiene hoja de mantenimiento vinculada.");
-          }
-        }}
       />
     </div>
   );

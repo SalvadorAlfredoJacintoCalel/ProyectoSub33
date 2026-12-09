@@ -16,11 +16,10 @@ import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
 import { useEmergencias } from "@/hooks/useEmergencias";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
-import { inventarioService } from "@/services/inventarioService";
 import { vehiculosService } from "@/services/vehiculosService";
 import { emergenciaService } from "@/services/emergenciaService";
+import { getInsumos, type InsumoCatalogo } from "@/services/configuracionService";
 import type { PersonalAsignado } from "@/types/emergencia";
-import type { InventarioItem } from "@/types/inventario";
 import type { Vehiculo } from "@/types/vehiculos";
 
 type Mode = "create" | "edit";
@@ -133,7 +132,7 @@ interface EmergenciaDraft {
   personalSeleccionado: PersonalSel[];
   resumen: string;
   fecha: string;
-  insumos: { itemId: number; cantidad: number }[];
+  insumos: { insumoId: number; cantidad: number }[];
 }
 
 export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props) {
@@ -173,8 +172,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   const [personalParaAgregar, setPersonalParaAgregar] = useState("");
   const [resumen, setResumen] = useState("");
   const [fecha, setFecha] = useState(() => guatemalaTodayISO());
-  const [insumos, setInsumos] = useState<{ itemId: number; cantidad: number }[]>([]);
-  const [itemsDisponibles, setItemsDisponibles] = useState<InventarioItem[]>([]);
+  const [insumos, setInsumos] = useState<{ insumoId: number; cantidad: number }[]>([]);
+  const [itemsDisponibles, setItemsDisponibles] = useState<InsumoCatalogo[]>([]);
 
   const [errors, setErrors] = useState<Record<string, boolean>>({});
   const [personalMsg, setPersonalMsg] = useState("");
@@ -356,12 +355,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             if (mounted) setVehiculoAnexo(anexo);
           }
 
-          const ins = await inventarioService
-            .getServicioInsumos({ servicioId: serviceId })
-            .catch((error) => {
-              console.error("Error cargando insumos del servicio:", error);
-              return [];
-            });
+          const ins = em.insumosUtilizados ?? [];
           if (!mounted) return;
 
           const serverDraft: EmergenciaDraft = {
@@ -401,7 +395,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
             })),
             resumen: em.resumen ?? "",
             fecha: em.fecha ? em.fecha.split("T")[0] : guatemalaTodayISO(),
-            insumos: (ins ?? []).map((x) => ({ itemId: x.itemId, cantidad: x.cantidad })),
+            insumos: (ins ?? []).map((x) => ({ insumoId: x.insumoId, cantidad: x.cantidad })),
           };
 
           setBaselineDraft(serverDraft);
@@ -428,11 +422,10 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
 
   useEffect(() => {
     let mounted = true;
-    inventarioService
-      .getItems({ pagina: 1, tamanio: 200 })
+    getInsumos()
       .then((r) => {
         if (mounted) {
-          setItemsDisponibles(r.items);
+          setItemsDisponibles(r ?? []);
           setItemsReady(true);
         }
       })
@@ -501,22 +494,15 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       cambios.push("se quitaron bomberos que ya no están disponibles");
     }
 
-    const insumosValidos = corregido.insumos
-      .map((ins) => {
-        const item = itemsDisponibles.find((x) => x.itemId === ins.itemId);
-        if (!item || item.stockActual <= 0) return null;
-        const cantidad = Math.min(ins.cantidad, item.stockActual);
-        return cantidad !== ins.cantidad ? { ...ins, cantidad } : ins;
-      })
-      .filter((ins): ins is { itemId: number; cantidad: number } => ins !== null);
+    const insumosValidos = corregido.insumos.filter((ins) =>
+      itemsDisponibles.some((x) => x.id === ins.insumoId)
+    );
 
-    const insumosCambiaron =
-      insumosValidos.length !== corregido.insumos.length ||
-      insumosValidos.some((ins, i) => ins.cantidad !== corregido.insumos[i]?.cantidad);
+    const insumosCambiaron = insumosValidos.length !== corregido.insumos.length;
     if (insumosCambiaron) {
       corregido.insumos = insumosValidos;
       camposInvalidos.insumos = true;
-      cambios.push("se ajustaron insumos sin stock suficiente");
+      cambios.push("se quitaron insumos que ya no existen");
     }
 
     if (cambios.length === 0) return;
@@ -784,7 +770,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       const [vehiculosFresh, personalFresh, itemsFresh] = await Promise.all([
         emergenciaService.getVehiculosDisponibles(),
         emergenciaService.getPersonalDisponible(),
-        inventarioService.getItems({ pagina: 1, tamanio: 200 }).then((r) => r.items),
+        getInsumos(),
       ]);
 
       const erroresFrescos: Record<string, boolean> = {};
@@ -809,15 +795,11 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       }
 
       const insumoInvalido = insumos.find((ins) => {
-        const item = itemsFresh.find((x) => x.itemId === ins.itemId);
-        return !item || item.stockActual < ins.cantidad;
+        return ins.insumoId > 0 && !itemsFresh.some((x) => x.id === ins.insumoId);
       });
       if (insumoInvalido) {
         erroresFrescos.insumos = true;
-        const item = itemsFresh.find((x) => x.itemId === insumoInvalido.itemId);
-        toast.warning(
-          `El insumo ${item?.nombre ?? `#${insumoInvalido.itemId}`} no tiene stock suficiente. Ajusta la cantidad.`
-        );
+        toast.warning("Uno de los insumos seleccionados ya no existe. Quítalo del detalle.");
       }
 
       if (Object.keys(erroresFrescos).length > 0) {
@@ -866,8 +848,8 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
         },
         resumen: resumen || undefined,
         insumosUtilizados: insumos
-          .filter((i) => i.itemId > 0 && i.cantidad > 0)
-          .map((i) => ({ itemId: i.itemId, cantidad: i.cantidad })),
+          .filter((i) => i.insumoId > 0 && i.cantidad > 0)
+          .map((i) => ({ insumoId: i.insumoId, cantidad: i.cantidad })),
       };
 
       if (isEdit && serviceId) {
@@ -1776,16 +1758,16 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
               {insumos.map((ins, i) => (
                 <div key={i} style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <select
-                    value={ins.itemId}
+                    value={ins.insumoId}
                     onChange={(e) =>
-                      setInsumos(insumos.map((x, j) => (j === i ? { ...x, itemId: Number(e.target.value) } : x)))
+                      setInsumos(insumos.map((x, j) => (j === i ? { ...x, insumoId: Number(e.target.value) } : x)))
                     }
                     style={{ ...selectBase, flex: 1 }}
                   >
                     <option value={0}>Seleccionar insumo...</option>
                     {itemsDisponibles.map((it) => (
-                      <option key={it.itemId} value={it.itemId}>
-                        {it.nombre} (stock: {it.stockActual})
+                      <option key={it.id} value={it.id}>
+                        {it.nombre} (disponible: {it.cantidadDisponible})
                       </option>
                     ))}
                   </select>
@@ -1823,7 +1805,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
                 </div>
               ))}
               <button
-                onClick={() => setInsumos([...insumos, { itemId: 0, cantidad: 1 }])}
+                onClick={() => setInsumos([...insumos, { insumoId: 0, cantidad: 1 }])}
                 style={{
                   background: "none",
                   border: "1px dashed var(--border)",

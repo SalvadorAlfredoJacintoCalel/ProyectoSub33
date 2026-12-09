@@ -44,15 +44,12 @@ function fechaImpresion(): string {
 
 export function PrintSheet({
   titulo,
-  filtros,
   impresoPor,
   columnas,
   filas,
-  totalRegistros,
   size = "letter",
   orientation = "landscape",
   firmas,
-  showTotalRegistros = true,
   footerText,
 }: PrintSheetProps) {
   const cellPadding = "6px 7px";
@@ -94,11 +91,7 @@ export function PrintSheet({
         <h2 style={{ margin: "14px 0 0", fontSize: "17px", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em" }}>{titulo}</h2>
 
         <div style={{ marginTop: "8px", fontSize: "12.5px", color: "#222" }}>
-          {filtros ? <div><strong>Filtros:</strong> {filtros}</div> : null}
-          {showTotalRegistros && (
-            <div style={{ marginTop: filtros ? "2px" : 0 }}><strong>Total registros:</strong> {totalRegistros}</div>
-          )}
-          <div style={{ marginTop: filtros || showTotalRegistros ? "2px" : 0 }}><strong>Impreso por:</strong> {impresoPor} · <strong>Fecha de impresión:</strong> {fechaImpresion()}</div>
+          <div><strong>Impreso por:</strong> {impresoPor} · <strong>Fecha de impresión:</strong> {fechaImpresion()}</div>
         </div>
 
         <table className="excel-table" style={{ marginTop: "10px" }}>
@@ -127,7 +120,7 @@ export function PrintSheet({
         )}
 
         <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "6px", fontSize: "11px", color: "#444" }}>
-          {footerText ?? `SUBESTACIÓN 33 · Documento generado desde el sistema · ${fechaImpresion()}`}
+          {footerText ?? "Subestación 33, San Lucas Tolimán - Sololá"}
         </footer>
       </div>
     </>

@@ -37,7 +37,7 @@ public class EmergenciaCreateDto
 
 public class InsumoEmergenciaDto
 {
-    public int ItemId { get; set; }
+    public int InsumoId { get; set; }
     public int Cantidad { get; set; }
 }
 

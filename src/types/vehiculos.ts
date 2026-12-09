@@ -85,6 +85,21 @@ export interface AsignacionMantenimiento {
   completadaEn?: string | null;
   estado: EstadoAsignacion;
   createdAt?: string | null;
+  mantenimientoTipo?: string | null;
+  mantenimientoFechaIngreso?: string | null;
+  mantenimientoFechaRetorno?: string | null;
+  mantenimientoTallerNombre?: string | null;
+  mantenimientoKilometraje?: number | null;
+  mantenimientoKilometrajeProximoServicio?: number | null;
+  mantenimientoFechaSiguiente?: string | null;
+  mantenimientoTipoAceite?: string | null;
+  mantenimientoCosto?: number | null;
+  mantenimientoDescripcion?: string | null;
+  mantenimientoRecomendaciones?: string | null;
+  mantenimientoPilotoPermanente?: string | null;
+  mantenimientoPilotoVoluntario?: string | null;
+  mantenimientoHorarioTurno?: string | null;
+  mantenimientoEstado?: string | null;
 }
 
 export interface VehiculoMantenimientoCreate {

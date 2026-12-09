@@ -32,6 +32,7 @@ import { vehiculosService } from "@/services/vehiculosService";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import { usePrintList } from "@/app/components/print/usePrintList";
 import type {
+  AsignacionMantenimiento,
   AsignarMantenimiento,
   EstadoOperativo,
   Vehiculo,
@@ -50,6 +51,8 @@ import { AsignarMantenimientoModal } from "./components/AsignarMantenimientoModa
 import { MantenimientoPrintModal } from "./components/MantenimientoPrintModal";
 import { AceptarAsignacionModal } from "./components/AceptarAsignacionModal";
 import { AsignacionesTab } from "./components/AsignacionesTab";
+import { DetalleAsignacionModal } from "./components/DetalleAsignacionModal";
+import { AsignacionPrintModal } from "./components/AsignacionPrintModal";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { CARD_STYLE, ESTADOS_OPERATIVOS } from "./components/vehiculoHelpers";
 
@@ -94,6 +97,8 @@ export function VehiculosPage() {
   const [activeTab, setActiveTab] = useState("flota");
   const [kpiFiltro, setKpiFiltro] = useState<KpiFiltro | null>(null);
   const [printTarget, setPrintTarget] = useState<{ vehiculo: Vehiculo; mantenimiento: VehiculoMantenimiento } | null>(null);
+  const [detalleAsignacion, setDetalleAsignacion] = useState<AsignacionMantenimiento | null>(null);
+  const [printAsignacion, setPrintAsignacion] = useState<AsignacionMantenimiento | null>(null);
 
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
@@ -616,6 +621,8 @@ export function VehiculosPage() {
                   void verMantenimientoAsignacion(vehiculoId, mantenimientoId)
                 }
                 onRegistrar={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
+                onVerDetalle={(a) => setDetalleAsignacion(a)}
+                onImprimir={(a) => setPrintAsignacion(a)}
               />
             ),
           },
@@ -754,6 +761,14 @@ export function VehiculosPage() {
         onAceptada={() => {
           void cargarStats();
         }}
+      />
+
+      <DetalleAsignacionModal asignacion={detalleAsignacion} onClose={() => setDetalleAsignacion(null)} />
+
+      <AsignacionPrintModal
+        open={Boolean(printAsignacion)}
+        onClose={() => setPrintAsignacion(null)}
+        asignacion={printAsignacion}
       />
 
       <PrintSheetHost
