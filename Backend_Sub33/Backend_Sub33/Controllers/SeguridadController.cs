@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Dapper;
 using System.Data;
+using System.Security.Claims;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Seguridad;
@@ -24,6 +25,16 @@ public class SeguridadController : ControllerBase
         _logger = logger;
     }
 
+    // El rol Admin conserva acceso total. Se revisan tanto el claim mapeado por
+    // JwtBearer (ClaimTypes.Role) como variantes "role"/"roles" por robustez.
+    private bool EsAdmin()
+    {
+        if (User.IsInRole("Admin")) return true;
+        return User.Claims.Any(c =>
+            (c.Type == ClaimTypes.Role || c.Type == "role" || c.Type == "roles") &&
+            string.Equals(c.Value, "Admin", StringComparison.OrdinalIgnoreCase));
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     //  MÓDULOS — visibilidad de los módulos en el menú (sidebar)
     // ═══════════════════════════════════════════════════════════════════════
@@ -39,13 +50,36 @@ public class SeguridadController : ControllerBase
             return Unauthorized(new { mensaje = "Usuario no autenticado" });
         }
 
-        // Los módulos visibles son la unión de:
-        // 1. módulos explícitos del usuario (usuario_modulos),
-        // 2. módulos heredados de sus roles (rol_modulo) y
-        // 3. módulos implicados por sus permisos efectivos (rol + usuario).
-        // Así, al otorgar un permiso en la matriz, el módulo aparece automáticamente.
-        var modulos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Admin conserva acceso total a todos los módulos.
+        if (EsAdmin())
+        {
+            var todos = await _context.CatModulos
+                .AsNoTracking()
+                .Select(m => m.CodigoModulo)
+                .ToListAsync();
+            return Ok(todos.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        }
 
+        // Regla general: si el usuario tiene configuración personalizada de permisos
+        // (usuario_permisos), los módulos visibles son EXACTAMENTE los derivados de
+        // esa selección. No se mezclan ni se re-inyectan los módulos del rol que el
+        // administrador le desmarcó.
+        var modulosPorPermisosUsuario = await _context.UsuarioPermisos
+            .Where(up => up.UsuarioId == usuarioId)
+            .Select(up => up.Permiso.Modulo.CodigoModulo)
+            .Distinct()
+            .ToListAsync();
+
+        if (modulosPorPermisosUsuario.Count > 0)
+        {
+            return Ok(modulosPorPermisosUsuario
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList());
+        }
+
+        // Sin configuración personalizada: módulos del rol (explícitos + derivados de
+        // sus permisos) y módulos explícitos asignados al usuario.
         var usuarioModulos = await _context.UsuarioModulos
             .Where(um => um.UsuarioId == usuarioId)
             .Select(um => um.Modulo.CodigoModulo)
@@ -57,19 +91,14 @@ public class SeguridadController : ControllerBase
             .Distinct()
             .ToListAsync();
 
-        var modulosPorPermisosUsuario = await _context.UsuarioPermisos
-            .Where(up => up.UsuarioId == usuarioId)
-            .Select(up => up.Permiso.Modulo.CodigoModulo)
-            .Distinct()
-            .ToListAsync();
-
         var modulosPorPermisosRol = await _context.RolPermisos
             .Where(rp => rp.Rol.UsuarioRoles.Any(ur => ur.UsuarioId == usuarioId))
             .Select(rp => rp.Permiso.Modulo.CodigoModulo)
             .Distinct()
             .ToListAsync();
 
-        foreach (var m in usuarioModulos.Concat(rolModulos).Concat(modulosPorPermisosUsuario).Concat(modulosPorPermisosRol))
+        var modulos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in usuarioModulos.Concat(rolModulos).Concat(modulosPorPermisosRol))
         {
             if (!string.IsNullOrWhiteSpace(m))
             {
@@ -237,6 +266,16 @@ public class SeguridadController : ControllerBase
         if (string.IsNullOrEmpty(usuarioIdClaim) || !Guid.TryParse(usuarioIdClaim, out var usuarioId))
         {
             return Unauthorized(new { mensaje = "Usuario no autenticado" });
+        }
+
+        // Admin conserva acceso total: devuelve todos los permisos del catálogo.
+        if (EsAdmin())
+        {
+            var todos = await _context.Permisos
+                .AsNoTracking()
+                .Select(p => p.Codigo)
+                .ToListAsync();
+            return Ok(todos);
         }
 
         // Si el usuario tiene una selección explícita (usuario_permisos), se

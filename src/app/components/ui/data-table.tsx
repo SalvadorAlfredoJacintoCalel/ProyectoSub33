@@ -61,6 +61,23 @@ function accessValue<T>(row: T, key: string): unknown {
   return (row as Record<string, unknown>)[key];
 }
 
+function isEmptyNode(node: React.ReactNode): boolean {
+  if (node === null || node === undefined || node === false || node === true) return true;
+  if (typeof node === "string") return node.trim() === "";
+  if (typeof node === "number") return false;
+  if (Array.isArray(node)) return node.every(isEmptyNode);
+  if (React.isValidElement(node)) {
+    const children = (node.props as { children?: React.ReactNode }).children;
+    return isEmptyNode(children);
+  }
+  return false;
+}
+
+function isActionsColumn(header: string): boolean {
+  const h = (header ?? "").trim().toLowerCase();
+  return h === "acciones" || h === "";
+}
+
 export function DataTable<T>({
   columns,
   data = [],
@@ -308,35 +325,46 @@ export function DataTable<T>({
         ) : rows.length === 0 ? (
           <EmptyState icon={emptyIcon} title={emptyTitle} description={emptyDescription} action={emptyAction} />
         ) : (
-          rows.map((row) => (
-            <div
-              key={getRowKey(row)}
-              className="rounded-xl border p-3"
-              style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}
-              onClick={() => onRowClick?.(row)}
-            >
-              {columns.map((col) => (
-                <div key={col.key} className="flex items-start justify-between gap-3 py-1 text-sm">
-                  <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>
-                    {col.header}
-                  </span>
-                  <span className="text-right" style={{ color: "var(--text-1)" }}>
-                    {col.cell(row)}
-                  </span>
-                </div>
-              ))}
-              {selectable && (
-                <div className="pt-2" onClick={(e) => e.stopPropagation()}>
-                  <input
-                    type="checkbox"
-                    checked={selectedKeys?.has(getRowKey(row)) ?? false}
-                    onChange={() => toggleRow(getRowKey(row))}
-                    className="h-4 w-4 cursor-pointer accent-[var(--brand-600)]"
-                  />
-                </div>
-              )}
-            </div>
-          ))
+          rows.map((row) => {
+            const rowKey = getRowKey(row);
+            return (
+              <div
+                key={rowKey}
+                className="rounded-xl border p-3"
+                style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}
+                onClick={() => onRowClick?.(row)}
+              >
+                {columns.map((col) => {
+                  const content = col.cell(row);
+                  // Oculta por completo la fila ACCIONES cuando el usuario no tiene
+                  // acciones disponibles (celda vacía) para esa fila.
+                  if (isActionsColumn(col.header) && isEmptyNode(content)) {
+                    return null;
+                  }
+                  return (
+                    <div key={col.key} className="flex items-start justify-between gap-3 py-1 text-sm">
+                      <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>
+                        {col.header}
+                      </span>
+                      <span className="min-w-0 break-words text-right" style={{ color: "var(--text-1)" }}>
+                        {content}
+                      </span>
+                    </div>
+                  );
+                })}
+                {selectable && (
+                  <div className="pt-2" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={selectedKeys?.has(rowKey) ?? false}
+                      onChange={() => toggleRow(rowKey)}
+                      className="h-4 w-4 cursor-pointer accent-[var(--brand-600)]"
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 

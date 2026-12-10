@@ -165,7 +165,7 @@ export function usePermisos() {
   };
 
   const inventario: PermisosInventario = {
-    ver: veModulo("inventario"),
+    ver: tiene("inventario.ver"),
     registrarUsoServicio: tiene("inventario.registrar-uso-servicio"),
     crear: tiene("inventario.crear"),
     editar: tiene("inventario.editar"),
@@ -176,7 +176,7 @@ export function usePermisos() {
   };
 
   const vehiculos: PermisosVehiculos = {
-    ver: veModulo("vehiculos"),
+    ver: tiene("vehiculos.ver"),
     registrarCupones: tiene("vehiculos.registrar-cupones"),
     crud: tiene("vehiculos.crear") && tiene("vehiculos.editar"),
     estadoOperativo: tiene("vehiculos.estado-operativo"),
@@ -191,7 +191,7 @@ export function usePermisos() {
   };
 
   const donaciones: PermisosDonaciones = {
-    ver: veModulo("donaciones"),
+    ver: tiene("donaciones.ver"),
     registrar: tiene("donaciones.registrar"),
     editar: tiene("donaciones.editar"),
     cambiarEstado: tiene("donaciones.cambiar-estado"),
@@ -203,7 +203,7 @@ export function usePermisos() {
     !!currentUserId && !!formuladoPorId && currentUserId === formuladoPorId;
 
   const emergencias: PermisosEmergencias = {
-    ver: veModulo("emergencias"),
+    ver: tiene("emergencias.ver"),
     crear: tiene("emergencias.crear"),
     editarPropia: (formuladoPorId) =>
       isAdmin || (tiene("emergencias.editar") && esPropia(formuladoPorId)),

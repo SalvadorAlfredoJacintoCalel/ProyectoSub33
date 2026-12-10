@@ -166,7 +166,7 @@ export function DateFilterInput({
 
       {open && (
         <div
-          className={`absolute top-full z-50 mt-1 w-[286px] rounded-xl border p-3 shadow-xl ${align === "right" ? "right-0" : "left-0"}`}
+          className={`absolute top-full z-50 mt-1 w-[286px] max-w-[calc(100vw-2rem)] rounded-xl border p-3 shadow-xl right-0 ${align === "right" ? "sm:right-0 sm:left-auto" : "sm:left-0 sm:right-auto"}`}
           style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}
         >
           <div className="mb-2 flex items-center gap-1">

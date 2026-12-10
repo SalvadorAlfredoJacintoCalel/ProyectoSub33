@@ -45,6 +45,7 @@ import {
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { useIdleLogout } from "@/hooks/useIdleLogout";
 import { useDataChanged } from "@/hooks/useDataChanged";
+import { usePermisos } from "@/hooks/usePermisos";
 import { AlertProvider } from "@/app/components/ui/AlertContext";
 import { subirFoto } from "@/services/authService";
 import { dashboardService } from "@/services/dashboardService";
@@ -159,7 +160,8 @@ function QuickCard({ Icon, label, sub, onClick }: { Icon: ElementType; label: st
 // ─── Inner App Content ──────────────────────────────────────────────────────────
 
 function AppContent() {
-  const { loggedIn, user, role, role: userRole, modulos, login, logout } = useAuth();
+  const { loggedIn, user, role, role: userRole, login, logout } = useAuth();
+  const permisos = usePermisos();
   const { isDrawerOpen, isModalOpen } = useLayout();
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof localStorage === "undefined") return false;
@@ -190,7 +192,47 @@ function AppContent() {
 
   const sidebarW = sidebarCollapsed ? 72 : 256;
   const effectiveCollapsed = sidebarCollapsed && !isMobile;
-  const navItems = ALL_NAV.filter(n => n.id === "bienvenida" || n.id === "analytics" || modulos.includes(n.id));
+
+  // Para usuarios no Admin, cada módulo se muestra/oculta según su permiso
+  // granular `<modulo>.ver`. Personal y Configuración no tienen `.ver` en el
+  // catálogo, por lo que usan la visibilidad de módulo (que ya respeta la
+  // selección personalizada de permisos en el backend).
+  const puedeVerModulo = useCallback((id: string): boolean => {
+    switch (id) {
+      case "bienvenida":
+      case "analytics":
+        return true;
+      case "emergencias":
+        return permisos.emergencias.ver;
+      case "inventario":
+        return permisos.inventario.ver;
+      case "vehiculos":
+        return permisos.vehiculos.ver;
+      case "finanzas":
+        return permisos.finanzas.ver;
+      case "donaciones":
+        return permisos.donaciones.ver;
+      case "personal":
+        return permisos.personal.ver;
+      case "reportes":
+        return permisos.reportes.ver;
+      case "seguridad":
+        return permisos.seguridad.ver;
+      default:
+        return false;
+    }
+  }, [
+    permisos.emergencias.ver,
+    permisos.inventario.ver,
+    permisos.vehiculos.ver,
+    permisos.finanzas.ver,
+    permisos.donaciones.ver,
+    permisos.personal.ver,
+    permisos.reportes.ver,
+    permisos.seguridad.ver,
+  ]);
+
+  const navItems = ALL_NAV.filter(n => puedeVerModulo(n.id));
 
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const { toast } = useAlert();
@@ -237,7 +279,7 @@ function AppContent() {
     setAlerts((prev) => prev.filter((x) => x.id !== a.id));
     setNotifOpen(false);
     setProfileDropOpen(false);
-    if (a.nav && modulos.includes(a.nav)) setActiveNav(a.nav);
+    if (a.nav && puedeVerModulo(a.nav)) setActiveNav(a.nav);
     if (a.module && a.key) requestOpenDraft(a.module, a.key);
   }
 
@@ -252,7 +294,7 @@ function AppContent() {
   }
 
   function handleAvisoNavigate(nav: string, module?: string, key?: string) {
-    if (nav && modulos.includes(nav)) setActiveNav(nav);
+    if (nav && puedeVerModulo(nav)) setActiveNav(nav);
     if (module && key) requestOpenDraft(module, key);
   }
 
@@ -277,10 +319,10 @@ function AppContent() {
     return () => document.removeEventListener("mousedown", h);
   }, []);
 
-  // Guard active nav on modules change
+  // Guard active nav on modules/permissions change
   useEffect(() => {
-    if (activeNav !== "bienvenida" && activeNav !== "analytics" && !modulos.includes(activeNav)) setActiveNav("bienvenida");
-  }, [modulos, activeNav]);
+    if (!puedeVerModulo(activeNav)) setActiveNav("bienvenida");
+  }, [puedeVerModulo, activeNav]);
 
   // Lock body scroll when a drawer/modal is open
   useEffect(() => {
@@ -387,7 +429,7 @@ function AppContent() {
   }
 
   return (
-    <div className="flex min-h-screen" style={{ background: C.pageBg }}>
+    <div className="flex min-h-screen overflow-x-hidden" style={{ background: C.pageBg }}>
 
       {mobileSidebarOpen && (
         <button type="button" aria-label="Cerrar menú" onClick={() => setMobileSidebarOpen(false)}
@@ -469,12 +511,12 @@ function AppContent() {
       </motion.aside>
 
       {/* ════ MAIN ════ */}
-      <motion.div className="flex-1 flex flex-col min-w-0"
+      <motion.div className="flex-1 flex flex-col min-w-0 overflow-x-hidden"
         animate={{ marginLeft: isMobile ? 0 : sidebarW }}
         transition={{ type: "spring", stiffness: 300, damping: 30 }}>
 
         {/* ── Topbar ── */}
-        <motion.header className="h-16 shrink-0 flex items-center px-4 sm:px-6 md:px-8 sticky top-0 z-[var(--z-topbar)]"
+        <motion.header className="h-16 shrink-0 flex items-center px-4 sm:px-6 md:px-8 fixed md:sticky top-0 left-0 right-0 md:left-auto md:right-auto z-[var(--z-topbar)]"
           style={{ background: C.topbarBg, borderBottom: `1px solid ${C.topbarBorder}`, boxShadow: "var(--shadow-sm)" }}
           animate={{ opacity: isDrawerOpen || isModalOpen ? 0 : 1, y: isDrawerOpen || isModalOpen ? "-100%" : 0 }}
           transition={{ type: "spring", stiffness: 300, damping: 30 }}>
@@ -621,6 +663,9 @@ function AppContent() {
           </div>
         </motion.header>
 
+        {/* ── Contenido principal (bajo el Topbar fijo en móvil) ── */}
+        <main className="flex-1 flex flex-col min-w-0 overflow-x-hidden pt-16 md:pt-0 lg:pt-6">
+
         {/* ── Profile page overlay ── */}
         {profileOpen && (
           <ProfilePage
@@ -633,14 +678,14 @@ function AppContent() {
         )}
 
         {/* ── Module pages ── */}
-        {!profileOpen && activeNav === "emergencias" && <ModuleWrap><EmergenciasPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "inventario"  && <ModuleWrap><InventarioPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "vehiculos"   && <ModuleWrap><VehiculosPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "finanzas"    && <ModuleWrap><FinanzasPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "donaciones"  && <ModuleWrap><DonacionesPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "personal"    && <ModuleWrap><PersonalPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "reportes"    && <ModuleWrap><ReportesPage /></ModuleWrap>}
-        {!profileOpen && activeNav === "seguridad"   && <ModuleWrap><SeguridadPage userRole={userRole} /></ModuleWrap>}
+        {!profileOpen && activeNav === "emergencias" && puedeVerModulo("emergencias") && <ModuleWrap><EmergenciasPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "inventario"  && puedeVerModulo("inventario")  && <ModuleWrap><InventarioPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "vehiculos"   && puedeVerModulo("vehiculos")   && <ModuleWrap><VehiculosPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "finanzas"    && puedeVerModulo("finanzas")    && <ModuleWrap><FinanzasPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "donaciones"  && puedeVerModulo("donaciones")  && <ModuleWrap><DonacionesPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "personal"    && puedeVerModulo("personal")    && <ModuleWrap><PersonalPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "reportes"    && puedeVerModulo("reportes")    && <ModuleWrap><ReportesPage /></ModuleWrap>}
+        {!profileOpen && activeNav === "seguridad"   && puedeVerModulo("seguridad")   && <ModuleWrap><SeguridadPage userRole={userRole} /></ModuleWrap>}
 
         {/* ════ BIENVENIDA SCREEN ════ */}
         {!profileOpen && activeNav === "bienvenida" && (
@@ -675,14 +720,22 @@ function AppContent() {
             <div className="px-4 py-6 sm:px-8 sm:py-8 lg:px-12 flex flex-col gap-8">
 
               {/* Quick actions */}
-              <div>
-                <h2 className="font-bold text-[11px] tracking-widest uppercase mb-4" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>Acciones Rápidas</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="animate-slide-up-stagger stagger-1"><QuickCard Icon={Zap}     label="Registrar Servicio"   sub="Nuevo reporte de emergencia"     onClick={() => setActiveNav("emergencias")} /></div>
-                  <div className="animate-slide-up-stagger stagger-2"><QuickCard Icon={Package} label="Consultar Inventario"  sub="Equipos, insumos y medicamentos" onClick={() => setActiveNav("inventario")}  /></div>
-                  <div className="animate-slide-up-stagger stagger-3"><QuickCard Icon={Truck}   label="Ver Vehículos"         sub="Estado de flota y combustible"   onClick={() => setActiveNav("vehiculos")}   /></div>
+              {(puedeVerModulo("emergencias") || puedeVerModulo("inventario") || puedeVerModulo("vehiculos")) && (
+                <div>
+                  <h2 className="font-bold text-[11px] tracking-widest uppercase mb-4" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>Acciones Rápidas</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {puedeVerModulo("emergencias") && (
+                      <div className="animate-slide-up-stagger stagger-1"><QuickCard Icon={Zap}     label="Registrar Servicio"   sub="Nuevo reporte de emergencia"     onClick={() => setActiveNav("emergencias")} /></div>
+                    )}
+                    {puedeVerModulo("inventario") && (
+                      <div className="animate-slide-up-stagger stagger-2"><QuickCard Icon={Package} label="Consultar Inventario"  sub="Equipos, insumos y medicamentos" onClick={() => setActiveNav("inventario")}  /></div>
+                    )}
+                    {puedeVerModulo("vehiculos") && (
+                      <div className="animate-slide-up-stagger stagger-3"><QuickCard Icon={Truck}   label="Ver Vehículos"         sub="Estado de flota y combustible"   onClick={() => setActiveNav("vehiculos")}   /></div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
             </div>
 
@@ -881,6 +934,7 @@ function AppContent() {
           </div>
         )}
 
+        </main>
       </motion.div>
 
       {/* ════ HISTORIAL MODAL ════ */}
