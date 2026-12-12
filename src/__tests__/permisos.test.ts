@@ -36,23 +36,41 @@ describe('usePermisos', () => {
     expect(p.donaciones.registrar).toBe(true)
   })
 
-  it('secretario tiene permisos de inventario', () => {
+  it('el rol no hereda permisos: secretario sin permisos cargados no puede inventariar', () => {
     mocks.auth.role = 'secretario'
+    mocks.auth.modulos = []
     const p = usePermisos()
 
     expect(p.isSecretario).toBe(true)
-    expect(p.inventario.crear).toBe(true)
-    expect(p.inventario.editar).toBe(true)
+    expect(p.inventario.crear).toBe(false)
+    expect(p.inventario.editar).toBe(false)
     expect(p.seguridad.editar).toBe(false)
   })
 
-  it('voluntario ve lo suyo y no puede editar cupones', () => {
+  it('secretario accede a inventario solo con permiso explícito', () => {
+    mocks.auth.role = 'secretario'
+    mocks.auth.permisos = ['inventario.crear', 'inventario.editar']
+    const p = usePermisos()
+
+    expect(p.inventario.crear).toBe(true)
+    expect(p.inventario.editar).toBe(true)
+  })
+
+  it('voluntario requiere permisos explícitos y no puede editar cupones', () => {
     const p = usePermisos()
 
     expect(p.isVoluntario).toBe(true)
-    expect(p.vehiculos.ver).toBe(true)
+    expect(p.vehiculos.ver).toBe(false)
     expect(p.vehiculos.editarCupon).toBe(false)
     expect(p.donaciones.registrar).toBe(false)
+  })
+
+  it('voluntario ve vehículos solo con permiso explícito', () => {
+    mocks.auth.permisos = ['vehiculos.ver']
+    const p = usePermisos()
+
+    expect(p.vehiculos.ver).toBe(true)
+    expect(p.vehiculos.editarCupon).toBe(false)
   })
 
   it('usa los permisos granulares del backend cuando están cargados', () => {

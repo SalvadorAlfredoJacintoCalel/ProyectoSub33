@@ -136,6 +136,24 @@ export const eliminarCatalogo = async (tipo: CatalogoTipo, id: number): Promise<
   await apiClient.delete<void>(`/configuracion/catalogos/${tipo}/${id}`);
 };
 
+export interface FusionGasolineraResultado {
+  exito: boolean;
+  mensaje: string;
+  cuponesReasignados: number;
+  origen: string;
+  destino: string;
+}
+
+export const fusionarGasolinera = async (
+  id: number,
+  destinoId: number
+): Promise<FusionGasolineraResultado> => {
+  return apiClient.post<FusionGasolineraResultado>(
+    `/configuracion/catalogos/gasolineras/${id}/fusionar`,
+    { destinoId }
+  );
+};
+
 export const crearHospitalCompleto = (
   data: { nombre: string; direccion?: string; telefono?: string }
 ): Promise<{ id: number; nombre: string }> =>

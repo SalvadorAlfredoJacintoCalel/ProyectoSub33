@@ -60,56 +60,23 @@ public class SeguridadController : ControllerBase
             return Ok(todos.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         }
 
-        // Regla general: si el usuario tiene configuración personalizada de permisos
-        // (usuario_permisos), los módulos visibles son EXACTAMENTE los derivados de
-        // esa selección. No se mezclan ni se re-inyectan los módulos del rol que el
-        // administrador le desmarcó.
+        // Arquitectura 100% por usuario: los módulos visibles de un usuario no Admin
+        // provienen EXCLUSIVAMENTE de usuario_permisos. No se mezcla ni se hereda
+        // nada desde rol_permisos / rol_modulos. Sin permisos asignados => sin módulos.
         var modulosPorPermisosUsuario = await _context.UsuarioPermisos
             .Where(up => up.UsuarioId == usuarioId)
             .Select(up => up.Permiso.Modulo.CodigoModulo)
             .Distinct()
             .ToListAsync();
 
-        if (modulosPorPermisosUsuario.Count > 0)
-        {
-            return Ok(modulosPorPermisosUsuario
-                .Where(m => !string.IsNullOrWhiteSpace(m))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList());
-        }
-
-        // Sin configuración personalizada: módulos del rol (explícitos + derivados de
-        // sus permisos) y módulos explícitos asignados al usuario.
-        var usuarioModulos = await _context.UsuarioModulos
-            .Where(um => um.UsuarioId == usuarioId)
-            .Select(um => um.Modulo.CodigoModulo)
-            .ToListAsync();
-
-        var rolModulos = await _context.UsuarioRoles
-            .Where(ur => ur.UsuarioId == usuarioId)
-            .SelectMany(ur => ur.Rol.RolModulos.Select(rm => rm.Modulo.CodigoModulo))
-            .Distinct()
-            .ToListAsync();
-
-        var modulosPorPermisosRol = await _context.RolPermisos
-            .Where(rp => rp.Rol.UsuarioRoles.Any(ur => ur.UsuarioId == usuarioId))
-            .Select(rp => rp.Permiso.Modulo.CodigoModulo)
-            .Distinct()
-            .ToListAsync();
-
-        var modulos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in usuarioModulos.Concat(rolModulos).Concat(modulosPorPermisosRol))
-        {
-            if (!string.IsNullOrWhiteSpace(m))
-            {
-                modulos.Add(m);
-            }
-        }
-
-        return Ok(modulos);
+        return Ok(modulosPorPermisosUsuario
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList());
     }
 
     // ── Listar módulos por usuario (incluye flag de asignado) ─────────────────
+    [HttpRequireRole("Admin")]
     [HttpGet("modulos/usuario/{usuarioId:guid}")]
     public async Task<IActionResult> ListarModulosUsuario(Guid usuarioId)
     {
@@ -145,6 +112,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Asignar módulos a un usuario (reemplaza sus módulos explícitos) ────────
+    [HttpRequireRole("Admin")]
     [HttpPost("modulos/usuario/asignar")]
     public async Task<IActionResult> AsignarModulosUsuario([FromBody] AsignarModuloUsuarioDto? dto)
     {
@@ -182,6 +150,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Listar módulos por rol (incluye flag de asignado) ───────────────────────
+    [HttpRequireRole("Admin")]
     [HttpGet("modulos/listar/{rolId:int}")]
     public async Task<IActionResult> ListarModulos(int rolId)
     {
@@ -217,6 +186,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Asignar módulos a un rol ────────────────────────────────────────────────
+    [HttpRequireRole("Admin")]
     [HttpPost("modulos/asignar")]
     public async Task<IActionResult> AsignarModulos([FromBody] AsignarModuloDto? dto)
     {
@@ -278,30 +248,22 @@ public class SeguridadController : ControllerBase
             return Ok(todos);
         }
 
-        // Si el usuario tiene una selección explícita (usuario_permisos), se
-        // devuelve EXACTAMENTE esa selección, sin re-inyectar los permisos del rol
-        // que el administrador le desmarcó. Si no tiene, hereda los del rol.
-        var usuarioPermisos = await _context.UsuarioPermisos
+        // Arquitectura 100% por usuario: los permisos efectivos de un usuario no Admin
+        // provienen EXCLUSIVAMENTE de usuario_permisos. Sin herencia desde el rol;
+        // si no tiene permisos asignados, no recibe ninguno.
+        var permisosUsuario = await _context.UsuarioPermisos
             .Where(up => up.UsuarioId == usuarioId)
             .Select(up => up.Permiso.Codigo)
             .Distinct()
             .ToListAsync();
 
-        if (usuarioPermisos.Count > 0)
-        {
-            return Ok(usuarioPermisos);
-        }
-
-        var rolPermisos = await _context.UsuarioRoles
-            .Where(ur => ur.UsuarioId == usuarioId)
-            .SelectMany(ur => ur.Rol.RolPermisos.Select(rp => rp.Permiso.Codigo))
-            .Distinct()
-            .ToListAsync();
-
-        return Ok(rolPermisos);
+        return Ok(permisosUsuario
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .ToList());
     }
 
     // ── Listar permisos de un rol (con flag de asignado) ───────────────────────
+    [HttpRequireRole("Admin")]
     [HttpGet("permisos/listar/{rolId:int}")]
     public async Task<IActionResult> ListarPermisos(int rolId)
     {
@@ -342,6 +304,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Asignar permisos a un rol (reemplaza los del rol) ─────────────────────
+    [HttpRequireRole("Admin")]
     [HttpPost("permisos/asignar")]
     public async Task<IActionResult> AsignarPermisos([FromBody] AsignarPermisoDto? dto)
     {
@@ -382,6 +345,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Listar permisos efectivos de un usuario (con flag de asignado) ──────────
+    [HttpRequireRole("Admin")]
     [HttpGet("permisos/usuario/{usuarioId:guid}")]
     public async Task<IActionResult> ListarPermisosUsuario(Guid usuarioId)
     {
@@ -400,24 +364,14 @@ public class SeguridadController : ControllerBase
                 .ThenBy(p => p.PermisoId)
                 .ToListAsync();
 
-            // Permisos heredados del rol y excepciones explícitas del usuario.
-            var rolPermisos = await _context.UsuarioRoles
-                .Where(ur => ur.UsuarioId == usuarioId)
-                .SelectMany(ur => ur.Rol.RolPermisos.Select(rp => rp.PermisoId))
-                .Distinct()
-                .ToListAsync();
-
+            // Arquitectura 100% por usuario: el estado "asignado" proviene únicamente
+            // de usuario_permisos. No se heredan ni se mezclan permisos del rol.
             var overrides = await _context.UsuarioPermisos
                 .Where(up => up.UsuarioId == usuarioId)
                 .Select(up => up.PermisoId)
                 .ToListAsync();
 
-            var rolSet = rolPermisos.ToHashSet();
             var overrideSet = overrides.ToHashSet();
-            // Si el usuario ya tiene una selección explícita (usuario_permisos),
-            // esa selección manda: se muestran exactamente esos permisos y NO se
-            // re-inyectan los del rol que el administrador le desmarcó.
-            var tieneSeleccion = overrideSet.Count > 0;
 
             var resultado = permisos.Select(p => new
             {
@@ -428,9 +382,9 @@ public class SeguridadController : ControllerBase
                 codigo = p.Codigo,
                 nombre = p.Nombre,
                 descripcion = p.Descripcion ?? string.Empty,
-                asignado = tieneSeleccion ? overrideSet.Contains(p.PermisoId) : rolSet.Contains(p.PermisoId),
-                heredado = !tieneSeleccion && rolSet.Contains(p.PermisoId),
-                personalizado = tieneSeleccion && overrideSet.Contains(p.PermisoId)
+                asignado = overrideSet.Contains(p.PermisoId),
+                heredado = false,
+                personalizado = overrideSet.Contains(p.PermisoId)
             });
 
             return Ok(resultado);
@@ -442,6 +396,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Asignar permisos a un usuario (guarda exactamente la selección elegida) ─
+    [HttpRequireRole("Admin")]
     [HttpPost("permisos/usuario/asignar")]
     public async Task<IActionResult> AsignarPermisosUsuario([FromBody] AsignarPermisoUsuarioDto? dto)
     {
@@ -483,6 +438,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Restablecer permisos del usuario (borra excepciones; obedece 100% al rol) ─
+    [HttpRequireRole("Admin")]
     [HttpDelete("permisos/usuario/{usuarioId:guid}")]
     public async Task<IActionResult> RestablecerPermisosUsuario(Guid usuarioId)
     {
@@ -510,6 +466,7 @@ public class SeguridadController : ControllerBase
     }
 
     // ── Auditoría de acciones (solo administradores) ─────────────────────────
+    [HttpRequireRole("Admin")]
     [HttpRequirePermission("seguridad.permisos")]
     [HttpGet("auditoria")]
     public async Task<IActionResult> Auditoria(

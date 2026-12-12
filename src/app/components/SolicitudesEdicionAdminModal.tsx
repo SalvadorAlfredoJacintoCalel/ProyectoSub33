@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
-import { Loader2, CheckCircle2 } from "lucide-react";
+import { Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { solicitudEdicionService } from "@/services/solicitudEdicionService";
+import { apiClient } from "@/services/api/client";
 import { getErrorMessage } from "@/services/errors/errorMessage";
+import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import type { SolicitudEdicion } from "@/types/solicitudEdicion";
 
 const MODULO_LABEL: Record<string, string> = {
@@ -13,8 +15,18 @@ const MODULO_LABEL: Record<string, string> = {
   inventario: "Inventario",
   personal: "Personal",
   finanzas: "Finanzas",
-  donaciones: "Donaciones",
+  donaciones: "Adquisiciones",
+  cupones: "Cupones",
 };
+
+function referenciaDeSolicitud(s: SolicitudEdicion): string {
+  const motivo = (s.motivo ?? "").trim();
+  if (motivo.startsWith("[")) {
+    const fin = motivo.indexOf("]");
+    if (fin > 1) return motivo.slice(1, fin).trim();
+  }
+  return `#${s.entidadId}`;
+}
 
 interface Props {
   open: boolean;
@@ -44,10 +56,22 @@ export function SolicitudesEdicionAdminModal({ open, onClose }: Props) {
   async function aprobar(id: number) {
     try {
       await solicitudEdicionService.aprobar(id);
-      toast.success("Solicitud aprobada. Se notificó al solicitante.");
+      toast.success("Edición autorizada por única vez. Se notificó al solicitante.");
+      emitDataChanged("notificaciones", "solicitudes");
       await cargar();
     } catch (e) {
       toast.error(getErrorMessage(e, "No se pudo aprobar la solicitud."));
+    }
+  }
+
+  async function rechazar(id: number) {
+    try {
+      await apiClient.post<unknown>(`/solicitudes-edicion/${id}/rechazar`, {});
+      toast.success("Solicitud rechazada.");
+      emitDataChanged("notificaciones", "solicitudes");
+      await cargar();
+    } catch (e) {
+      toast.error(getErrorMessage(e, "No se pudo rechazar la solicitud."));
     }
   }
 
@@ -63,33 +87,48 @@ export function SolicitudesEdicionAdminModal({ open, onClose }: Props) {
             No hay solicitudes de edición pendientes.
           </p>
         ) : (
-          items.map((s) => (
-            <div
-              key={s.solicitudId}
-              className="rounded-xl border p-4"
-              style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
-                    {MODULO_LABEL[s.modulo] ?? s.modulo} · #{s.entidadId}
+          items.map((s) => {
+            const referencia = referenciaDeSolicitud(s);
+            return (
+              <div
+                key={s.solicitudId}
+                className="rounded-xl border p-4"
+                style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
+                      {MODULO_LABEL[s.modulo] ?? s.modulo} · {referencia}
+                    </p>
+                    <p className="text-xs" style={{ color: "var(--text-2)" }}>
+                      <strong style={{ color: "var(--text-1)" }}>{s.solicitanteNombre ?? "Usuario"}</strong>{" "}
+                      solicita autorización para editar.
+                    </p>
+                    <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+                      Módulo: {MODULO_LABEL[s.modulo] ?? s.modulo} · Registro: {referencia} ·{" "}
+                      {new Date(s.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => rechazar(s.solicitudId)}>
+                      <XCircle className="size-4" /> Rechazar
+                    </Button>
+                    <Button variant="brand" size="sm" onClick={() => aprobar(s.solicitudId)}>
+                      <CheckCircle2 className="size-4" /> Autorizar edición
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-2 rounded-lg px-3 py-2" style={{ background: "var(--bg-hover)" }}>
+                  <p className="text-[11px] font-semibold uppercase" style={{ color: "var(--text-3)" }}>
+                    Descripción del cambio solicitado
                   </p>
-                  <p className="text-xs" style={{ color: "var(--text-2)" }}>
-                    {s.solicitanteNombre ?? "Usuario"} solicita autorización para editar.
+                  <p className="mt-1 text-[13px]" style={{ color: "var(--text-1)" }}>
+                    {s.motivo}
                   </p>
                 </div>
-                <Button variant="brand" size="sm" onClick={() => aprobar(s.solicitudId)}>
-                  <CheckCircle2 className="size-4" /> Aprobar
-                </Button>
               </div>
-              <p className="mt-2 text-[13px]" style={{ color: "var(--text-1)" }}>
-                {s.motivo}
-              </p>
-              <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
-                {new Date(s.createdAt).toLocaleString()}
-              </p>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </Modal>

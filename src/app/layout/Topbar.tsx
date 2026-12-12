@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { motion } from "motion/react";
 import { ImageWithFallback } from "@/app/components/figma/ImageWithFallback";
 import { Shield, ChevronDown, Bell, Camera, UserCircle, LogOut, CheckCircle2, Menu } from "lucide-react";
@@ -8,8 +8,15 @@ import { useAuth } from "@/context/AuthContext";
 import { ROLE_LABELS, ROLE_BADGE } from "@/constants/roles";
 import type { UserRole } from "@/constants/roles";
 import { notificacionesService } from "@/services/notificacionesService";
-import type { Notificacion } from "@/types/notificaciones";
 import { SolicitudesEdicionAdminModal } from "@/app/components/SolicitudesEdicionAdminModal";
+import {
+  fetchAlerts,
+  dismissAlert,
+  dismissAll,
+  isDismissed,
+  type AlertItem,
+} from "@/services/notifications/alerts";
+import { requestOpenDraft } from "@/services/drafts/draftOpenRequest";
 
 interface TopbarProps {
   currentPageLabel: string;
@@ -44,8 +51,9 @@ export function Topbar({
   const [profileDropOpen, setProfileDropOpen] = useState(false);
   const [roleDropOpen, setRoleDropOpen] = useState(false);
   const [solicitudesOpen, setSolicitudesOpen] = useState(false);
-  const [notificaciones, setNotificaciones] = useState<Notificacion[]>([]);
-  const [noLeidas, setNoLeidas] = useState(0);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [solicitudesPendientes, setSolicitudesPendientes] = useState(0);
+  const { user } = useAuth();
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileDRef = useRef<HTMLDivElement>(null);
@@ -53,31 +61,56 @@ export function Topbar({
   const avatarInput = useRef<HTMLInputElement>(null);
 
   const isHidden = isDrawerOpen || isModalOpen;
+  const esAdministrador = role === "admin";
+
+  const refreshAlerts = useCallback(async () => {
+    try {
+      const all = await fetchAlerts(user?.username ?? null, esAdministrador);
+      setSolicitudesPendientes(all.filter((a) => a.kind === "solicitud-edicion").length);
+      setAlerts(all.filter((a) => !isDismissed(user?.username ?? null, a.id, a.signature)));
+    } catch {
+      /* Silencioso: la campana no debe interrumpir al usuario. */
+    }
+  }, [user?.username, esAdministrador]);
 
   useEffect(() => {
-    let mounted = true;
-    notificacionesService
-      .getNotificaciones()
-      .then((r) => {
-        if (mounted) {
-          setNotificaciones(r.items ?? []);
-          setNoLeidas(r.noLeidas ?? 0);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    void refreshAlerts();
+  }, [refreshAlerts]);
+
+  useEffect(() => {
+    if (!isHidden) void refreshAlerts();
+  }, [notifOpen, isHidden, refreshAlerts]);
+
+  useEffect(() => {
+    if (isHidden) return;
+    const timer = window.setInterval(() => { void refreshAlerts(); }, 15000);
+    return () => window.clearInterval(timer);
+  }, [isHidden, refreshAlerts]);
 
   async function handleMarcarTodas() {
+    dismissAll(user?.username ?? null, alerts);
+    setAlerts([]);
     try {
       await notificacionesService.marcarTodasLeidas();
-      setNoLeidas(0);
-      setNotificaciones((prev) => prev.map((n) => ({ ...n, leida: true })));
     } catch {
       // Silencioso: la campana no debe interrumpir al usuario.
     }
+  }
+
+  function acceptAlert(a: AlertItem) {
+    dismissAlert(user?.username ?? null, a.id, a.signature);
+    setAlerts((prev) => prev.filter((x) => x.id !== a.id));
+    setNotifOpen(false);
+    if (a.kind === "solicitud-edicion") {
+      setSolicitudesOpen(true);
+      return;
+    }
+    if (a.module && a.key) requestOpenDraft(a.module, a.key);
+  }
+
+  function removeAlert(a: AlertItem) {
+    dismissAlert(user?.username ?? null, a.id, a.signature);
+    setAlerts((prev) => prev.filter((x) => x.id !== a.id));
   }
 
   useEffect(() => {
@@ -173,7 +206,7 @@ export function Topbar({
         )}
       </div>
 
-      {role === "admin" && (
+      {esAdministrador && (
         <button
           type="button"
           onClick={() => setSolicitudesOpen(true)}
@@ -183,6 +216,14 @@ export function Topbar({
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "")}
         >
           <Shield style={{ width: 17, height: 17, color: "var(--text-2)" }} />
+          {solicitudesPendientes > 0 && (
+            <span
+              className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center"
+              style={{ background: "var(--brand-600)" }}
+            >
+              {solicitudesPendientes > 99 ? "99+" : solicitudesPendientes}
+            </span>
+          )}
         </button>
       )}
 
@@ -199,12 +240,12 @@ export function Topbar({
           }}
         >
           <Bell style={{ width: 17, height: 17, color: notifOpen ? "var(--brand-600)" : "var(--text-2)" }} />
-          {noLeidas > 0 && (
+          {alerts.length > 0 && (
             <span
               className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center"
               style={{ background: "var(--brand-600)" }}
             >
-              {noLeidas > 99 ? "99+" : noLeidas}
+              {alerts.length > 99 ? "99+" : alerts.length}
             </span>
           )}
         </button>
@@ -217,51 +258,69 @@ export function Topbar({
                 Alertas
               </span>
               <span className="text-white text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--brand-600)" }}>
-                {noLeidas}
+                {alerts.length}
               </span>
             </div>
             <div className="max-h-96 overflow-y-auto">
-              {notificaciones.length === 0 ? (
+              {alerts.length === 0 ? (
                 <p className="px-5 py-8 text-center text-[12px]" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-3)" }}>
                   No tienes alertas pendientes.
                 </p>
               ) : (
-                notificaciones.map((n) => (
+                alerts.map((a) => (
                   <div
-                    key={n.notificacionId}
+                    key={a.id}
                     className="flex items-start gap-3 px-5 py-3.5 border-b transition-colors"
-                    style={{ borderColor: "var(--divider)", background: n.leida ? undefined : "var(--brand-50)" }}
+                    style={{ borderColor: "var(--divider)" }}
                     onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--bg-hover)")}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = n.leida ? "var(--brand-50)" : "")}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "")}
                   >
-                    <div
-                      className="w-2 h-2 rounded-full mt-1.5 shrink-0"
-                      style={{ background: n.leida ? "var(--border)" : "var(--brand-600)" }}
-                    />
-                    <div className="min-w-0">
-                      <p className="font-bold text-[12px] leading-tight" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-1)" }}>
-                        {n.titulo}
-                      </p>
-                      <p className="text-[11px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-2)" }}>
-                        {n.mensaje}
-                      </p>
-                      <p className="text-[10px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-3)" }}>
-                        {new Date(n.createdAt).toLocaleString()}
-                      </p>
-                    </div>
+                    <button
+                      onClick={() => acceptAlert(a)}
+                      className="flex flex-1 items-start gap-3 text-left"
+                      style={{ background: "transparent", border: "none", padding: 0 }}
+                    >
+                      <div
+                        className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                        style={{ background: a.dot }}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-[12px] leading-tight" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-1)" }}>
+                          {a.title}
+                        </p>
+                        <p className="text-[11px] mt-0.5 whitespace-pre-wrap break-words" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-2)" }}>
+                          {a.body}
+                        </p>
+                        {a.time ? (
+                          <p className="text-[10px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: "var(--text-3)" }}>
+                            {a.time}
+                          </p>
+                        ) : null}
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => removeAlert(a)}
+                      aria-label="Quitar alerta"
+                      className="shrink-0 p-1 rounded-md transition-colors"
+                      style={{ color: "var(--text-3)" }}
+                    >
+                      ×
+                    </button>
                   </div>
                 ))
               )}
             </div>
-            <div className="px-5 py-3">
-              <button
-                onClick={handleMarcarTodas}
-                className="w-full text-center font-bold text-[11px] tracking-wide uppercase transition-opacity hover:opacity-70"
-                style={{ fontFamily: "Inter, sans-serif", color: "var(--brand-600)" }}
-              >
-                Marcar todas como leídas
-              </button>
-            </div>
+            {alerts.length > 0 && (
+              <div className="px-5 py-3">
+                <button
+                  onClick={handleMarcarTodas}
+                  className="w-full text-center font-bold text-[11px] tracking-wide uppercase transition-opacity hover:opacity-70"
+                  style={{ fontFamily: "Inter, sans-serif", color: "var(--brand-600)" }}
+                >
+                  Marcar todas como leídas
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -341,3 +400,4 @@ export function Topbar({
     </motion.header>
   );
 }
+

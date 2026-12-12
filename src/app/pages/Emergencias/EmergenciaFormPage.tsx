@@ -19,14 +19,28 @@ import { usePermisos } from "@/hooks/usePermisos";
 import { vehiculosService } from "@/services/vehiculosService";
 import { emergenciaService } from "@/services/emergenciaService";
 import { getInsumos, type InsumoCatalogo } from "@/services/configuracionService";
+import { solicitudEdicionService } from "@/services/solicitudEdicionService";
 import type { PersonalAsignado } from "@/types/emergencia";
+import type { SolicitudEdicion } from "@/types/solicitudEdicion";
 import type { Vehiculo } from "@/types/vehiculos";
 
 type Mode = "create" | "edit";
 
+export interface AsignacionPrefill {
+  asignacionId?: number;
+  vehiculoId: number;
+  pilotoPersonalId?: string | null;
+  pilotoNombre: string;
+  pilotoRolServicioId?: number | null;
+  camilleroPersonalId?: string | null;
+  camilleroNombre: string;
+  camilleroRolServicioId?: number | null;
+}
+
 interface Props {
   mode: Mode;
   serviceId?: number;
+  initialAssignment?: AsignacionPrefill | null;
   onClose: () => void;
   onSaved?: () => void;
 }
@@ -135,7 +149,7 @@ interface EmergenciaDraft {
   insumos: { insumoId: number; cantidad: number }[];
 }
 
-export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props) {
+export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose, onSaved }: Props) {
   const isEdit = mode === "edit";
   const { catalogos, cargarCatalogos, getSiguienteIncidente, obtenerEmergencia, crearEmergencia, actualizarEmergencia, contarUsosHoyPorVehiculo } =
     useEmergencias();
@@ -187,6 +201,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   const [solicitudOpen, setSolicitudOpen] = useState(false);
   const restoredDraftRef = useRef<EmergenciaDraft | null>(null);
   const reconciledRef = useRef(false);
+  const assignmentPrefillRef = useRef(false);
   const submitLock = useSubmitLock();
   const kmConfirmadoRef = useRef(false);
   const kmInputRef = useRef<HTMLInputElement | null>(null);
@@ -198,18 +213,65 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
   const signosSectionRef = useRef<HTMLElement | null>(null);
   const presionInputRef = useRef<HTMLInputElement | null>(null);
 
-  const puedeEditar = isEdit
+  const [solicitudAprobada, setSolicitudAprobada] = useState<SolicitudEdicion | null>(null);
+  const [verificandoSolicitud, setVerificandoSolicitud] = useState(isEdit);
+
+  const puedeEditarPorPermiso = isEdit
     ? permisosEmergencias.editarPropia(formuladoPorIdOriginal)
+    : permisosEmergencias.crear;
+
+  const puedeEditar = isEdit
+    ? puedeEditarPorPermiso || solicitudAprobada !== null
     : permisosEmergencias.crear;
 
   // "No fue trasladado" usa un valor centinela que no debe enviarse como id.
   const sinTrasladoHospital = !hospitalDestinoId || hospitalDestinoId === SIN_TRASLADO;
 
   useEffect(() => {
-    if (isEdit && !loading && !puedeEditar && serviceId) {
+    if (!isEdit || !serviceId) {
+      setVerificandoSolicitud(false);
+      return;
+    }
+
+    if (puedeEditarPorPermiso) {
+      setSolicitudAprobada(null);
+      setVerificandoSolicitud(false);
+      return;
+    }
+
+    let activo = true;
+    setVerificandoSolicitud(true);
+    solicitudEdicionService
+      .misSolicitudes()
+      .then((lista) => {
+        if (!activo) return;
+        const ahora = Date.now();
+        const aprobada = lista.find(
+          (s) =>
+            s.modulo === "emergencias" &&
+            s.entidadId === serviceId &&
+            s.estado === "Aprobada" &&
+            (!s.expiraEn || new Date(s.expiraEn).getTime() > ahora)
+        );
+        setSolicitudAprobada(aprobada ?? null);
+      })
+      .catch(() => {
+        if (activo) setSolicitudAprobada(null);
+      })
+      .finally(() => {
+        if (activo) setVerificandoSolicitud(false);
+      });
+
+    return () => {
+      activo = false;
+    };
+  }, [isEdit, serviceId, puedeEditarPorPermiso]);
+
+  useEffect(() => {
+    if (isEdit && !loading && !verificandoSolicitud && !puedeEditar && serviceId) {
       setSolicitudOpen(true);
     }
-  }, [isEdit, loading, puedeEditar, serviceId]);
+  }, [isEdit, loading, verificandoSolicitud, puedeEditar, serviceId]);
 
   const [baselineDraft, setBaselineDraft] = useState<EmergenciaDraft | null>(null);
 
@@ -343,6 +405,24 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
         await cargarCatalogos();
         if (mounted) setCatalogosReady(true);
 
+        if (mounted && !isEdit && initialAssignment && !assignmentPrefillRef.current) {
+          assignmentPrefillRef.current = true;
+          setVehiculoId(String(initialAssignment.vehiculoId));
+          setPersonalSeleccionado([
+            {
+              personalId: initialAssignment.pilotoPersonalId ?? null,
+              nombre: initialAssignment.pilotoNombre,
+              rolServicioId: initialAssignment.pilotoRolServicioId ?? null,
+            },
+            {
+              personalId: initialAssignment.camilleroPersonalId ?? null,
+              nombre: initialAssignment.camilleroNombre,
+              rolServicioId: initialAssignment.camilleroRolServicioId ?? null,
+            },
+          ]);
+          setErrors((prev) => ({ ...prev, vehiculoId: false, personalAsignado: false }));
+        }
+
       if (isEdit && serviceId) {
         const em = await obtenerEmergencia(serviceId);
         if (mounted && em) {
@@ -418,7 +498,7 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
     return () => {
       mounted = false;
     };
-  }, [isEdit, serviceId, cargarCatalogos, obtenerEmergencia, getSiguienteIncidente, applyDraftToState]);
+  }, [isEdit, serviceId, initialAssignment, cargarCatalogos, obtenerEmergencia, getSiguienteIncidente, applyDraftToState]);
 
   useEffect(() => {
     let mounted = true;
@@ -855,6 +935,17 @@ export function EmergenciaFormPage({ mode, serviceId, onClose, onSaved }: Props)
       if (isEdit && serviceId) {
         const actualizada = await actualizarEmergencia(serviceId, dto);
         if (actualizada) {
+          if (solicitudAprobada) {
+            try {
+              const consumo = await solicitudEdicionService.consumir("emergencias", serviceId);
+              if (consumo?.exito) {
+                setSolicitudAprobada(null);
+                toast.success("Edición autorizada utilizada. Se consumió la única edición disponible.");
+              }
+            } catch {
+              // El cambio ya se guardó; el consumo se valida en el siguiente intento.
+            }
+          }
           toast.success(`Incidente ${actualizada.numeroIncidente} actualizado exitosamente`);
           clear();
           onSaved?.();

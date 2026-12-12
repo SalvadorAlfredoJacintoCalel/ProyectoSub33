@@ -21,6 +21,31 @@ import type { ApiEnvelope, PaginacionVehiculos, Vehiculo } from "@/types/vehicul
 
 const API_BASE = "/emergencias";
 
+export interface AsignacionEmergencia {
+  id: number;
+  vehiculoId: number;
+  unidad: string;
+  pilotoUsuarioId: string;
+  pilotoPersonalId?: string | null;
+  pilotoNombre?: string | null;
+  pilotoRolServicioId?: number | null;
+  camilleroUsuarioId: string;
+  camilleroPersonalId?: string | null;
+  camilleroNombre?: string | null;
+  camilleroRolServicioId?: number | null;
+  tipoServicio: string;
+  descripcion?: string | null;
+  createdAt: string;
+}
+
+export interface AsignacionEmergenciaCreate {
+  vehiculoId: number;
+  pilotoPersonalId: string;
+  camilleroPersonalId: string;
+  tipoServicio: string;
+  descripcion?: string;
+}
+
 interface PersonalEnvelope {
   success: boolean;
   message: string;
@@ -89,6 +114,7 @@ export const emergenciaService = {
     if (filtros.unidad) params.unidad = filtros.unidad;
     if (filtros.tipo) params.tipo = filtros.tipo;
     if (filtros.piloto) params.piloto = filtros.piloto;
+    if (filtros.formuladoPorId) params.formuladoPorId = filtros.formuladoPorId;
     if (filtros.desde) params.desde = filtros.desde;
     if (filtros.hasta) params.hasta = filtros.hasta;
     if (filtros.estado) params.estado = filtros.estado;
@@ -130,6 +156,18 @@ export const emergenciaService = {
 
   getSiguienteIncidente: async (): Promise<{ numeroIncidente: string }> => {
     return apiClient.get<{ numeroIncidente: string }>(`${API_BASE}/siguiente-incidente`);
+  },
+
+  crearAsignacion: async (data: AsignacionEmergenciaCreate): Promise<AsignacionEmergencia> => {
+    return apiClient.post<AsignacionEmergencia>(`${API_BASE}/asignaciones`, data);
+  },
+
+  getAsignaciones: async (): Promise<AsignacionEmergencia[]> => {
+    return apiClient.get<AsignacionEmergencia[]>(`${API_BASE}/asignaciones`);
+  },
+
+  getMisAsignaciones: async (): Promise<AsignacionEmergencia[]> => {
+    return apiClient.get<AsignacionEmergencia[]>(`${API_BASE}/asignaciones/mias`);
   },
 };
 

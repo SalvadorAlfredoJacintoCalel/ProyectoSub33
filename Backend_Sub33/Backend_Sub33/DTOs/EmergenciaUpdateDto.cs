@@ -131,6 +131,7 @@ namespace Backend_Sub33.DTOs
         public string? Unidad { get; set; }
         public string? Tipo { get; set; }
         public string? Piloto { get; set; }
+        public Guid? FormuladoPorId { get; set; }
         public DateTime? Desde { get; set; }
         public DateTime? Hasta { get; set; }
         public string? Estado { get; set; }

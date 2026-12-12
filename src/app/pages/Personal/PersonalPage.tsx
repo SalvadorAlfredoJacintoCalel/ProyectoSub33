@@ -2,6 +2,8 @@
 import { Plus, Search, Users, UserCheck, UserX, ChevronDown, Printer, Pencil, History, FileText, Info, AlertTriangle, Mail, RotateCcw } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { PersonalForm } from "@/app/pages/Personal/components/PersonalForm";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
+import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
 import { Drawer } from "@/app/components/ui/drawer";
 import { Tabs, type TabItem } from "@/app/components/ui/tabs";
 import { Badge } from "@/app/components/ui/badge";
@@ -94,7 +96,9 @@ function MemberInfo({ member }: { member: Miembro }) {
 
 // ── Component ──────────────────────────────────────────────────────────────────
 export function PersonalPage() {
-  const { personal: permisosPersonal, isAdmin } = usePermisos();
+  const { personal: permisosPersonal, isAdmin, puedeCrear, puedeEditar, puedeImprimir } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
+  const entidadIdPersonal = (id: string) => parseInt(id.replace(/-/g, "").slice(0, 7), 16) || 0;
 
   const [members, setMembers] = useState<Miembro[]>([]);
   const [search, setSearch] = useState("");
@@ -149,6 +153,7 @@ export function PersonalPage() {
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<Miembro | null>(null);
+  const [solicitudRecord, setSolicitudRecord] = useState<Miembro | null>(null);
   const detailFetchRef = useRef<string | null>(null);
   const [reenviandoCredenciales, setReenviandoCredenciales] = useState(false);
 
@@ -447,13 +452,14 @@ export function PersonalPage() {
   }
 
   function handleEditFromDetail() {
-    if (!permisosPersonal.editar) {
-      toast.warning("Solo los administradores pueden editar miembros.");
-      return;
-    }
     if (!selectedRecord) return;
     const record = selectedRecord;
     setDetailOpen(false);
+    const autorizado = estadoSolicitudActiva(solicitudesEdicion, "personal", entidadIdPersonal(record.personalId)) === "Aprobada";
+    if (!puedeEditar("personal") && !autorizado) {
+      setSolicitudRecord(record);
+      return;
+    }
     openEditModal(record);
   }
 
@@ -585,6 +591,10 @@ export function PersonalPage() {
     try {
       if (editingId !== null) {
         await actualizarPersonal(editingId, payload as ActualizarPersonalDto);
+        if (estadoSolicitudActiva(solicitudesEdicion, "personal", entidadIdPersonal(editingId)) === "Aprobada") {
+          await solicitudEdicionService.consumir("personal", entidadIdPersonal(editingId));
+          emitDataChanged("notificaciones", "solicitudes");
+        }
         toast.success("Datos actualizados exitosamente.");
       } else {
         await registrarPersonal(payload as CrearPersonalDto);
@@ -800,11 +810,13 @@ export function PersonalPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => void printList.imprimir()}>
-            <Printer className="size-4" />
-            Imprimir
-          </Button>
-          {permisosPersonal.crear && (
+          {puedeImprimir("personal") && (
+            <Button variant="outline" onClick={() => void printList.imprimir()}>
+              <Printer className="size-4" />
+              Imprimir
+            </Button>
+          )}
+          {puedeCrear("personal") && (
             <Button variant="brand" onClick={openAddModal}>
               <Plus className="size-4" />
               Nuevo Miembro
@@ -1004,10 +1016,12 @@ export function PersonalPage() {
         }
         footer={
           <>
-            <Button variant="brand-outline" onClick={() => void printDetail.print()}>
-              <Printer className="size-4" />
-              Imprimir
-            </Button>
+            {puedeImprimir("personal") && (
+              <Button variant="brand-outline" onClick={() => void printDetail.print()}>
+                <Printer className="size-4" />
+                Imprimir
+              </Button>
+            )}
             {permisosPersonal.accesoSistema && selectedRecord?.usuario && (
               <Button
                 variant="outline"
@@ -1024,12 +1038,28 @@ export function PersonalPage() {
                 Reenviar credenciales
               </Button>
             )}
-            {isAdmin && permisosPersonal.editar && (
-              <Button variant="brand" onClick={handleEditFromDetail}>
-                <Pencil className="size-4" />
-                Editar
-              </Button>
-            )}
+            {(puedeEditar("personal") || !isAdmin) && (() => {
+              const estado = selectedRecord
+                ? estadoSolicitudActiva(solicitudesEdicion, "personal", entidadIdPersonal(selectedRecord.personalId))
+                : null;
+              if (estado === "Pendiente") {
+                return (
+                  <Button variant="outline" disabled>
+                    <Pencil className="size-4" /> Solicitud enviada
+                  </Button>
+                );
+              }
+              return (
+                <Button
+                  variant="brand"
+                  onClick={handleEditFromDetail}
+                  style={estado === "Aprobada" && !puedeEditar("personal") ? { background: "var(--success-600)" } : undefined}
+                >
+                  <Pencil className="size-4" />
+                  {puedeEditar("personal") || estado === "Aprobada" ? "Editar" : "Solicitar edición"}
+                </Button>
+              );
+            })()}
             {isAdmin && selectedRecord && !selectedRecord.estado && (
               <Button variant="brand-outline" onClick={handleReactivarMiembro}>
                 <RotateCcw className="size-4" />
@@ -1078,6 +1108,14 @@ export function PersonalPage() {
           </div>
         </div>
       )}
+
+      <SolicitarEdicionModal
+        open={solicitudRecord !== null}
+        modulo="personal"
+        entidadId={solicitudRecord ? entidadIdPersonal(solicitudRecord.personalId) : 0}
+        referencia={solicitudRecord?.nombreCompleto}
+        onClose={() => setSolicitudRecord(null)}
+      />
 
       <PrintSheetHost
         titulo={printList.titulo}

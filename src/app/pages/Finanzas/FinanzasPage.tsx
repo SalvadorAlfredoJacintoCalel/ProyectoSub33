@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Plus, Pencil, Trash2, DollarSign, Receipt, Printer, RotateCcw } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { Badge, type BadgeVariant } from "@/app/components/ui/badge";
@@ -8,6 +8,9 @@ import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { Drawer } from "@/app/components/ui/drawer";
 import { useFinanzas } from "@/hooks/useFinanzas";
 import { useDataChanged } from "@/hooks/useDataChanged";
+import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
+import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
+import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { usePermisos } from "@/hooks/usePermisos";
 import { finanzasService } from "@/services/finanzasService";
 import { useAuth } from "@/context/AuthContext";
@@ -15,6 +18,7 @@ import { formatDate } from "@/utils/format";
 import { FinanzasKpiBar } from "./components/FinanzasKpiBar";
 import { FinanzasFilters, type FinanzasFiltrosState } from "./components/FinanzasFilters";
 import { TransaccionModal } from "./components/TransaccionModal";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import { usePrintList } from "@/app/components/print/usePrintList";
 import { PrintDetailHost } from "@/app/components/print/PrintDetailHost";
@@ -35,7 +39,7 @@ const TIPO_BADGE: Record<TipoTransaccion, BadgeVariant> = {
 const TIPO_LABEL: Record<TipoTransaccion, string> = {
   INGRESO: "Ingreso",
   GASTO: "Gasto",
-  DONACION: "Donación",
+  DONACION: "Adquisición",
 };
 
 const FILTROS_INICIALES: FinanzasFiltrosState = {
@@ -65,10 +69,12 @@ export function FinanzasPage() {
   const [editTarget, setEditTarget] = useState<Transaccion | null>(null);
   const [saving, setSaving] = useState(false);
   const [detailTarget, setDetailTarget] = useState<Transaccion | null>(null);
+  const [solicitudTarget, setSolicitudTarget] = useState<Transaccion | null>(null);
   const [mostrarEliminados, setMostrarEliminados] = useState(false);
 
   const { user } = useAuth();
-  const { finanzas, isAdmin } = usePermisos();
+  const { finanzas, isAdmin, puedeCrear, puedeImprimir, puedeEliminar, puedeEditar } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
   const printDetail = usePrintDetail({
@@ -156,8 +162,41 @@ export function FinanzasPage() {
     recargar();
   });
 
+  useEffect(() => {
+    const abrirEdicion = async (key: string) => {
+      if (!key.startsWith("finanzas.edit.")) return;
+      const id = Number(key.slice("finanzas.edit.".length));
+      if (!Number.isFinite(id) || id <= 0) return;
+      let transaccion = transacciones.find((t) => t.transaccionId === id);
+      if (!transaccion) {
+        try {
+          const res = await finanzasService.getTransacciones({ pagina: 1, tamanio: 1000 });
+          transaccion = res.items.find((t) => t.transaccionId === id);
+        } catch {
+          transaccion = undefined;
+        }
+      }
+      if (!transaccion) {
+        toast.info("No se encontró la transacción autorizada.");
+        return;
+      }
+      setDetailTarget(null);
+      setEditTarget(transaccion);
+      setShowModal(true);
+    };
+
+    const pending = consumeDraftOpenRequest("finanzas");
+    if (pending) void abrirEdicion(pending);
+    return subscribeOpenDraft((module, key) => {
+      if (module === "finanzas") void abrirEdicion(key);
+    });
+  }, [transacciones, toast]);
+
   const totalItems = paginacion?.totalItems ?? 0;
   const totalPages = Math.max(1, paginacion?.totalPaginas ?? 1);
+  const estadoEdicionDetalle = detailTarget
+    ? estadoSolicitudActiva(solicitudesEdicion, "finanzas", detailTarget.transaccionId)
+    : null;
 
   function handleFiltrosChange(next: FinanzasFiltrosState) {
     setFiltros(next);
@@ -187,6 +226,10 @@ export function FinanzasPage() {
       };
       if (editTarget) {
         await updateTransaccion(editTarget.transaccionId, payload);
+        if (estadoSolicitudActiva(solicitudesEdicion, "finanzas", editTarget.transaccionId) === "Aprobada") {
+          await solicitudEdicionService.consumir("finanzas", editTarget.transaccionId);
+          emitDataChanged("notificaciones", "solicitudes");
+        }
         toast.success("Transacción actualizada correctamente");
       } else {
         await createTransaccion(payload);
@@ -234,6 +277,12 @@ export function FinanzasPage() {
     setEditTarget(detailTarget);
     setDetailTarget(null);
     setShowModal(true);
+  }
+
+  function handleSolicitarDesdeDetalle() {
+    if (!detailTarget) return;
+    setSolicitudTarget(detailTarget);
+    setDetailTarget(null);
   }
 
   const columns: DataTableColumn<Transaccion>[] = [
@@ -303,10 +352,12 @@ export function FinanzasPage() {
           <p className="mt-0.5 text-sm text-[var(--text-3)]">Gestión de ingresos y gastos</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => void printList.imprimir()}>
-            <Printer size={16} /> Imprimir
-          </Button>
-          {finanzas.crear && (
+          {puedeImprimir("finanzas") && (
+            <Button variant="outline" onClick={() => void printList.imprimir()}>
+              <Printer size={16} /> Imprimir
+            </Button>
+          )}
+          {puedeCrear("finanzas") && (
             <Button onClick={openCreate}>
               <Plus size={16} /> Nueva Transacción
             </Button>
@@ -372,9 +423,11 @@ export function FinanzasPage() {
         }
         footer={
           <div className="flex w-full justify-end gap-2">
-            <Button variant="outline" onClick={() => void printDetail.print()}>
-              <Printer size={15} /> Imprimir
-            </Button>
+            {puedeImprimir("finanzas") && (
+              <Button variant="outline" onClick={() => void printDetail.print()}>
+                <Printer size={15} /> Imprimir
+              </Button>
+            )}
             {mostrarEliminados ? (
               isAdmin && (
                 <Button variant="brand" onClick={() => detailTarget && handleReactivar(detailTarget)}>
@@ -383,15 +436,25 @@ export function FinanzasPage() {
               )
             ) : (
               <>
-                {finanzas.eliminar && (
+                {puedeEliminar("finanzas") && (
                   <Button variant="brand-outline" onClick={() => detailTarget && requestDelete(detailTarget)}>
                     <Trash2 size={15} /> Eliminar
                   </Button>
                 )}
-                {finanzas.editar && (
-                  <Button variant="brand" onClick={handleEditFromDetail}>
-                    <Pencil size={15} /> Editar
-                  </Button>
+                {(puedeEditar("finanzas") || !isAdmin) && (
+                  estadoEdicionDetalle === "Pendiente" ? (
+                    <Button variant="outline" disabled>
+                      <Pencil size={15} /> Solicitud enviada
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="brand"
+                      onClick={puedeEditar("finanzas") || estadoEdicionDetalle === "Aprobada" ? handleEditFromDetail : handleSolicitarDesdeDetalle}
+                      style={estadoEdicionDetalle === "Aprobada" && !puedeEditar("finanzas") ? { background: "var(--success-600)" } : undefined}
+                    >
+                      <Pencil size={15} /> {puedeEditar("finanzas") || estadoEdicionDetalle === "Aprobada" ? "Editar" : "Solicitar edición"}
+                    </Button>
+                  )
                 )}
               </>
             )}
@@ -421,6 +484,13 @@ export function FinanzasPage() {
           </div>
         )}
       </Drawer>
+
+      <SolicitarEdicionModal
+        open={solicitudTarget !== null}
+        modulo="finanzas"
+        entidadId={solicitudTarget?.transaccionId ?? 0}
+        onClose={() => setSolicitudTarget(null)}
+      />
 
       <PrintSheetHost
         titulo={printList.titulo}

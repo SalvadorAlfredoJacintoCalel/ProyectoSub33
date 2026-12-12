@@ -15,7 +15,7 @@ public class CuponesController : ApiControllerBase
         _cuponService = cuponService;
     }
 
-    [HttpRequirePermission("vehiculos.cupones.ver")]
+    [HttpRequirePermission("vehiculos.ver")]
     [HttpGet("periodos/{anio:int}/{mes:int}")]
     public async Task<IActionResult> GetPeriodo(int anio, int mes)
         => Respond(await _cuponService.GetPeriodoAsync(anio, mes));

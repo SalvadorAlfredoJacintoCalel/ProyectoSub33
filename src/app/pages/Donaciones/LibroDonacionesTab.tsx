@@ -116,7 +116,7 @@ export function LibroDonacionesTab({ onNuevaCivil }: { onNuevaCivil?: () => void
   const botonCivil = permisosDonaciones.registrar && onNuevaCivil ? (
     <Button variant="brand-outline" onClick={onNuevaCivil}>
       <Plus size={16} />
-      Donación Civil
+      Adquisición Civil
     </Button>
   ) : undefined;
 
@@ -168,13 +168,13 @@ export function LibroDonacionesTab({ onNuevaCivil }: { onNuevaCivil?: () => void
               {MESES[mes - 1]} {anio}
             </h2>
             <p className="mt-1 text-sm" style={{ color: "var(--text-2)" }}>
-              Resumen mensual de donaciones civiles recibidas.
+              Resumen mensual de adquisiciones civiles recibidas.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "var(--bg-hover)" }}>
               <p className="text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>
-                Total de donaciones civiles del mes
+                Total de adquisiciones civiles del mes
               </p>
               <p className="text-2xl font-extrabold" style={{ color: "var(--brand-600)" }}>
                 {items.length}
@@ -198,8 +198,8 @@ export function LibroDonacionesTab({ onNuevaCivil }: { onNuevaCivil?: () => void
         ) : items.length === 0 ? (
           <EmptyState
             icon={Gift}
-            title="Sin donaciones civiles en este mes"
-            description={`No hay donaciones civiles registradas en ${MESES[mes - 1]} ${anio}.`}
+            title="Sin adquisiciones civiles en este mes"
+            description={`No hay adquisiciones civiles registradas en ${MESES[mes - 1]} ${anio}.`}
             action={botonCivil}
           />
         ) : (

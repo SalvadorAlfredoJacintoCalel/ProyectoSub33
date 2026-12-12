@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, RotateCcw, Lock } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
@@ -30,7 +30,7 @@ const MODULOS: { id: ModuloId; label: string }[] = [
   { id: "personal", label: "Personal" },
   { id: "emergencias", label: "Emergencias / Servicios" },
   { id: "inventario", label: "Inventario" },
-  { id: "donaciones", label: "Donaciones" },
+  { id: "donaciones", label: "Adquisiciones" },
   { id: "vehiculos", label: "Vehículos" },
   { id: "finanzas", label: "Finanzas" },
 ];
@@ -665,7 +665,7 @@ export function ReportesPage() {
                 <option value="">Todos</option>
                 <option value="INGRESO">Ingreso</option>
                 <option value="GASTO">Gasto</option>
-                <option value="DONACION">Donación</option>
+                <option value="DONACION">Adquisición</option>
               </select>
             </div>
           )}

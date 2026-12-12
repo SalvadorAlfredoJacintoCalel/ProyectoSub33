@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   Calendar, CheckCircle2, Plus, Search,
@@ -9,6 +9,8 @@ import {
 import imgCvbLogo from "@/imports/DashboardPrincipalDesktop/382ba90f17ab58630c2735b72b71bff037f7ba87.png";
 import { RegisterServicePage } from "@/app/pages/Emergencias/RegisterServicePage";
 import { EditServicePage } from "@/app/pages/Emergencias/EditServicePage";
+import { EmergenciaFormPage, type AsignacionPrefill } from "@/app/pages/Emergencias/EmergenciaFormPage";
+import { emergenciaService, type AsignacionEmergencia } from "@/services/emergenciaService";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { Drawer } from "@/app/components/ui/drawer";
 import { Tabs, type TabItem } from "@/app/components/ui/tabs";
@@ -22,6 +24,8 @@ import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
+import { estadoSolicitudActiva, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
 import type { Emergencia, EmergenciaListItem, EmergenciaFiltros, EstadoEmergencia } from "@/types/emergencia";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
@@ -581,11 +585,12 @@ function StatCard({ label, value, unit }: { label: string; value: string; unit?:
 
 // ─── Service Report Modal ─────────────────────────────────────────────────────
 
-function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTerminar, onDesactivar }: {
+function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onSolicitarEdicion, onTerminar, onDesactivar }: {
   emergencia: Emergencia;
   tiposEmergencia: { id: number; nombre: string }[];
   onClose: () => void;
   onEdit?: () => void;
+  onSolicitarEdicion?: () => void;
   onTerminar?: () => void;
   onDesactivar?: () => void;
 }) {
@@ -816,11 +821,15 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTe
                 <Power className="size-4" /> Desactivar
               </Button>
             )}
-            {onEdit && (
+            {onEdit ? (
               <Button variant="brand" onClick={onEdit}>
                 <Pencil className="size-4" /> Editar
               </Button>
-            )}
+            ) : onSolicitarEdicion ? (
+              <Button variant="brand" onClick={onSolicitarEdicion}>
+                <Pencil className="size-4" /> Solicitar edición
+              </Button>
+            ) : null}
           </>
         }
       >
@@ -838,6 +847,151 @@ function ServiceReportModal({ emergencia, tiposEmergencia, onClose, onEdit, onTe
 }
 
 // ─── Main page ────────────────────────────────────────────────────────────────
+
+function AsignarServicioModal({
+  open,
+  onClose,
+  onCreated,
+  vehiculos,
+  personal,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+  vehiculos: { vehiculoId: number; noUnidad?: string | null; codigo?: string | null; marca: string; modelo: string }[];
+  personal: { personalId: string; nombreCompleto: string }[];
+}) {
+  const { toast } = useAlert();
+  const [vehiculoId, setVehiculoId] = useState("");
+  const [pilotoPersonalId, setPilotoPersonalId] = useState("");
+  const [camilleroPersonalId, setCamilleroPersonalId] = useState("");
+  const [tipoServicio, setTipoServicio] = useState("Traslado");
+  const [descripcion, setDescripcion] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setVehiculoId("");
+    setPilotoPersonalId("");
+    setCamilleroPersonalId("");
+    setTipoServicio("Traslado");
+    setDescripcion("");
+    setSaving(false);
+  }, [open]);
+
+  if (!open) return null;
+
+  async function handleSubmit() {
+    if (!vehiculoId || !pilotoPersonalId || !camilleroPersonalId) {
+      toast.warning("Selecciona unidad, piloto y camillero.");
+      return;
+    }
+    if (pilotoPersonalId === camilleroPersonalId) {
+      toast.warning("El piloto y el camillero deben ser personas distintas.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await emergenciaService.crearAsignacion({
+        vehiculoId: Number(vehiculoId),
+        pilotoPersonalId,
+        camilleroPersonalId,
+        tipoServicio,
+        descripcion: descripcion.trim() || undefined,
+      });
+      toast.success("Servicio asignado. Se notificó al piloto y al camillero.");
+      onCreated();
+      onClose();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo registrar la asignación.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(20px)" }} onClick={onClose}>
+      <div className="animate-morph-enter rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden" style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }} onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: "var(--border)" }}>
+          <div>
+            <h2 className="font-extrabold text-[18px]" style={{ color: "var(--text-1)", fontFamily: "Manrope, sans-serif" }}>Asignar servicio</h2>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>La unidad y el personal recibirán una notificación.</p>
+          </div>
+          <button type="button" onClick={onClose} className="p-2 rounded-lg" style={{ color: "var(--text-3)" }} aria-label="Cerrar">
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="p-6 flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Unidad activa</span>
+            <SelectWrapper>
+              <select value={vehiculoId} onChange={(event) => setVehiculoId(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+                <option value="">Seleccionar unidad</option>
+                {vehiculos.map((v) => (
+                  <option key={v.vehiculoId} value={v.vehiculoId}>
+                    {v.noUnidad || v.codigo || `${v.marca} ${v.modelo}`.trim()}
+                  </option>
+                ))}
+              </select>
+            </SelectWrapper>
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Piloto</span>
+              <SelectWrapper>
+                <select value={pilotoPersonalId} onChange={(event) => setPilotoPersonalId(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+                  <option value="">Seleccionar piloto</option>
+                  {personal.filter((p) => p.personalId !== camilleroPersonalId).map((p) => (
+                    <option key={p.personalId} value={p.personalId}>{p.nombreCompleto}</option>
+                  ))}
+                </select>
+              </SelectWrapper>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Camillero</span>
+              <SelectWrapper>
+                <select value={camilleroPersonalId} onChange={(event) => setCamilleroPersonalId(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+                  <option value="">Seleccionar camillero</option>
+                  {personal.filter((p) => p.personalId !== pilotoPersonalId).map((p) => (
+                    <option key={p.personalId} value={p.personalId}>{p.nombreCompleto}</option>
+                  ))}
+                </select>
+              </SelectWrapper>
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Tipo de servicio</span>
+            <SelectWrapper>
+              <select value={tipoServicio} onChange={(event) => setTipoServicio(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+                {["Traslado", "Papelería", "Prevención", "Capacitaciones"].map((tipo) => (
+                  <option key={tipo} value={tipo}>{tipo}</option>
+                ))}
+              </select>
+            </SelectWrapper>
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Descripción opcional</span>
+            <textarea value={descripcion} onChange={(event) => setDescripcion(event.target.value)} rows={3} className="w-full px-3 py-2.5 rounded-lg border text-[13px] resize-none" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }} />
+          </label>
+        </div>
+
+        <div className="flex justify-end gap-3 px-6 py-4 border-t" style={{ borderColor: "var(--border)" }}>
+          <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-lg text-[12px] font-bold" style={{ background: "var(--neutral-100)", color: "var(--text-2)" }}>Cancelar</button>
+          <button type="button" onClick={() => void handleSubmit()} disabled={saving} className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-[12px] font-bold text-white disabled:opacity-60" style={{ background: RED }}>
+            {saving && <Loader2 className="size-3.5 animate-spin" />}
+            Asignar servicio
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 type Preset = "hoy" | "turno" | "semana" | null;
 
@@ -857,7 +1011,7 @@ function weekStartISO() {
 
 export function EmergenciasPage() {
   const { user } = useAuth();
-  const { emergencias: permisosEmergencias } = usePermisos();
+  const { emergencias: permisosEmergencias, isAdmin } = usePermisos();
   const {
     emergencias,
     paginacion,
@@ -869,6 +1023,7 @@ export function EmergenciasPage() {
     cambiarEstado,
   } = useEmergencias();
   const { alert, toast } = useAlert();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
 
   const [query, setQuery] = useState("");
   const [unidad, setUnidad] = useState("");
@@ -877,6 +1032,7 @@ export function EmergenciasPage() {
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
   const [preset, setPreset] = useState<Preset>(null);
+  const [misRegistros, setMisRegistros] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -884,6 +1040,26 @@ export function EmergenciasPage() {
   const [showRegister, setShowRegister] = useState(false);
   const [selectedEmergencia, setSelectedEmergencia] = useState<Emergencia | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [solicitudEmergencia, setSolicitudEmergencia] = useState<{ id: number; referencia: string } | null>(null);
+  const [asignacionOpen, setAsignacionOpen] = useState(false);
+  const [asignacionPrefill, setAsignacionPrefill] = useState<AsignacionPrefill | null>(null);
+  const [pendingAsignacionId, setPendingAsignacionId] = useState<number | null>(null);
+  const [asignaciones, setAsignaciones] = useState<AsignacionEmergencia[]>([]);
+
+  const abrirAsignacion = useCallback((asignacion: AsignacionEmergencia) => {
+    setShowRegister(false);
+    setEditingId(null);
+    setAsignacionPrefill({
+      asignacionId: asignacion.id,
+      vehiculoId: asignacion.vehiculoId,
+      pilotoPersonalId: asignacion.pilotoPersonalId ?? null,
+      pilotoNombre: asignacion.pilotoNombre ?? "Piloto asignado",
+      pilotoRolServicioId: asignacion.pilotoRolServicioId ?? null,
+      camilleroPersonalId: asignacion.camilleroPersonalId ?? null,
+      camilleroNombre: asignacion.camilleroNombre ?? "Camillero asignado",
+      camilleroRolServicioId: asignacion.camilleroRolServicioId ?? null,
+    });
+  }, []);
 
   const handleOpenDraft = useCallback((key: string) => {
     if (key === "emergencia.create") {
@@ -897,8 +1073,28 @@ export function EmergenciasPage() {
         setShowRegister(false);
         setEditingId(id);
       }
+      return;
+    }
+    if (key.startsWith("asignacion.open.")) {
+      const id = Number(key.slice("asignacion.open.".length));
+      if (Number.isFinite(id) && id > 0) {
+        setShowRegister(false);
+        setEditingId(null);
+        setPendingAsignacionId(id);
+      }
     }
   }, []);
+
+  const cargarAsignaciones = useCallback(async () => {
+    try {
+      const data = isAdmin
+        ? await emergenciaService.getAsignaciones()
+        : await emergenciaService.getMisAsignaciones();
+      setAsignaciones(Array.isArray(data) ? data : []);
+    } catch {
+      setAsignaciones([]);
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     const pendingKey = consumeDraftOpenRequest("emergencias");
@@ -907,6 +1103,19 @@ export function EmergenciasPage() {
       if (module === "emergencias") handleOpenDraft(key);
     });
   }, [handleOpenDraft]);
+
+  useEffect(() => {
+    if (!pendingAsignacionId) return;
+    const asignacion = asignaciones.find((item) => item.id === pendingAsignacionId);
+    if (asignacion) {
+      abrirAsignacion(asignacion);
+      setPendingAsignacionId(null);
+    }
+  }, [pendingAsignacionId, asignaciones, abrirAsignacion]);
+
+  useEffect(() => {
+    void cargarAsignaciones();
+  }, [cargarAsignaciones]);
 
   useEffect(() => {
     cargarCatalogos();
@@ -921,13 +1130,14 @@ export function EmergenciasPage() {
         unidad: unidad || undefined,
         tipo: tipo || undefined,
         piloto: piloto || undefined,
+        formuladoPorId: misRegistros ? (user?.personalId ?? undefined) : undefined,
         desde: desde || undefined,
         hasta: hasta || undefined,
       };
       cargarEmergencias(filtros);
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, unidad, tipo, piloto, desde, hasta, page, pageSize, cargarEmergencias]);
+  }, [query, unidad, tipo, piloto, misRegistros, user?.personalId, desde, hasta, page, pageSize, cargarEmergencias]);
 
   useDataChanged(["emergencias", "vehiculos", "inventario"], () => {
     recargarLista();
@@ -945,6 +1155,7 @@ export function EmergenciasPage() {
 
   const handleLimpiar = () => {
     setQuery(""); setUnidad(""); setTipo(""); setPiloto("");
+    setMisRegistros(false);
     setDesde(""); setHasta(""); setPreset(null); setPage(1);
   };
 
@@ -954,7 +1165,7 @@ export function EmergenciasPage() {
   }
 
   function recargarLista() {
-    cargarEmergencias({ pagina: page, tamanoPagina: pageSize, busqueda: query || undefined, unidad: unidad || undefined, tipo: tipo || undefined, piloto: piloto || undefined, desde: desde || undefined, hasta: hasta || undefined });
+    cargarEmergencias({ pagina: page, tamanoPagina: pageSize, busqueda: query || undefined, unidad: unidad || undefined, tipo: tipo || undefined, piloto: piloto || undefined, formuladoPorId: misRegistros ? (user?.personalId ?? undefined) : undefined, desde: desde || undefined, hasta: hasta || undefined });
   }
 
   async function handleTerminar(id: number) {
@@ -991,7 +1202,7 @@ export function EmergenciasPage() {
     }
   }
 
-  const hasActiveFilter = !!(query || unidad || tipo || piloto || desde || hasta);
+  const hasActiveFilter = !!(query || unidad || tipo || piloto || misRegistros || desde || hasta);
   const totalItems = paginacion?.totalItems ?? 0;
   const totalPaginas = paginacion?.totalPaginas ?? 0;
 
@@ -1070,9 +1281,44 @@ export function EmergenciasPage() {
           </span>
         ),
       },
+      {
+        key: "acciones",
+        header: "",
+        cell: (r) => {
+          if (permisosEmergencias.editarPropia(r.formuladoPorId)) return null;
+          const estado = estadoSolicitudActiva(solicitudesEdicion, "emergencias", r.servicioId);
+          if (estado === "Aprobada") {
+            return (
+              <button
+                onClick={(e) => { e.stopPropagation(); setEditingId(r.servicioId); }}
+                className="flex items-center gap-1 text-[11px] font-bold hover:underline transition-all"
+                style={{ color: "var(--success-600)" }}
+              >
+                <CheckCircle2 className="size-3.5" /> Editar
+              </button>
+            );
+          }
+          if (estado === "Pendiente") {
+            return (
+              <span className="flex items-center gap-1 text-[11px] font-bold" style={{ color: "var(--warning-700)" }}>
+                <Pencil className="size-3.5" /> Solicitud enviada
+              </span>
+            );
+          }
+          return (
+            <button
+              onClick={(e) => { e.stopPropagation(); setSolicitudEmergencia({ id: r.servicioId, referencia: r.numeroIncidente }); }}
+              className="flex items-center gap-1 text-[11px] font-bold hover:underline transition-all"
+              style={{ color: RED }}
+            >
+              <Pencil className="size-3.5" /> Solicitar edición
+            </button>
+          );
+        },
+      },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [permisosEmergencias, openReport, solicitudesEdicion]
   );
 
   return (
@@ -1102,6 +1348,16 @@ export function EmergenciasPage() {
             </div>
           </div>
           <div className="hidden sm:block flex-1" />
+          {isAdmin && (
+            <button
+              onClick={() => setAsignacionOpen(true)}
+              className="flex items-center justify-center gap-2.5 px-5 py-3 rounded-lg transition-opacity hover:opacity-90 active:opacity-80 w-full sm:w-auto"
+              style={{ border: "1px solid var(--border)", background: "var(--bg-card)", color: "var(--text-1)" }}
+            >
+              <Users className="w-4 h-4" strokeWidth={2.2} />
+              <span className="font-['Inter:Bold',sans-serif] font-bold text-[12px] tracking-[0.4px] whitespace-nowrap">ASIGNAR SERVICIO</span>
+            </button>
+          )}
           {permisosEmergencias.crear && (
             <button
               onClick={() => setShowRegister(true)}
@@ -1158,6 +1414,22 @@ export function EmergenciasPage() {
                 </button>
               );
             })}
+
+            {user?.personalId && (
+              <button
+                onClick={() => { setMisRegistros((v) => !v); setPage(1); }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all"
+                style={{
+                  fontFamily: "Inter, sans-serif",
+                  background: misRegistros ? "#1b2e4b" : "var(--neutral-100)",
+                  color: misRegistros ? "#fff" : "var(--neutral-500)",
+                  border: misRegistros ? "1px solid #1b2e4b" : "1px solid var(--neutral-200)",
+                }}
+              >
+                <User className="w-3 h-3 shrink-0" strokeWidth={2.5} />
+                Mis registros
+              </button>
+            )}
 
             <div className="flex-1" />
 
@@ -1308,6 +1580,48 @@ export function EmergenciasPage() {
           ) : undefined}
         />
 
+        {asignaciones.length > 0 && (
+          <div className="rounded-2xl p-5" style={{ background: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "var(--shadow)" }}>
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="font-extrabold text-[18px]" style={{ color: "var(--text-1)", fontFamily: "Manrope, sans-serif" }}>
+                  {isAdmin ? "Servicios asignados" : "Mis avisos de servicio"}
+                </h2>
+                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Avisos de servicio asignados.</p>
+              </div>
+              <Badge variant="warning">{asignaciones.length}</Badge>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {asignaciones.map((asignacion) => (
+                <div key={asignacion.id} className="rounded-xl p-4 flex flex-col gap-3" style={{ border: "1px solid var(--border)", background: "var(--bg-input)" }}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>Unidad {asignacion.unidad}</p>
+                      <p className="text-[12px] font-semibold" style={{ color: RED }}>{asignacion.tipoServicio}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                    <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Piloto:</span> <span style={{ color: "var(--text-1)" }}>{asignacion.pilotoNombre ?? "-"}</span></div>
+                    <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Camillero:</span> <span style={{ color: "var(--text-1)" }}>{asignacion.camilleroNombre ?? "-"}</span></div>
+                  </div>
+                  {asignacion.descripcion && (
+                    <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{asignacion.descripcion}</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => abrirAsignacion(asignacion)}
+                    className="self-start flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                    style={{ background: RED }}
+                  >
+                    Abrir servicio
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col gap-1 items-center pt-4 pb-2">
           <span className="font-['Inter:Bold',sans-serif] font-bold text-[10px] tracking-[2px] uppercase text-center" style={{ color: "var(--text-3)" }}>
             Cuerpo Voluntario de Bomberos de Guatemala © 2026
@@ -1323,7 +1637,8 @@ export function EmergenciasPage() {
           emergencia={selectedEmergencia}
           tiposEmergencia={catalogos.tiposEmergencia}
           onClose={() => setSelectedEmergencia(null)}
-          onEdit={permisosEmergencias.editarPropia(selectedEmergencia.formuladoPorId) ? () => { setEditingId(selectedEmergencia.servicioId); setSelectedEmergencia(null); } : undefined}
+          onEdit={permisosEmergencias.editarPropia(selectedEmergencia.formuladoPorId) || estadoSolicitudActiva(solicitudesEdicion, "emergencias", selectedEmergencia.servicioId) === "Aprobada" ? () => { setEditingId(selectedEmergencia.servicioId); setSelectedEmergencia(null); } : undefined}
+          onSolicitarEdicion={estadoSolicitudActiva(solicitudesEdicion, "emergencias", selectedEmergencia.servicioId) === null ? () => { setSolicitudEmergencia({ id: selectedEmergencia.servicioId, referencia: selectedEmergencia.numeroIncidente }); setSelectedEmergencia(null); } : undefined}
           onTerminar={permisosEmergencias.cambiarEstadoPropia(selectedEmergencia.formuladoPorId) ? () => handleTerminar(selectedEmergencia.servicioId) : undefined}
           onDesactivar={permisosEmergencias.cambiarEstadoPropia(selectedEmergencia.formuladoPorId) ? () => handleDesactivar(selectedEmergencia.servicioId) : undefined}
         />
@@ -1346,6 +1661,40 @@ export function EmergenciasPage() {
         </div>,
         document.body
       )}
+
+      <AsignarServicioModal
+        open={asignacionOpen}
+        onClose={() => setAsignacionOpen(false)}
+        onCreated={() => void cargarAsignaciones()}
+        vehiculos={catalogos.vehiculosDisponibles}
+        personal={catalogos.personal}
+      />
+
+      {asignacionPrefill && createPortal(
+        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(24px)" }} onClick={() => setAsignacionPrefill(null)}>
+          <div className="animate-morph-enter rounded-3xl shadow-2xl w-full overflow-hidden flex flex-col" style={{ maxWidth: 800, maxHeight: "92vh", background: "var(--bg-card)" }} onClick={(event) => event.stopPropagation()}>
+            <EmergenciaFormPage
+              mode="create"
+              initialAssignment={asignacionPrefill}
+              onClose={() => setAsignacionPrefill(null)}
+              onSaved={() => {
+                setAsignacionPrefill(null);
+                recargarLista();
+                void cargarAsignaciones();
+              }}
+            />
+          </div>
+        </div>,
+        document.body
+      )}
+
+      <SolicitarEdicionModal
+        open={solicitudEmergencia !== null}
+        modulo="emergencias"
+        entidadId={solicitudEmergencia?.id ?? 0}
+        referencia={solicitudEmergencia?.referencia}
+        onClose={() => setSolicitudEmergencia(null)}
+      />
     </>
   );
 }

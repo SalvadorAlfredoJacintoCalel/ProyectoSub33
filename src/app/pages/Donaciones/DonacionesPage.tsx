@@ -15,6 +15,7 @@ import {
   List,
   Printer,
   RotateCcw,
+  CheckCircle2,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
@@ -38,6 +39,9 @@ import { usePermisos } from "@/hooks/usePermisos";
 import { donacionService } from "@/services/donacionService";
 import { useAuth } from "@/context/AuthContext";
 import { LibroDonacionesTab } from "./LibroDonacionesTab";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
+import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
+import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import {
   RegistroActivoDonacionForm,
   emptyRegistroActivo,
@@ -119,7 +123,7 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
   const printDetail = usePrintDetail({
-    titulo: "Detalle de Donación",
+    titulo: "Detalle de Adquisición",
     impresoPor,
     buildCampos: () => {
       const campos = [
@@ -192,13 +196,13 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
       id: "documentos",
       label: "Documentos",
       icon: <FileText size={15} />,
-      content: <EmptyState icon={FileText} title="Sin documentos" description="Los documentos asociados a esta donación aparecerán aquí." />,
+      content: <EmptyState icon={FileText} title="Sin documentos" description="Los documentos asociados a esta adquisición aparecerán aquí." />,
     },
     {
       id: "historial",
       label: "Historial",
       icon: <History size={15} />,
-      content: <EmptyState icon={History} title="Sin historial" description="El historial de cambios de esta donación aparecerá aquí." />,
+      content: <EmptyState icon={History} title="Sin historial" description="El historial de cambios de esta adquisición aparecerá aquí." />,
     },
   ];
 
@@ -242,7 +246,7 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
   );
 }
 
-// ─── Nueva / Edit Donación Modal ───────────────────────────────────────────────
+// ─── Nueva / Edit Adquisición Modal ───────────────────────────────────────────────
 
 type DonacionForm = RegistroActivoDonacionValue;
 
@@ -295,7 +299,7 @@ function DonacionModal({
   );
   const { draft, online, save, clear } = useFormDraft<DonacionForm>(draftKey, {
     module: "donaciones",
-    label: isEditing ? "Editar donación" : `Nueva donación ${mode.toLowerCase()}`,
+    label: isEditing ? "Editar adquisición" : `Nueva adquisición ${mode.toLowerCase()}`,
     entityId: isEditing ? String(entityId) : null,
     username: user?.username ?? null,
     dirty,
@@ -332,7 +336,7 @@ function DonacionModal({
       onClose={onClose}
       size="xl"
       variant="glass"
-      title={isEditing ? "Editar Donación" : `Nueva Donación ${mode}`}
+      title={isEditing ? "Editar Adquisición" : `Nueva Adquisición ${mode}`}
       icon={<Gift className="size-6" />}
       className="before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-[var(--grad-primary)]"
     >
@@ -341,7 +345,7 @@ function DonacionModal({
       {confirmDelete && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border p-3 text-sm" style={{ borderColor: "var(--brand-300)", background: "var(--brand-100)", color: "var(--brand-700)" }}>
           <AlertTriangle size={16} className="shrink-0" style={{ color: "var(--brand-600)" }} />
-          <span className="flex-1">¿Eliminar esta donación? Esta acción no se puede deshacer.</span>
+          <span className="flex-1">¿Eliminar esta adquisición? Esta acción no se puede deshacer.</span>
           <Button variant="brand-outline" size="sm" onClick={() => setConfirmDelete(false)}>No</Button>
           <Button variant="brand" size="sm" onClick={onDelete}>Sí, eliminar</Button>
         </div>
@@ -354,14 +358,14 @@ function DonacionModal({
         onSubmit={handleSubmit}
         onCancel={handleCancel}
         saving={saving}
-        submitLabel={isEditing ? "Guardar Cambios" : "Registrar Donación"}
+        submitLabel={isEditing ? "Guardar Cambios" : "Registrar Adquisición"}
         cancelLabel="Cancelar"
       />
 
       {isEditing && onDelete && !confirmDelete && (
         <div className="mt-4 flex justify-start">
           <Button variant="brand-outline" onClick={() => setConfirmDelete(true)}>
-            <Trash2 className="size-4" /> Eliminar donación
+            <Trash2 className="size-4" /> Eliminar adquisición
           </Button>
         </div>
       )}
@@ -374,7 +378,8 @@ function DonacionModal({
 export function DonacionesPage() {
   const { donaciones, paginacion, loading, loadDonaciones, createDonacion, updateDonacion, deleteDonacion } = useDonaciones();
   const { alert, toast } = useAlert();
-  const { donaciones: permisosDonaciones, isAdmin } = usePermisos();
+  const { donaciones: permisosDonaciones, isAdmin, puedeImprimir } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const submitLock = useSubmitLock();
   const puedeEliminar = isAdmin || permisosDonaciones.eliminar;
 
@@ -390,6 +395,7 @@ export function DonacionesPage() {
   const [newMode, setNewMode] = useState<OrigenRecepcion>("Central");
   const [editTarget, setEditTarget] = useState<Donacion | null>(null);
   const [viewTarget, setViewTarget] = useState<Donacion | null>(null);
+  const [solicitudTarget, setSolicitudTarget] = useState<Donacion | null>(null);
   const [saving, setSaving] = useState(false);
 
   const handleOpenDraft = useCallback(
@@ -421,7 +427,7 @@ export function DonacionesPage() {
         setEditTarget(data);
         setShowForm(true);
       } catch (err) {
-        toast.error(getErrorMessage(err, "No se pudo abrir la donación del borrador. Puede haber sido eliminada."));
+        toast.error(getErrorMessage(err, "No se pudo abrir la adquisición del borrador. Puede haber sido eliminada."));
       }
     },
     [donaciones, toast]
@@ -439,7 +445,7 @@ export function DonacionesPage() {
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
   const printList = usePrintList<Donacion>({
-    titulo: "Reporte de Donaciones",
+    titulo: "Reporte de Adquisiciones",
     impresoPor,
     filtros: [
       search && `Búsqueda: "${search}"`,
@@ -501,8 +507,11 @@ export function DonacionesPage() {
   const totalPages = Math.max(1, paginacion?.totalPaginas ?? 1);
 
   async function handleSave(form: DonacionForm): Promise<boolean> {
-    if (editTarget && !permisosDonaciones.editar) {
-      toast.warning("Solo los administradores pueden modificar donaciones registradas.");
+    const edicionAutorizada = editTarget
+      ? estadoSolicitudActiva(solicitudesEdicion, "donaciones", editTarget.donacionId) === "Aprobada"
+      : false;
+    if (editTarget && !permisosDonaciones.editar && !edicionAutorizada) {
+      toast.warning("Solo los administradores pueden modificar adquisiciones registradas.");
       return false;
     }
     if (!editTarget && !permisosDonaciones.registrar) {
@@ -546,7 +555,11 @@ export function DonacionesPage() {
           materiales,
         };
         await updateDonacion(editTarget.donacionId, dto);
-        toast.success("Donación actualizada correctamente");
+        if (edicionAutorizada) {
+          await solicitudEdicionService.consumir("donaciones", editTarget.donacionId);
+          emitDataChanged("notificaciones", "solicitudes");
+        }
+        toast.success("Adquisición actualizada correctamente");
       } else {
         const dto: DonacionCreate = {
           tipo: "Material",
@@ -562,14 +575,14 @@ export function DonacionesPage() {
           materiales,
         };
         await createDonacion(dto);
-        toast.success("Donación registrada correctamente");
+        toast.success("Adquisición registrada correctamente");
       }
       setShowForm(false);
       setEditTarget(null);
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, origen: origenFilter || undefined, desde: desde || undefined, hasta: hasta || undefined });
       return true;
     } catch (err) {
-      toast.error(getErrorMessage(err, "No se pudo guardar la donación. Revisa los datos e intenta de nuevo."));
+      toast.error(getErrorMessage(err, "No se pudo guardar la adquisición. Revisa los datos e intenta de nuevo."));
       return false;
     } finally {
       setSaving(false);
@@ -583,16 +596,16 @@ export function DonacionesPage() {
       return;
     }
     const ok = await alert.confirm(
-      "Eliminar Donación",
+      "Eliminar Adquisición",
       `¿Está seguro que desea eliminar el recibo ${d.noRecibo} de ${d.donante}? Esta acción no se puede deshacer.`
     );
     if (!ok) return;
     try {
       await deleteDonacion(d.donacionId);
-      toast.success("Donación eliminada.");
+      toast.success("Adquisición eliminada.");
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, origen: origenFilter || undefined, desde: desde || undefined, hasta: hasta || undefined });
     } catch (err) {
-      toast.error(getErrorMessage(err, "No se pudo eliminar la donación. Intenta de nuevo."));
+      toast.error(getErrorMessage(err, "No se pudo eliminar la adquisición. Intenta de nuevo."));
     }
   }
 
@@ -604,22 +617,22 @@ export function DonacionesPage() {
     }
     try {
       await deleteDonacion(editTarget.donacionId);
-      toast.success("Donación eliminada.");
+      toast.success("Adquisición eliminada.");
       setShowForm(false);
       setEditTarget(null);
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, origen: origenFilter || undefined, desde: desde || undefined, hasta: hasta || undefined });
     } catch (err) {
-      toast.error(getErrorMessage(err, "No se pudo eliminar la donación. Intenta de nuevo."));
+      toast.error(getErrorMessage(err, "No se pudo eliminar la adquisición. Intenta de nuevo."));
     }
   }
 
   async function handleReactivar(d: Donacion) {
     try {
       await donacionService.reactivarDonacion(d.donacionId);
-      toast.success("Donación reactivada.");
+      toast.success("Adquisición reactivada.");
       loadDonaciones({ pagina: page, tamanio: PAGE_SIZE, busqueda: search || undefined, origen: origenFilter || undefined, desde: desde || undefined, hasta: hasta || undefined, incluirEliminados: true });
     } catch (err) {
-      toast.error(getErrorMessage(err, "No se pudo reactivar la donación. Intenta de nuevo."));
+      toast.error(getErrorMessage(err, "No se pudo reactivar la adquisición. Intenta de nuevo."));
     }
   }
 
@@ -686,16 +699,38 @@ export function DonacionesPage() {
             )
           ) : (
             <>
-              {permisosDonaciones.editar && (
-                <button
-                  title="Editar"
-                  onClick={(e) => { e.stopPropagation(); setEditTarget(d); setShowForm(true); }}
-                  className="rounded-lg p-1.5"
-                  style={{ background: "var(--info-50)", color: "var(--info-700)" }}
-                >
-                  <Pencil size={15} />
-                </button>
-              )}
+              {(permisosDonaciones.editar || !isAdmin) && (() => {
+                const estado = estadoSolicitudActiva(solicitudesEdicion, "donaciones", d.donacionId);
+                if (estado === "Pendiente") {
+                  return (
+                    <span className="px-1 text-[10px] font-bold" style={{ color: "var(--warning-700)" }}>
+                      Solicitud enviada
+                    </span>
+                  );
+                }
+                const autorizado = permisosDonaciones.editar || estado === "Aprobada";
+                return (
+                  <button
+                    title={autorizado ? "Editar" : "Solicitar edición"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (autorizado) {
+                        setEditTarget(d);
+                        setShowForm(true);
+                      } else {
+                        setSolicitudTarget(d);
+                      }
+                    }}
+                    className="rounded-lg p-1.5"
+                    style={{
+                      background: estado === "Aprobada" && !permisosDonaciones.editar ? "var(--success-50)" : "var(--info-50)",
+                      color: estado === "Aprobada" && !permisosDonaciones.editar ? "var(--success-700)" : "var(--info-700)",
+                    }}
+                  >
+                    {estado === "Aprobada" && !permisosDonaciones.editar ? <CheckCircle2 size={15} /> : <Pencil size={15} />}
+                  </button>
+                );
+              })()}
               {puedeEliminar && (
                 <button
                   title="Eliminar"
@@ -717,9 +752,9 @@ export function DonacionesPage() {
     <div className="p-4 sm:px-6 sm:py-7" style={{ background: "var(--bg-hover)", minHeight: "100vh", boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontFamily: "Manrope, sans-serif", fontSize: 24, fontWeight: 800, color: "var(--neutral-900)" }}>Donaciones</h1>
+          <h1 style={{ margin: 0, fontFamily: "Manrope, sans-serif", fontSize: 24, fontWeight: 800, color: "var(--neutral-900)" }}>Adquisiciones</h1>
           <p style={{ margin: "4px 0 0", fontSize: 14, color: "var(--text-2)", fontFamily: "Inter, sans-serif" }}>
-            33ª Compañía de Bomberos Voluntarios — Gestión de donaciones recibidas
+            33ª Compañía de Bomberos Voluntarios — Gestión de adquisiciones recibidas
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -749,7 +784,7 @@ export function DonacionesPage() {
               Libro mensual civil
             </button>
           </div>
-          {vista === "registros" && (
+          {vista === "registros" && puedeImprimir("donaciones") && (
             <Button variant="outline" onClick={() => void printList.imprimir()}>
               <Printer size={16} /> Imprimir
             </Button>
@@ -761,14 +796,14 @@ export function DonacionesPage() {
                 onClick={() => { setEditTarget(null); setNewMode("Central"); setShowForm(true); }}
               >
                 <Plus size={16} />
-                Donación Central
+                Adquisición Central
               </Button>
               <Button
                 variant="brand-outline"
                 onClick={() => { setEditTarget(null); setNewMode("Civil"); setShowForm(true); }}
               >
                 <Plus size={16} />
-                Donación Civil
+                Adquisición Civil
               </Button>
             </>
           )}
@@ -786,7 +821,7 @@ export function DonacionesPage() {
       ) : (
         <>
           <div style={{ display: "flex", gap: 16, marginBottom: 24, flexWrap: "wrap" }}>
-            <KpiCard label="Total Donaciones" value={formatQ(totalDonaciones)} color="#D97706" icon={<DollarSign size={22} />} />
+            <KpiCard label="Total Adquisiciones" value={formatQ(totalDonaciones)} color="#D97706" icon={<DollarSign size={22} />} />
             <KpiCard label="Origen Central" value={formatQ(totalCentral)} color="var(--success-600)" icon={<Package size={22} />} />
             <KpiCard label="Origen Civil" value={formatQ(totalCivil)} color="#1565c0" icon={<Gift size={22} />} />
           </div>
@@ -800,8 +835,8 @@ export function DonacionesPage() {
             onPageChange={setPage}
             onRowClick={setViewTarget}
             emptyIcon={Gift}
-            emptyTitle="No se encontraron donaciones"
-            emptyDescription="No hay donaciones que coincidan con los filtros actuales."
+            emptyTitle="No se encontraron adquisiciones"
+            emptyDescription="No hay adquisiciones que coincidan con los filtros actuales."
             toolbar={
               <div className="flex w-full flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-3">
@@ -870,10 +905,26 @@ export function DonacionesPage() {
         <DetailModal
           donacion={viewTarget}
           onClose={() => setViewTarget(null)}
-          onEdit={!mostrarEliminados && permisosDonaciones.editar ? () => { setEditTarget(viewTarget); setViewTarget(null); setShowForm(true); } : undefined}
+          onEdit={!mostrarEliminados && (permisosDonaciones.editar || !isAdmin || (viewTarget && estadoSolicitudActiva(solicitudesEdicion, "donaciones", viewTarget.donacionId) === "Aprobada")) ? () => {
+            const target = viewTarget;
+            setViewTarget(null);
+            if (permisosDonaciones.editar || (target && estadoSolicitudActiva(solicitudesEdicion, "donaciones", target.donacionId) === "Aprobada")) {
+              setEditTarget(target);
+              setShowForm(true);
+            } else {
+              setSolicitudTarget(target);
+            }
+          } : undefined}
           onReactivar={mostrarEliminados && puedeEliminar ? () => handleReactivar(viewTarget) : undefined}
         />
       )}
+
+      <SolicitarEdicionModal
+        open={solicitudTarget !== null}
+        modulo="donaciones"
+        entidadId={solicitudTarget?.donacionId ?? 0}
+        onClose={() => setSolicitudTarget(null)}
+      />
 
       <PrintSheetHost
         titulo={printList.titulo}

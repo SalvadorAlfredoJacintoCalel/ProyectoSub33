@@ -25,11 +25,12 @@ import { SeguridadPage } from "@/app/pages/Seguridad/SeguridadPage";
 import {
   X, ChevronLeft, ChevronRight, Zap, Truck, Package,
   Bell, LogOut, ChevronDown, Home, BarChart2,
-  Camera, UserCircle, Moon, Sun, Menu,
+  Camera, UserCircle, Moon, Sun, Menu, ClipboardList,
 } from "lucide-react";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { requestOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { AvisosImportantesModal } from "@/app/components/AvisosImportantesModal";
+import { SolicitudesEdicionAdminModal } from "@/app/components/SolicitudesEdicionAdminModal";
 import {
   fetchAlerts,
   dismissAlert,
@@ -49,6 +50,8 @@ import { usePermisos } from "@/hooks/usePermisos";
 import { AlertProvider } from "@/app/components/ui/AlertContext";
 import { subirFoto } from "@/services/authService";
 import { dashboardService } from "@/services/dashboardService";
+import { apiClient } from "@/services/api/client";
+import type { AsignacionEmergencia } from "@/services/emergenciaService";
 import type { DashboardResumen } from "@/types/dashboard";
 
 // ─── Theme colors (light mode only) ──────────────────────────────────────────
@@ -87,7 +90,7 @@ const ALL_NAV: { id: string; label: string; icon: NavIconDef }[] = [
   { id: "inventario",  label: "Inventario",     icon: { type: "svg", vw: 20,   vh: 20, key: "p643d217"  }  },
   { id: "vehiculos",   label: "Vehículos",      icon: { type: "svg", vw: 22,   vh: 18, key: "p127bbf40" }  },
   { id: "finanzas",    label: "Finanzas",       icon: { type: "svg", vw: 22,   vh: 16, key: "p26835240" }  },
-  { id: "donaciones",  label: "Donaciones",     icon: { type: "svg", vw: 21,   vh: 20.5,key:"p2897c480" }  },
+  { id: "donaciones",  label: "Adquisiciones",  icon: { type: "svg", vw: 21,   vh: 20.5,key:"p2897c480" }  },
   { id: "personal",    label: "Personal",       icon: { type: "svg", vw: 20,   vh: 20, key: "p207ea900" }  },
   { id: "reportes",    label: "Reportes",       icon: { type: "svg", vw: 16,   vh: 20, key: "pc679c40"  }  },
   { id: "seguridad",   label: "Configuración",  icon: { type: "svg", vw: 18,   vh: 20, key: "pf7fd700"  }  },
@@ -181,6 +184,8 @@ function AppContent() {
 
   const [historialOpen, setHistorialOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [solicitudesOpen, setSolicitudesOpen] = useState(false);
+  const [solicitudesPendientes, setSolicitudesPendientes] = useState(0);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileDropOpen, setProfileDropOpen] = useState(false);
@@ -193,48 +198,24 @@ function AppContent() {
   const sidebarW = sidebarCollapsed ? 72 : 256;
   const effectiveCollapsed = sidebarCollapsed && !isMobile;
 
-  // Para usuarios no Admin, cada módulo se muestra/oculta según su permiso
-  // granular `<modulo>.ver`. Personal y Configuración no tienen `.ver` en el
-  // catálogo, por lo que usan la visibilidad de módulo (que ya respeta la
-  // selección personalizada de permisos en el backend).
+  // Visibilidad estricta por usuario: Inicio/Dashboard siempre visibles; el resto
+  // solo si `puedeVer(modulo)` es true (Admin siempre, no Admin según usuario_permisos).
   const puedeVerModulo = useCallback((id: string): boolean => {
-    switch (id) {
-      case "bienvenida":
-      case "analytics":
-        return true;
-      case "emergencias":
-        return permisos.emergencias.ver;
-      case "inventario":
-        return permisos.inventario.ver;
-      case "vehiculos":
-        return permisos.vehiculos.ver;
-      case "finanzas":
-        return permisos.finanzas.ver;
-      case "donaciones":
-        return permisos.donaciones.ver;
-      case "personal":
-        return permisos.personal.ver;
-      case "reportes":
-        return permisos.reportes.ver;
-      case "seguridad":
-        return permisos.seguridad.ver;
-      default:
-        return false;
-    }
-  }, [
-    permisos.emergencias.ver,
-    permisos.inventario.ver,
-    permisos.vehiculos.ver,
-    permisos.finanzas.ver,
-    permisos.donaciones.ver,
-    permisos.personal.ver,
-    permisos.reportes.ver,
-    permisos.seguridad.ver,
-  ]);
+    if (id === "bienvenida" || id === "analytics") return true;
+    // "Configuración" se identifica históricamente como módulo `seguridad`.
+    if (id === "configuracion") return permisos.puedeVer("seguridad");
+    return permisos.puedeVer(id);
+    // `permisos` se recalcula con los datos de autenticación; las dependencias
+    // primitivas evitan renders innecesarios.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [permisos.isAdmin, permisos.personal.ver, permisos.inventario.ver, permisos.vehiculos.ver, permisos.donaciones.ver, permisos.emergencias.ver, permisos.finanzas.ver, permisos.reportes.ver, permisos.seguridad.ver]);
 
   const navItems = ALL_NAV.filter(n => puedeVerModulo(n.id));
+  const esAdministrador = permisos.isAdmin
+    || ["admin", "administrador"].includes((role ?? "").trim().toLowerCase());
 
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [asignacionesTarea, setAsignacionesTarea] = useState<AsignacionEmergencia[]>([]);
   const { toast } = useAlert();
 
   const handleIdleLogout = useCallback(() => {
@@ -246,7 +227,9 @@ function AppContent() {
 
   const refreshAlerts = useCallback(async () => {
     try {
-      const all = await fetchAlerts(user?.username ?? null);
+      const all = await fetchAlerts(user?.username ?? null, esAdministrador);
+      setSolicitudesPendientes(all.filter((a) => a.kind === "solicitud-edicion").length);
+
       const visible = all.filter((a) => !isDismissed(user?.username ?? null, a.id, a.signature));
       setAlerts(visible);
 
@@ -260,7 +243,7 @@ function AppContent() {
     } catch {
       /* noop */
     }
-  }, [user?.username, toast]);
+  }, [user?.username, toast, esAdministrador]);
 
   useEffect(() => {
     void refreshAlerts();
@@ -270,11 +253,23 @@ function AppContent() {
     if (notifOpen) void refreshAlerts();
   }, [notifOpen, refreshAlerts]);
 
-  useDataChanged("notificaciones", () => {
+  useDataChanged(["notificaciones", "solicitudes"], () => {
     void refreshAlerts();
   });
 
+  const tareasEmergencia = asignacionesTarea;
+  const tareasMantenimiento = alerts.filter((a) => a.kind === "mantenimiento-asignado");
+  const totalTareasAsignadas = tareasEmergencia.length + tareasMantenimiento.length;
+
   function acceptAlert(a: AlertItem) {
+    if (a.kind === "solicitud-edicion") {
+      dismissAlert(user?.username ?? null, a.id, a.signature);
+      setAlerts((prev) => prev.filter((x) => x.id !== a.id));
+      setNotifOpen(false);
+      setSolicitudesOpen(true);
+      return;
+    }
+
     dismissAlert(user?.username ?? null, a.id, a.signature);
     setAlerts((prev) => prev.filter((x) => x.id !== a.id));
     setNotifOpen(false);
@@ -342,6 +337,15 @@ function AppContent() {
   useEffect(() => {
     setAvatarUrl(user?.fotoBase64 ?? null);
   }, [user]);
+
+  useEffect(() => {
+    if (!loggedIn || activeNav !== "bienvenida") return;
+    let cancelled = false;
+    apiClient.get<AsignacionEmergencia[]>("/emergencias/asignaciones/mias")
+      .then((data) => { if (!cancelled) setAsignacionesTarea(Array.isArray(data) ? data : []); })
+      .catch(() => { if (!cancelled) setAsignacionesTarea([]); });
+    return () => { cancelled = true; };
+  }, [loggedIn, activeNav]);
 
   // Cargar el resumen general del dashboard (visible para todos los usuarios)
   useEffect(() => {
@@ -543,6 +547,23 @@ function AppContent() {
             {darkMode ? <Sun style={{ width: 17, height: 17, color: C.textSecond }} /> : <Moon style={{ width: 17, height: 17, color: C.textSecond }} />}
           </button>
 
+          {/* Solicitudes de edición */}
+          {esAdministrador && (
+            <button onClick={() => setSolicitudesOpen(true)}
+              className="relative flex items-center justify-center p-2 rounded-xl mr-1 transition-colors"
+              aria-label="Solicitudes de edición"
+              onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = C.hoverBg}
+              onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = ""}>
+              <ClipboardList style={{ width: 17, height: 17, color: C.textSecond }} />
+              {solicitudesPendientes > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-white text-[10px] font-bold"
+                  style={{ background: C.red }}>
+                  {solicitudesPendientes}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Bell */}
           <div ref={notifRef} className="relative">
             <button onClick={() => setNotifOpen(o => !o)}
@@ -737,6 +758,75 @@ function AppContent() {
                 </div>
               )}
 
+              <div>
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <h2 className="font-bold text-[11px] tracking-widest uppercase" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>
+                    Mis tareas asignadas
+                  </h2>
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: totalTareasAsignadas > 0 ? C.redLight : C.hoverBg, color: totalTareasAsignadas > 0 ? C.red : C.textMuted }}>
+                    {totalTareasAsignadas} aviso{totalTareasAsignadas === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {totalTareasAsignadas === 0 ? (
+                  <div className="rounded-2xl px-5 py-6 text-center" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
+                    <p className="text-[13px] font-semibold" style={{ color: C.textSecond }}>No tienes avisos asignados.</p>
+                    <p className="text-[11px] mt-1" style={{ color: C.textMuted }}>Los avisos de servicios y mantenimiento aparecerán aquí.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {tareasMantenimiento.map((tarea) => (
+                      <div key={tarea.id} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>{tarea.title}</p>
+                            <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.textMuted }}>Vehículos · Mantenimiento</p>
+                          </div>
+                          <Truck style={{ width: 18, height: 18, color: C.textMuted }} />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[12px]">
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Rol:</span> Piloto / Camillero</p>
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Tipo:</span> Mantenimiento</p>
+                        </div>
+                        <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.body}</p>
+                        <button type="button" onClick={() => setActiveNav("vehiculos")} className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white" style={{ background: C.red }}>
+                          Ir a Vehículos
+                        </button>
+                      </div>
+                    ))}
+
+                    {tareasEmergencia.map((tarea) => (
+                      <div key={`emergencia-${tarea.id}`} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>Unidad {tarea.unidad}</p>
+                            <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.red }}>Emergencias · {tarea.tipoServicio}</p>
+                          </div>
+                          <Zap style={{ width: 18, height: 18, color: C.red }} />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Piloto:</span> {tarea.pilotoNombre ?? "-"}</p>
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Camillero:</span> {tarea.camilleroNombre ?? "-"}</p>
+                        </div>
+                        {tarea.descripcion && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.descripcion}</p>}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!puedeVerModulo("emergencias")) return;
+                            requestOpenDraft("emergencias", `asignacion.open.${tarea.id}`);
+                            setActiveNav("emergencias");
+                          }}
+                          className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                          style={{ background: C.red }}
+                        >
+                          Abrir servicio
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
             </div>
 
             {/* Footer */}
@@ -778,7 +868,7 @@ function AppContent() {
                   { label: "Emergencias / mes", value: String(d?.emergenciasMes ?? 0), accent: C.red, sub: `${pct(d?.emergenciasMes ?? 0, d?.emergenciasMesAnterior ?? 0)} vs mes anterior` },
                   { label: "Personal activo", value: String(d?.personalActivos ?? 0), accent: "#16a34a", sub: `${d?.personalActivos ?? 0} Activos · ${d?.personalInactivos ?? 0} Inactivos` },
                   { label: "Flota operativa", value: `${d?.vehiculosOperativos ?? 0} / ${d?.vehiculosTotal ?? 0}`, accent: "#1565c0", sub: "" },
-                  { label: "Donaciones / mes", value: monedaQ(d?.donacionesMes ?? 0), accent: "#D97706", sub: `${pct(d?.donacionesMes ?? 0, d?.donacionesMesAnterior ?? 0)} vs mes anterior` },
+                  { label: "Adquisiciones / mes", value: monedaQ(d?.donacionesMes ?? 0), accent: "#D97706", sub: `${pct(d?.donacionesMes ?? 0, d?.donacionesMesAnterior ?? 0)} vs mes anterior` },
                 ].map((k, i) => (
                   <div key={k.label} className={`p-5 rounded-2xl animate-slide-up-stagger stagger-${i + 1}`} style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
                     <div className="h-1 w-8 rounded-full mb-4" style={{ background: k.accent }} />
@@ -837,7 +927,7 @@ function AppContent() {
                           <div className="w-2 h-2 rounded-full shrink-0 mt-1.5" style={{ background: a.dot }} />
                           <div className="min-w-0">
                             <p className="font-bold text-[12px]" style={{ fontFamily: "Inter, sans-serif", color: C.textPrimary }}>{a.title}</p>
-                            <p className="text-[11px] mt-0.5 truncate" style={{ fontFamily: "Inter, sans-serif", color: C.textSecond }}>{a.body}</p>
+                          <p className="text-[11px] mt-0.5 whitespace-pre-wrap break-words" style={{ fontFamily: "Inter, sans-serif", color: C.textSecond }}>{a.body}</p>
                             {a.time ? (
                               <p className="text-[10px] mt-0.5" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>{a.time}</p>
                             ) : null}
@@ -1027,6 +1117,8 @@ function AppContent() {
         </div>
       )}
 
+      <SolicitudesEdicionAdminModal open={solicitudesOpen} onClose={() => setSolicitudesOpen(false)} />
+
       <AvisosImportantesModal onNavigate={handleAvisoNavigate} />
 
     </div>
@@ -1046,3 +1138,5 @@ export default function App() {
     </AuthProvider>
   );
 }
+
+

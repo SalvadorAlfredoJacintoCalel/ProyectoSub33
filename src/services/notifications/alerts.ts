@@ -1,6 +1,7 @@
 import { listDraftsForUser } from "@/services/drafts/draftRegistry";
 import { vehiculosService } from "@/services/vehiculosService";
 import { notificacionesService } from "@/services/notificacionesService";
+import { apiClient } from "@/services/api/client";
 
 export type AlertKind =
   | "draft"
@@ -11,6 +12,7 @@ export type AlertKind =
   | "vehiculo-servicio-proximo"
   | "mantenimiento-asignado"
   | "mantenimiento-aceptado"
+  | "solicitud-edicion"
   | "notificacion";
 
 export interface AlertItem {
@@ -27,6 +29,45 @@ export interface AlertItem {
   key?: string;
 }
 
+export interface PendingEditRequest {
+  solicitudId: number;
+  modulo: string;
+  entidadId: number;
+  solicitanteNombre?: string | null;
+  motivo: string;
+  estado: string;
+  createdAt: string;
+}
+
+const MODULO_LABEL: Record<string, string> = {
+  emergencias: "Emergencias",
+  vehiculos: "Vehículos",
+  inventario: "Inventario",
+  finanzas: "Finanzas",
+  donaciones: "Adquisiciones",
+  personal: "Personal",
+  cupones: "Cupones",
+};
+
+function referenciaSolicitud(s: PendingEditRequest): string {
+  const motivo = (s.motivo ?? "").trim();
+  if (motivo.startsWith("[")) {
+    const fin = motivo.indexOf("]");
+    if (fin > 1) return motivo.slice(1, fin).trim();
+  }
+  return `#${s.entidadId}`;
+}
+
+export async function fetchPendingEditRequests(esAdmin = false): Promise<PendingEditRequest[]> {
+  if (!esAdmin) return [];
+  try {
+    const respuesta = await apiClient.get<PendingEditRequest[]>("/solicitudes-edicion/pendientes");
+    return Array.isArray(respuesta) ? respuesta : [];
+  } catch {
+    return [];
+  }
+}
+
 const NAV_FOR_MODULE: Record<string, string> = {
   emergencias: "emergencias",
   personal: "personal",
@@ -34,7 +75,31 @@ const NAV_FOR_MODULE: Record<string, string> = {
   "libro-donaciones": "donaciones",
   inventario: "inventario",
   vehiculos: "vehiculos",
+  cupones: "vehiculos",
+  finanzas: "finanzas",
 };
+
+function claveEdicion(modulo: string | null | undefined, entidadId: number | null | undefined): string | undefined {
+  if (entidadId == null) return undefined;
+  switch ((modulo ?? "").trim().toLowerCase()) {
+    case "emergencias":
+      return `emergencia.edit.${entidadId}`;
+    case "vehiculos":
+      return `vehiculo.edit.${entidadId}`;
+    case "cupones":
+      return `cupon.edit.${entidadId}`;
+    case "donaciones":
+      return `donacion.edit.${entidadId}`;
+    case "personal":
+      return `personal.edit.${entidadId}`;
+    case "finanzas":
+      return `finanzas.edit.${entidadId}`;
+    case "inventario":
+      return `inventario.edit.${entidadId}`;
+    default:
+      return undefined;
+  }
+}
 
 const DISMISSED_PREFIX = "sub33.notif.dismissed.";
 const LASTSEEN_PREFIX = "sub33.notif.lastseen.";
@@ -122,6 +187,7 @@ const KIND_LABEL: Record<AlertKind, string> = {
   "vehiculo-servicio-proximo": "servicios próximos o vencidos",
   "mantenimiento-asignado": "servicios asignados",
   "mantenimiento-aceptado": "tareas aceptadas",
+  "solicitud-edicion": "solicitudes de edición",
   notificacion: "notificaciones",
 };
 
@@ -150,7 +216,9 @@ function vehiculoLabel(v: { noUnidad?: string | null; codigo?: string | null; ma
 function navForNotif(tipo: string): { nav: string; module?: string } {
   const t = (tipo || "").toLowerCase();
   if (t.includes("solicitud")) return { nav: "seguridad" };
-  if (t.includes("emergencia")) return { nav: "emergencias", module: "emergencias" };
+  if (t.includes("emergencia") || t.includes("servicio_asignado") || t.includes("servicio-asignado")) {
+    return { nav: "emergencias", module: "emergencias" };
+  }
   if (t.includes("inventario") || t.includes("insumo") || t.includes("stock")) {
     return { nav: "inventario", module: "inventario" };
   }
@@ -160,8 +228,27 @@ function navForNotif(tipo: string): { nav: string; module?: string } {
   return { nav: "vehiculos", module: "vehiculos" };
 }
 
-export async function fetchAlerts(username?: string | null): Promise<AlertItem[]> {
+export async function fetchAlerts(username?: string | null, esAdmin = false): Promise<AlertItem[]> {
   const alerts: AlertItem[] = [];
+
+  if (esAdmin) {
+    const pendientes = await fetchPendingEditRequests(esAdmin);
+    for (const solicitud of pendientes) {
+      const modulo = MODULO_LABEL[solicitud.modulo] ?? solicitud.modulo;
+      alerts.push({
+        id: `solicitud-edicion:${solicitud.solicitudId}`,
+        kind: "solicitud-edicion",
+        scope: "user",
+        signature: `pendiente:${solicitud.solicitudId}`,
+        dot: "var(--warning-700)",
+        title: "Solicitud de edición pendiente",
+        body: `${solicitud.solicitanteNombre ?? "Usuario"} · ${modulo} · ${referenciaSolicitud(solicitud)}`,
+        time: fmtTime(new Date(solicitud.createdAt).getTime()),
+        nav: "solicitudes",
+        module: solicitud.modulo,
+      });
+    }
+  }
 
   const drafts = listDraftsForUser(username ?? null);
   for (const d of drafts) {
@@ -217,6 +304,36 @@ export async function fetchAlerts(username?: string | null): Promise<AlertItem[]
     const resumen = await notificacionesService.getNotificaciones();
     for (const n of resumen.items ?? []) {
       if (n.leida) continue;
+
+      const tipoNotificacion = (n.tipo ?? "").toLowerCase();
+      if (tipoNotificacion === "solicitud_edicion" || tipoNotificacion === "solicitud-edicion") {
+        continue;
+      }
+
+      if (
+        tipoNotificacion.includes("solicitud-edicion-aprobada")
+        || tipoNotificacion.includes("solicitud_edicion_aprobada")
+        || tipoNotificacion.includes("solicitud-edicion-rechazada")
+        || tipoNotificacion.includes("solicitud_edicion_rechazada")
+      ) {
+        const aprobada = tipoNotificacion.includes("aprobada");
+        const modulo = (n.modulo ?? "").trim().toLowerCase();
+        const key = aprobada ? claveEdicion(modulo, n.entidadId) : undefined;
+        alerts.push({
+          id: `notif:${n.notificacionId}`,
+          kind: "notificacion",
+          scope: "user",
+          signature: String(n.notificacionId),
+          dot: aprobada ? "var(--success-600)" : "var(--red)",
+          title: n.titulo,
+          body: n.mensaje,
+          time: fmtTime(new Date(n.createdAt).getTime()),
+          nav: NAV_FOR_MODULE[modulo] ?? navForNotif(n.tipo).nav,
+          module: modulo === "cupones" ? "vehiculos" : modulo,
+          key,
+        });
+        continue;
+      }
 
       if (n.tipo === "mantenimiento_asignado") {
         alerts.push({
@@ -289,3 +406,4 @@ export async function fetchAlerts(username?: string | null): Promise<AlertItem[]
 
   return alerts;
 }
+

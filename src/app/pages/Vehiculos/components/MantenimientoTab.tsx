@@ -104,7 +104,7 @@ export function MantenimientoTab({
 
   async function eliminar(m: VehiculoMantenimiento) {
     if (!vehiculo) return;
-    const ok = await alert.confirm("Eliminar mantenimiento", "Esta acci��n no se puede deshacer.");
+    const ok = await alert.confirm("Eliminar mantenimiento", "Esta acción no se puede deshacer.");
     if (!ok) return;
     try {
       await onEliminar(vehiculo.vehiculoId, m);

@@ -1,9 +1,9 @@
-﻿import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
 import type { ElementType } from "react";
 import {
   Package, Boxes, Truck, Search, Printer, X, Info, History, MapPin, Download,
   CalendarDays, Trash2, Ban, RotateCcw, Wallet, AlertOctagon, TrendingDown,
-  Landmark, Eye, Barcode,
+  Landmark, Eye, Barcode, Pencil,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
@@ -24,6 +24,8 @@ import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import { inventarioService } from "@/services/inventarioService";
+import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
+import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { getParametros } from "@/services/configuracionService";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
@@ -33,6 +35,7 @@ import { usePrintDetail } from "@/app/components/print/usePrintDetail";
 import { tipoMeta } from "@/app/pages/Inventario/MovimientosPage";
 import { EquipoUnidadesPage } from "@/app/pages/Inventario/EquipoUnidadesPage";
 import { ServicioInsumosPage } from "@/app/pages/Inventario/ServicioInsumosPage";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
 import { InfoField } from "@/app/pages/Inventario/components/InfoField";
 import { formatFecha, formatMoneda, toCsv, descargarCsv } from "@/app/pages/Inventario/components/format";
 import {
@@ -257,11 +260,12 @@ function ItemUbicaciones({ itemId }: { itemId: number }) {
 
 // ─── Items Tab ───────────────────────────────────────────────────────────────
 
-function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilter; onClearStockFilter: () => void }) {
+function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilter: StockFilter; onClearStockFilter: () => void; focusItemId?: number | null }) {
   const { items, paginacion, loading, loadItems, createItem, updateItem, deleteItem, darDeBajaItem } = useInventario();
   const { alert, toast } = useAlert();
   const { user } = useAuth();
-  const { inventario: permisosInventario, isAdmin } = usePermisos();
+  const { inventario: permisosInventario, isAdmin, puedeCrear, puedeImprimir, puedeEliminar } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const submitLock = useSubmitLock();
 
   const [search, setSearch] = useState("");
@@ -275,6 +279,10 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
   const [ingresoSaving, setIngresoSaving] = useState(false);
 
   const [selectedItem, setSelectedItem] = useState<InventarioItem | null>(null);
+  const [solicitudItem, setSolicitudItem] = useState<InventarioItem | null>(null);
+  const [editItem, setEditItem] = useState<InventarioItem | null>(null);
+  const [editForm, setEditForm] = useState({ nombre: "", codigoBarras: "", ubicacion: "", unidadMedida: "", stockMinimo: "0", valorUnitario: "" });
+  const [editSaving, setEditSaving] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
@@ -418,6 +426,26 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
     setDetailOpen(true);
   }
 
+  useEffect(() => {
+    if (!focusItemId) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await inventarioService.getItems({ pagina: 1, tamanio: 1000 });
+        const item = res.items.find((x) => x.itemId === focusItemId);
+        if (active && item) {
+          setSelectedItem(item);
+          setDetailOpen(true);
+        }
+      } catch {
+        /* sin conexión */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [focusItemId]);
+
   function clearSearch() {
     setSearch("");
     setPage(1);
@@ -450,7 +478,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
   }
 
   function abrirRegistrarIngreso() {
-    if (!permisosInventario.crear) {
+    if (!puedeCrear("inventario")) {
       toast.warning("No tienes permiso para registrar ingresos.");
       return;
     }
@@ -485,6 +513,57 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
       return false;
     } finally {
       setIngresoSaving(false);
+      submitLock.unlock();
+    }
+  }
+
+  function abrirEdicionItem(item: InventarioItem) {
+    setEditItem(item);
+    setEditForm({
+      nombre: item.nombre,
+      codigoBarras: item.codigoBarras ?? "",
+      ubicacion: item.ubicacion ?? "",
+      unidadMedida: item.unidadMedida ?? "",
+      stockMinimo: String(item.stockMinimo ?? 0),
+      valorUnitario: item.valorUnitario == null ? "" : String(item.valorUnitario),
+    });
+    setDetailOpen(false);
+  }
+
+  async function handleGuardarEdicion() {
+    if (!editItem || !submitLock.tryLock()) return;
+    const nombre = editForm.nombre.trim();
+    if (!nombre) {
+      toast.error("El nombre del activo es obligatorio.");
+      submitLock.unlock();
+      return;
+    }
+    const consumir = estadoSolicitudActiva(solicitudesEdicion, "inventario", editItem.itemId) === "Aprobada";
+    setEditSaving(true);
+    try {
+      await updateItem(editItem.itemId, {
+        categoriaInvId: editItem.categoriaInvId,
+        proveedorId: editItem.proveedorId ?? null,
+        codigoBarras: editForm.codigoBarras.trim() || undefined,
+        nombre,
+        stockMinimo: Math.max(0, Number(editForm.stockMinimo) || 0),
+        unidadMedida: editForm.unidadMedida.trim() || undefined,
+        valorUnitario: editForm.valorUnitario === "" ? null : Math.max(0, Number(editForm.valorUnitario) || 0),
+        estado: editItem.estado ?? "Activo",
+        ubicacion: editForm.ubicacion.trim() || undefined,
+        esCentral: !!editItem.esCentral,
+      });
+      if (consumir) {
+        await solicitudEdicionService.consumir("inventario", editItem.itemId);
+        emitDataChanged("solicitudes", "notificaciones");
+      }
+      toast.success("Activo actualizado correctamente.");
+      setEditItem(null);
+      reloadActual();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo actualizar el activo. Intenta de nuevo."));
+    } finally {
+      setEditSaving(false);
       submitLock.unlock();
     }
   }
@@ -632,7 +711,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
           >
             <Eye size={15} />
           </button>
-          {permisosInventario.eliminar && (
+          {puedeEliminar("inventario") && (
             <button
               type="button"
               title="Eliminar"
@@ -702,7 +781,7 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
         emptyTitle="No hay items registrados"
         emptyDescription="Registre un ingreso de activo para comenzar a gestionar el inventario."
         emptyAction={
-          permisosInventario.crear ? (
+          puedeCrear("inventario") ? (
             <Button variant="brand" onClick={abrirRegistrarIngreso}>
               <Package className="size-4" /> Registrar Ingreso
             </Button>
@@ -796,10 +875,12 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
               )}
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={() => void printList.imprimir()}>
-                <Printer className="size-4" /> Imprimir
-              </Button>
-              {permisosInventario.crear && (
+              {puedeImprimir("inventario") && (
+                <Button variant="outline" onClick={() => void printList.imprimir()}>
+                  <Printer className="size-4" /> Imprimir
+                </Button>
+              )}
+              {puedeCrear("inventario") && (
                 <Button variant="brand" onClick={abrirRegistrarIngreso}>
                   <Package className="size-4" /> Registrar Ingreso
                 </Button>
@@ -826,24 +907,55 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
         }
         footer={
           <>
-            <Button variant="outline" onClick={() => void printDetail.print()}>
-              <Printer className="size-4" /> Imprimir
-            </Button>
-            {permisosInventario.eliminar && (
+            {puedeImprimir("inventario") && (
+              <Button variant="outline" onClick={() => void printDetail.print()}>
+                <Printer className="size-4" /> Imprimir
+              </Button>
+            )}
+            {!isAdmin && selectedItem && (() => {
+              const estado = estadoSolicitudActiva(solicitudesEdicion, "inventario", selectedItem.itemId);
+              if (estado === "Pendiente") {
+                return (
+                  <Button variant="outline" disabled>
+                    <Pencil className="size-4" /> Solicitud enviada
+                  </Button>
+                );
+              }
+              return (
+                <Button
+                  variant="brand"
+                  onClick={() => {
+                    if (estado === "Aprobada") {
+                      abrirEdicionItem(selectedItem);
+                      return;
+                    }
+                    setSolicitudItem(selectedItem);
+                    setDetailOpen(false);
+                  }}
+                  style={estado === "Aprobada" ? { background: "var(--success-600)" } : undefined}
+                >
+                  <Pencil className="size-4" /> {estado === "Aprobada" ? "Editar" : "Solicitar edición"}
+                </Button>
+              );
+            })()}
+            {puedeEliminar("inventario") && (
               <Button variant="brand-outline" onClick={() => selectedItem && requestDelete(selectedItem)}>
                 <Trash2 className="size-4" /> Eliminar
               </Button>
             )}
-            {permisosInventario.baja &&
-              (selectedItem && (selectedItem.estado ?? "Activo") === "Baja" ? (
+            {selectedItem && (selectedItem.estado ?? "Activo") === "Baja" ? (
+              isAdmin && (
                 <Button variant="brand-outline" loading={submitting} onClick={() => handleReactivar(selectedItem)}>
                   <RotateCcw className="size-4" /> Reactivar
                 </Button>
-              ) : (
+              )
+            ) : (
+              (permisosInventario.baja || puedeEliminar("inventario")) && (
                 <Button variant="brand-outline" loading={submitting} onClick={() => selectedItem && handleDarDeBaja(selectedItem)}>
                   <Ban className="size-4" /> Dar de baja
                 </Button>
-              ))}
+              )
+            )}
           </>
         }
       >
@@ -870,6 +982,92 @@ function ItemsTab({ stockFilter, onClearStockFilter }: { stockFilter: StockFilte
           cancelLabel="Cancelar"
         />
       </Modal>
+
+      <Modal
+        open={editItem !== null}
+        onClose={() => { if (!editSaving) setEditItem(null); }}
+        size="lg"
+        variant="glass"
+        title="Editar activo"
+        description="Actualiza los datos autorizados del activo."
+        icon={<Pencil className="size-6" />}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setEditItem(null)} disabled={editSaving}>Cancelar</Button>
+            <Button variant="brand" onClick={() => void handleGuardarEdicion()} loading={editSaving}>Guardar cambios</Button>
+          </>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2" style={{ color: "var(--text-2)" }}>
+            Nombre
+            <input
+              className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+              style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+              value={editForm.nombre}
+              onChange={(e) => setEditForm((f) => ({ ...f, nombre: e.target.value }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Código de barras
+            <input
+              className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+              style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+              value={editForm.codigoBarras}
+              onChange={(e) => setEditForm((f) => ({ ...f, codigoBarras: e.target.value }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Ubicación
+            <input
+              className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+              style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+              value={editForm.ubicacion}
+              onChange={(e) => setEditForm((f) => ({ ...f, ubicacion: e.target.value }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Unidad de medida
+            <input
+              className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+              style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+              value={editForm.unidadMedida}
+              onChange={(e) => setEditForm((f) => ({ ...f, unidadMedida: e.target.value }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Stock mínimo
+            <input
+              type="number"
+              min={0}
+              className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+              style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+              value={editForm.stockMinimo}
+              onChange={(e) => setEditForm((f) => ({ ...f, stockMinimo: e.target.value }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Valor unitario
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+              style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+              value={editForm.valorUnitario}
+              onChange={(e) => setEditForm((f) => ({ ...f, valorUnitario: e.target.value }))}
+            />
+          </label>
+        </div>
+      </Modal>
+
+      <SolicitarEdicionModal
+        open={solicitudItem !== null}
+        modulo="inventario"
+        entidadId={solicitudItem?.itemId ?? 0}
+        referencia={solicitudItem ? `${solicitudItem.nombre}${solicitudItem.codigoBarras ? ` (${solicitudItem.codigoBarras})` : ""}` : undefined}
+        onClose={() => setSolicitudItem(null)}
+      />
 
       <PrintSheetHost
         titulo={printList.titulo}
@@ -1078,7 +1276,7 @@ function ValorizadoTab() {
   const tituloOficial = `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${nombrePeriodo(vdesde, vhasta)}`;
 
   function handleExport() {
-    const headers = ["Código", "Cantidad", "Descripción", "Valor Unitario", "Total", "Activo/Baja", "Donación", "Central", "Ubicación", "Categoría"];
+    const headers = ["Código", "Cantidad", "Descripción", "Valor Unitario", "Total", "Activo/Baja", "Adquisición", "Central", "Ubicación", "Categoría"];
     const rows: (string | number)[][] = [];
     for (const g of grupos) {
       for (const it of g.items) {
@@ -1157,7 +1355,7 @@ function ValorizadoTab() {
               <th className="px-3 py-2 text-right font-semibold">Valor Unit.</th>
               <th className="px-3 py-2 text-right font-semibold">Total</th>
               <th className="px-3 py-2 text-center font-semibold">Activo/Baja</th>
-              <th className="px-3 py-2 text-center font-semibold">Donación</th>
+              <th className="px-3 py-2 text-center font-semibold">Adquisición</th>
               <th className="px-3 py-2 text-center font-semibold">Central</th>
               <th className="px-3 py-2 text-left font-semibold">Ubicación</th>
             </tr>
@@ -1242,6 +1440,7 @@ function ValorizadoTab() {
 export function InventarioPage() {
   const [topTab, setTopTab] = useState<TopTab>("items");
   const [itemsFilter, setItemsFilter] = useState<StockFilter>(null);
+  const [focusItemId, setFocusItemId] = useState<number | null>(null);
 
   function handleNavigate(tab: TopTab, stockFilter?: StockFilter) {
     setTopTab(tab);
@@ -1256,6 +1455,12 @@ export function InventarioPage() {
     } else if (key.startsWith("inventario.asignar-equipo")) {
       setTopTab("equipo");
       requestOpenDraft("inventario-equipo", key);
+    } else if (key.startsWith("inventario.edit.")) {
+      const id = Number(key.slice("inventario.edit.".length));
+      if (Number.isFinite(id) && id > 0) {
+        setTopTab("items");
+        setFocusItemId(id);
+      }
     }
   }, []);
 
@@ -1304,7 +1509,7 @@ export function InventarioPage() {
         })}
       </div>
 
-      {topTab === "items" && <ItemsTab stockFilter={itemsFilter} onClearStockFilter={() => setItemsFilter(null)} />}
+      {topTab === "items" && <ItemsTab stockFilter={itemsFilter} onClearStockFilter={() => setItemsFilter(null)} focusItemId={focusItemId} />}
       {topTab === "valorizado" && <ValorizadoTab />}
       {topTab === "equipo" && <EquipoUnidadesPage />}
       {topTab === "servicio" && <ServicioInsumosPage />}

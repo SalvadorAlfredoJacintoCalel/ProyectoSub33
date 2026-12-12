@@ -18,6 +18,7 @@ import {
   crearCatalogo,
   actualizarCatalogo,
   eliminarCatalogo,
+  fusionarGasolinera,
   crearHospitalCompleto,
   actualizarHospitalCompleto,
   getInsumos,
@@ -34,9 +35,7 @@ import {
 } from "../../../services/configuracionService";
 import { FIRMAS_OFICIALES, FIRMA_CLAVES } from "@/app/components/print/firmasOficiales";
 import {
-  listarPermisosPorRol,
   listarPermisosPorUsuario,
-  asignarPermisosRol,
   asignarPermisosUsuario,
   getAuditoria,
   type PermisoGranular,
@@ -48,6 +47,7 @@ import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { getErrorMessage } from "@/services/errors/errorMessage";
 import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
 import { useDataChanged } from "@/hooks/useDataChanged";
+import { usePermisos } from "@/hooks/usePermisos";
 import { DetalleAuditoriaModal } from "./components/DetalleAuditoriaModal";
 
 const RED = "var(--red)";
@@ -58,7 +58,7 @@ const MODULOS_AUDITORIA: { value: string; label: string }[] = [
   { value: "inventario", label: "Inventario" },
   { value: "vehiculos", label: "Vehículos" },
   { value: "finanzas", label: "Finanzas" },
-  { value: "donaciones", label: "Donaciones" },
+  { value: "donaciones", label: "Adquisiciones" },
   { value: "seguridad", label: "Configuración" },
   { value: "configuracion", label: "Catálogos" },
   { value: "reportes", label: "Reportes" },
@@ -88,8 +88,28 @@ function rolBadge(rol: string | null | undefined): { label: string; bg: string; 
   return { label: rol || "Operador", bg: "#e0e7ff", fg: "#3730a3" };
 }
 
+function esRegistroVinculado(error: unknown): boolean {
+  const e = error as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    response?: { status?: number; data?: { mensaje?: string; codigo?: string } };
+  } | null;
+  const status = e?.status ?? e?.statusCode ?? e?.response?.status;
+  const mensaje = `${e?.response?.data?.mensaje ?? ""} ${e?.message ?? ""}`.toLowerCase();
+  return (
+    e?.response?.data?.codigo === "REGISTRO_VINCULADO" ||
+    status === 409 ||
+    mensaje.includes("vinculad") ||
+    mensaje.includes("asociad") ||
+    mensaje.includes("23503") ||
+    mensaje.includes("foreign key")
+  );
+}
+
 type UserRole = "admin" | "voluntario" | "secretario";
 type Tab = "estacion" | "catalogos" | "usuarios" | "permisos" | "auditoria";
+type CatalogoVista = CatalogoTipo | "insumos";
 type AlertType = "success" | "warning" | "error";
 
 const PARAMETROS_PREDEFINIDOS: { clave: string; label: string; required: boolean }[] = [
@@ -99,11 +119,12 @@ const PARAMETROS_PREDEFINIDOS: { clave: string; label: string; required: boolean
   { clave: "COMANDANTE", label: "Comandante", required: true },
 ];
 
-const CATALOGOS_OPCIONES: { key: CatalogoTipo; label: string }[] = [
+const CATALOGOS_OPCIONES: { key: CatalogoVista; label: string }[] = [
   { key: "rangos", label: "Rangos" },
   { key: "roles", label: "Roles del Sistema" },
   { key: "tipos-emergencia", label: "Tipos de Servicio" },
   { key: "hospitales", label: "Hospitales" },
+  { key: "insumos", label: "Insumos médicos" },
   { key: "tipos-asistencia", label: "Tipos de Asistencia" },
   { key: "tipos-unidad", label: "Tipos de Unidad" },
   { key: "roles-servicio", label: "Roles de Servicio" },
@@ -111,6 +132,7 @@ const CATALOGOS_OPCIONES: { key: CatalogoTipo; label: string }[] = [
   { key: "categorias-inventario", label: "Categorías de Inventario" },
   { key: "proveedores", label: "Proveedores" },
   { key: "tipos-movimiento", label: "Tipos de Movimiento" },
+  { key: "gasolineras", label: "Gasolineras" },
   { key: "estados-entrega", label: "Estados de Entrega Hospital" },
 ];
 
@@ -165,7 +187,7 @@ function AccessDenied() {
           Acceso Restringido
         </h2>
         <p style={{ fontFamily: "Inter, sans-serif", fontSize: 14, color: "var(--text-2)", lineHeight: 1.6, margin: 0 }}>
-          Solo el Administrador puede acceder a esta sección.
+          No tienes permiso para acceder a Configuración.
         </p>
       </div>
     </div>
@@ -291,6 +313,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [activeTab, setActiveTab] = useState<Tab>("estacion");
 
   const { toast, confirm } = useAlert();
+  const { puedeVer } = usePermisos();
 
   // ── Tab 1: Parámetros de la estación ─────────────────────────────────────────
   const [parametros, setParametros] = useState<ParametroSistema[]>([]);
@@ -301,7 +324,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [firmasError, setFirmasError] = useState<Record<string, boolean>>({});
 
   // ── Tab 2: Catálogos ─────────────────────────────────────────────────────────
-  const [catalogoTipo, setCatalogoTipo] = useState<CatalogoTipo>("rangos");
+  const [catalogoTipo, setCatalogoTipo] = useState<CatalogoVista>("rangos");
   const [catalogoItems, setCatalogoItems] = useState<CatalogoItem[]>([]);
   const [loadingCatalogos, setLoadingCatalogos] = useState(true);
   const [modalCatalogo, setModalCatalogo] = useState(false);
@@ -310,6 +333,9 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [catDescripcion, setCatDescripcion] = useState("");
   const [catNombreError, setCatNombreError] = useState(false);
   const [modalEliminar, setModalEliminar] = useState<CatalogoItem | null>(null);
+  const [fusionItem, setFusionItem] = useState<CatalogoItem | null>(null);
+  const [fusionDestinoId, setFusionDestinoId] = useState("");
+  const [fusionando, setFusionando] = useState(false);
 
   const [modalHospital, setModalHospital] = useState(false);
   const [hospitalInicial, setHospitalInicial] = useState<Record<string, string>>({});
@@ -335,9 +361,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [modalPassword, setModalPassword] = useState<UsuarioConfig | null>(null);
   const [nuevaPassword, setNuevaPassword] = useState("");
 
-  // ── Tab 4: Matriz de permisos ────────────────────────────────────────────────
-  const [permisoTarget, setPermisoTarget] = useState<"rol" | "usuario">("rol");
-  const [selectedRolId, setSelectedRolId] = useState<number | null>(null);
+  // ── Tab 4: Matriz de permisos (siempre por usuario) ──────────────────────────
   const [selectedUsuarioId, setSelectedUsuarioId] = useState<string | null>(null);
   const [permisosAgrupados, setPermisosAgrupados] = useState<ModuloConPermisos[]>([]);
   const [modulosExpandidos, setModulosExpandidos] = useState<number[]>([]);
@@ -408,16 +432,12 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     try {
       setLoadingPermisos(true);
 
-      let data: PermisoGranular[] = [];
-
-      if (permisoTarget === "rol" && selectedRolId) {
-        data = await listarPermisosPorRol(selectedRolId);
-      } else if (permisoTarget === "usuario" && selectedUsuarioId) {
-        data = await listarPermisosPorUsuario(selectedUsuarioId);
-      } else {
+      if (!selectedUsuarioId) {
         setPermisosAgrupados([]);
         return;
       }
+
+      const data: PermisoGranular[] = await listarPermisosPorUsuario(selectedUsuarioId);
 
       const agrupados = Object.values(
         data.reduce(
@@ -443,7 +463,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     } finally {
       setLoadingPermisos(false);
     }
-  }, [permisoTarget, selectedRolId, selectedUsuarioId]);
+  }, [selectedUsuarioId]);
 
   useEffect(() => {
     cargarParametros();
@@ -451,26 +471,18 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   }, [cargarParametros, cargarUsuariosYRoles]);
 
   useEffect(() => {
-    cargarCatalogo(catalogoTipo);
-  }, [catalogoTipo, cargarCatalogo]);
-
-  useEffect(() => {
-    if (activeTab === "catalogos") {
+    if (catalogoTipo === "insumos") {
       void cargarInsumos();
+    } else {
+      cargarCatalogo(catalogoTipo);
     }
-  }, [activeTab, cargarInsumos]);
+  }, [catalogoTipo, cargarCatalogo, cargarInsumos]);
 
   useEffect(() => {
     if (usuarios.length > 0 && !selectedUsuarioId) {
       setSelectedUsuarioId(usuarios[0].usuarioId);
     }
   }, [usuarios, selectedUsuarioId]);
-
-  useEffect(() => {
-    if (roles.length > 0 && selectedRolId === null) {
-      setSelectedRolId(roles[0].id);
-    }
-  }, [roles, selectedRolId]);
 
   useEffect(() => {
     void cargarPermisos();
@@ -517,10 +529,11 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   useDataChanged("seguridad", () => {
     cargarParametros();
     cargarUsuariosYRoles();
-    cargarCatalogo(catalogoTipo);
+    if (catalogoTipo === "insumos") void cargarInsumos();
+    else cargarCatalogo(catalogoTipo);
   });
 
-  if (userRole !== "admin") return <AccessDenied />;
+  if (!puedeVer("seguridad")) return <AccessDenied />;
 
   // ── Handlers: Parámetros ─────────────────────────────────────────────────────
   const getValor = (clave: string) => parametros.find((p) => p.clave === clave)?.valor ?? "";
@@ -596,6 +609,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
 
   // ── Handlers: Catálogos ──────────────────────────────────────────────────────
   const abrirCrearCatalogo = () => {
+    if (catalogoTipo === "insumos") return;
     if (catalogoTipo === "hospitales") {
       setEditandoHospitalId(null);
       setHospitalInicial({ nombre: "", direccion: "", telefono: "" });
@@ -610,6 +624,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   };
 
   const abrirEditarCatalogo = (item: CatalogoItem) => {
+    if (catalogoTipo === "insumos") return;
     if (catalogoTipo === "hospitales") {
       setEditandoHospitalId(item.id);
       setHospitalInicial({ nombre: item.nombre, direccion: "", telefono: "" });
@@ -624,6 +639,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   };
 
   const guardarCatalogo = async () => {
+    if (catalogoTipo === "insumos") return;
     if (!catNombre.trim()) {
       setCatNombreError(true);
       toast.warning("Campos incompletos: Por favor complete los datos obligatorios (*) antes de continuar.");
@@ -664,13 +680,14 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       setModalHospital(false);
       toast.success("Los cambios se han guardado correctamente.");
       emitDataChanged("seguridad", "personal", "emergencias", "vehiculos", "inventario");
-      await cargarCatalogo(catalogoTipo);
+      if (catalogoTipo !== "insumos") await cargarCatalogo(catalogoTipo);
     } catch (error) {
       toast.error("Error al guardar el hospital.");
     }
   };
 
   const confirmarEliminarCatalogo = async () => {
+    if (catalogoTipo === "insumos") return;
     if (!modalEliminar) return;
     try {
       await eliminarCatalogo(catalogoTipo, modalEliminar.id);
@@ -679,7 +696,32 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       emitDataChanged("seguridad", "personal", "emergencias", "vehiculos", "inventario");
       await cargarCatalogo(catalogoTipo);
     } catch (error) {
+      if (catalogoTipo === "gasolineras" && esRegistroVinculado(error)) {
+        setFusionItem(modalEliminar);
+        setFusionDestinoId("");
+        setModalEliminar(null);
+        return;
+      }
       toast.error(getErrorMessage(error, "No se pudo eliminar el registro. Es posible que tenga registros asociados en otros módulos."));
+    }
+  };
+
+  const confirmarFusionGasolinera = async () => {
+    if (!fusionItem || !fusionDestinoId) return;
+    setFusionando(true);
+    try {
+      const resultado = await fusionarGasolinera(fusionItem.id, Number(fusionDestinoId));
+      toast.success(
+        `${resultado.mensaje} ${resultado.cuponesReasignados} cupón(es) transferido(s) a "${resultado.destino}".`
+      );
+      setFusionItem(null);
+      setFusionDestinoId("");
+      emitDataChanged("seguridad", "vehiculos");
+      if (catalogoTipo !== "insumos") await cargarCatalogo(catalogoTipo);
+    } catch (error) {
+      toast.error(getErrorMessage(error, "No se pudo fusionar la gasolinera."));
+    } finally {
+      setFusionando(false);
     }
   };
 
@@ -829,13 +871,8 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   // ── Handlers: Permisos ───────────────────────────────────────────────────────
   const guardarPermisosActuales = async (permisoIds: number[]) => {
     try {
-      if (permisoTarget === "rol" && selectedRolId) {
-        await asignarPermisosRol(selectedRolId, permisoIds);
-      } else if (permisoTarget === "usuario" && selectedUsuarioId) {
-        await asignarPermisosUsuario(selectedUsuarioId, permisoIds);
-      } else {
-        return;
-      }
+      if (!selectedUsuarioId) return;
+      await asignarPermisosUsuario(selectedUsuarioId, permisoIds);
       toast.success("Permisos actualizados");
       emitDataChanged("seguridad");
     } catch (error) {
@@ -880,12 +917,13 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       analytics: "Panel de control y analíticas",
       emergencias: "Servicios de emergencia: registro y atención",
       inventario: "Insumos, equipos y movimientos",
-      vehiculos: "Flota, mantenimientos y cupones de combustible",
+      vehiculos: "Unidades, mantenimientos y cupones de combustible",
       donaciones: "Registro, libro mensual y seguimiento",
       finanzas: "Ingresos, gastos y resumen financiero",
       personal: "Miembros y accesos al sistema",
       reportes: "Reportes y estadísticas",
       seguridad: "Parámetros, catálogos, usuarios, roles y permisos",
+      configuracion: "Parámetros, catálogos, usuarios, roles y permisos",
       catalogos: "Listas maestras y catálogos",
       roles: "Roles y permisos del sistema",
       usuarios: "Usuarios y accesos",
@@ -1015,19 +1053,63 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 20 }}>
               <div style={{ flex: 1 }}>
                 <Field label="Catálogo">
-                  <select value={catalogoTipo} onChange={(e) => setCatalogoTipo(e.target.value as CatalogoTipo)} style={inputStyle()}>
+                  <select value={catalogoTipo} onChange={(e) => setCatalogoTipo(e.target.value as CatalogoVista)} style={inputStyle()}>
                     {CATALOGOS_OPCIONES.map((c) => (
                       <option key={c.key} value={c.key}>{c.label}</option>
                     ))}
                   </select>
                 </Field>
               </div>
-            <Button variant="brand" onClick={abrirCrearCatalogo}>
+            <Button variant="brand" onClick={catalogoTipo === "insumos" ? abrirCrearInsumo : abrirCrearCatalogo}>
               <Plus size={14} /> Nuevo
             </Button>
             </div>
 
-            {loadingCatalogos ? (
+            {catalogoTipo === "insumos" ? (
+              <>
+                <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>
+                  Catálogo de insumos médicos con cantidad disponible (editable para reabastecer) y total utilizado en servicios.
+                </p>
+                {loadingInsumos ? (
+                  <p style={{ color: "var(--text-3)", fontSize: 13 }}>Cargando...</p>
+                ) : insumos.length === 0 ? (
+                  <p style={{ color: "var(--text-3)", fontSize: 13 }}>No hay insumos registrados.</p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {insumos.map((ins) => (
+                      <div
+                        key={ins.id}
+                        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-input)" }}
+                      >
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--text-1)" }}>{ins.nombre}</p>
+                          <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--text-3)" }}>
+                            Disponible: <strong style={{ color: "var(--text-2)" }}>{ins.cantidadDisponible}</strong>
+                            {" · "}Utilizado: <strong style={{ color: "var(--text-2)" }}>{ins.totalUtilizado}</strong>
+                          </p>
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            onClick={() => abrirEditarInsumo(ins)}
+                            style={{ background: "transparent", border: "none", color: "var(--text-2)", cursor: "pointer", padding: 6 }}
+                            title="Editar / reabastecer"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            onClick={() => setModalEliminarInsumo(ins)}
+                            style={{ background: "transparent", border: "none", color: RED, cursor: "pointer", padding: 6 }}
+                            title="Eliminar"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : loadingCatalogos ? (
               <p style={{ color: "var(--text-3)", fontSize: 13 }}>Cargando...</p>
             ) : catalogoItems.length === 0 ? (
               <p style={{ color: "var(--text-3)", fontSize: 13 }}>No hay registros en {catalogoActual?.label ?? "este catálogo"}.</p>
@@ -1062,57 +1144,6 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                 ))}
               </div>
             )}
-
-            <div style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 20 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
-                <p style={{ fontSize: 15, fontWeight: 800, color: "var(--text-1)", margin: 0 }}>Insumos</p>
-                <Button variant="brand" onClick={abrirCrearInsumo}>
-                  <Plus size={14} /> Nuevo insumo
-                </Button>
-              </div>
-              <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>
-                Catálogo de insumos médicos con cantidad disponible (editable para reabastecer) y total utilizado en servicios.
-              </p>
-
-              {loadingInsumos ? (
-                <p style={{ color: "var(--text-3)", fontSize: 13 }}>Cargando...</p>
-              ) : insumos.length === 0 ? (
-                <p style={{ color: "var(--text-3)", fontSize: 13 }}>No hay insumos registrados.</p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {insumos.map((ins) => (
-                    <div
-                      key={ins.id}
-                      style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-input)" }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--text-1)" }}>{ins.nombre}</p>
-                        <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--text-3)" }}>
-                          Disponible: <strong style={{ color: "var(--text-2)" }}>{ins.cantidadDisponible}</strong>
-                          {" · "}Utilizado: <strong style={{ color: "var(--text-2)" }}>{ins.totalUtilizado}</strong>
-                        </p>
-                      </div>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <button
-                          onClick={() => abrirEditarInsumo(ins)}
-                          style={{ background: "transparent", border: "none", color: "var(--text-2)", cursor: "pointer", padding: 6 }}
-                          title="Editar / reabastecer"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => setModalEliminarInsumo(ins)}
-                          style={{ background: "transparent", border: "none", color: RED, cursor: "pointer", padding: 6 }}
-                          title="Eliminar"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
 
             <div style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 20 }}>
               <p style={{ fontSize: 15, fontWeight: 800, color: "var(--text-1)", margin: "0 0 4px" }}>Directiva / Firmas Oficiales</p>
@@ -1228,70 +1259,27 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
             <p style={{ margin: "0 0 16px", fontSize: 12, color: "var(--text-3)", lineHeight: 1.5 }}>
               Acciones exclusivas del <strong style={{ color: "var(--text-1)" }}>Administrador</strong>: Papelera / Reactivación, Aprobación de edición y Asignación de mantenimiento.
             </p>
-            {/* Selector Rol/Usuario */}
+            {/* Selector de Usuario (arquitectura 100% por usuario) */}
             <div style={{ display: "flex", gap: 16, marginBottom: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-2)" }}>Configurar:</span>
-                <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                  <input
-                    type="radio"
-                    checked={permisoTarget === "rol"}
-                    onChange={() => {
-                      setPermisoTarget("rol");
-                      setSelectedUsuarioId(null);
-                    }}
-                  />
-                  <span style={{ fontSize: 13, color: "var(--text-1)" }}>Rol</span>
-                </label>
-                <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                  <input
-                    type="radio"
-                    checked={permisoTarget === "usuario"}
-                    onChange={() => {
-                      setPermisoTarget("usuario");
-                      setSelectedRolId(null);
-                    }}
-                  />
-                  <span style={{ fontSize: 13, color: "var(--text-1)" }}>Usuario</span>
-                </label>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <Field label="Usuario">
+                  <select value={selectedUsuarioId ?? ""} onChange={(e) => setSelectedUsuarioId(e.target.value || null)} style={inputStyle()}>
+                    <option value="">Seleccionar usuario</option>
+                    {usuarios.map((u) => (
+                      <option key={u.usuarioId} value={u.usuarioId}>
+                        {u.nombreCompleto} (@{u.username})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
               </div>
-
-              {permisoTarget === "rol" && (
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <Field label="Rol">
-                    <select value={selectedRolId ?? ""} onChange={(e) => setSelectedRolId(e.target.value ? Number(e.target.value) : null)} style={inputStyle()}>
-                      <option value="">Seleccionar rol</option>
-                      {roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-              )}
-
-              {permisoTarget === "usuario" && (
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <Field label="Usuario">
-                    <select value={selectedUsuarioId ?? ""} onChange={(e) => setSelectedUsuarioId(e.target.value || null)} style={inputStyle()}>
-                      <option value="">Seleccionar usuario</option>
-                      {usuarios.map((u) => (
-                        <option key={u.usuarioId} value={u.usuarioId}>
-                          {u.nombreCompleto} (@{u.username})
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-              )}
             </div>
 
             {loadingPermisos ? (
               <p style={{ color: "var(--text-3)", fontSize: 13, textAlign: "center", padding: 40 }}>Cargando permisos...</p>
-            ) : !selectedRolId && !selectedUsuarioId ? (
+            ) : !selectedUsuarioId ? (
               <p style={{ color: "var(--text-3)", fontSize: 13, textAlign: "center", padding: 40 }}>
-                Seleccione un rol o usuario para gestionar sus permisos
+                Seleccione un usuario para gestionar sus permisos
               </p>
             ) : permisosAgrupados.length === 0 ? (
               <p style={{ color: "var(--text-3)", fontSize: 13, textAlign: "center", padding: 40 }}>
@@ -1331,6 +1319,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                           onChange={(v) => void handleModuloMasterToggle(modulo.moduloId, v)}
                           className="w-5 h-5"
                         />
+                        <span title="Acceso completo al módulo" style={{ fontSize: 11, color: "var(--text-3)", whiteSpace: "nowrap" }}>Acceso completo</span>
                         <button
                           type="button"
                           onClick={() => toggleModuloExpandido(modulo.moduloId)}
@@ -1515,6 +1504,54 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
             <Button variant="brand-outline" onClick={() => setModalEliminar(null)}>Cancelar</Button>
             <Button variant="brand" onClick={confirmarEliminarCatalogo}>Eliminar</Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Modal: Fusionar gasolinera con cupones vinculados ── */}
+      {fusionItem && (
+        <Modal width={460} onClose={() => { if (!fusionando) setFusionItem(null); }}>
+          <h3 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
+            Fusionar gasolinera duplicada
+          </h3>
+          <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
+            La gasolinera <strong style={{ color: "var(--text-1)" }}>{fusionItem.nombre}</strong> tiene cupones
+            vinculados y no se puede eliminar directamente. Selecciona la gasolinera correcta para transferir
+            todos sus cupones antes de eliminarla.
+          </p>
+          <label style={{ display: "block", marginBottom: 6, fontSize: 12, fontWeight: 600, color: "var(--text-2)" }}>
+            Transferir cupones vinculados a...
+          </label>
+          <select
+            value={fusionDestinoId}
+            onChange={(e) => setFusionDestinoId(e.target.value)}
+            style={inputStyle()}
+            disabled={fusionando}
+          >
+            <option value="">Selecciona una gasolinera</option>
+            {catalogoItems
+              .filter((item) => item.id !== fusionItem.id)
+              .map((item) => (
+                <option key={item.id} value={item.id}>{item.nombre}</option>
+              ))}
+          </select>
+          {catalogoItems.filter((item) => item.id !== fusionItem.id).length === 0 && (
+            <p style={{ margin: "8px 0 0", fontSize: 11, color: "var(--red)" }}>
+              No hay otra gasolinera disponible para recibir los cupones.
+            </p>
+          )}
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
+            <Button variant="brand-outline" onClick={() => setFusionItem(null)} disabled={fusionando}>
+              Cancelar
+            </Button>
+            <Button
+              variant="brand"
+              onClick={confirmarFusionGasolinera}
+              loading={fusionando}
+              disabled={!fusionDestinoId}
+            >
+              Transferir y eliminar
+            </Button>
           </div>
         </Modal>
       )}

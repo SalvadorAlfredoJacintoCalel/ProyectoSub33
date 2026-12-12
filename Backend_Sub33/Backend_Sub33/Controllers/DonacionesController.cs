@@ -107,10 +107,10 @@ public class DonacionesController : ApiControllerBase
     [HttpRequirePermission("donaciones.eliminar")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteDonacion(int id)
-        => Respond(await _donacionService.DeleteAsync(id), "Donaci��n eliminada correctamente.");
+        => Respond(await _donacionService.DeleteAsync(id), "Donación eliminada correctamente.");
 
     [HttpRequirePermission("donaciones.eliminar")]
     [HttpPost("{id:int}/reactivar")]
     public async Task<IActionResult> ReactivarDonacion(int id)
-        => Respond(await _donacionService.ReactivarAsync(id), "Donaci��n reactivada correctamente.");
+        => Respond(await _donacionService.ReactivarAsync(id), "Donación reactivada correctamente.");
 }

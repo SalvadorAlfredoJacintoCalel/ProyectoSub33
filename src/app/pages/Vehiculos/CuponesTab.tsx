@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, Pencil, Plus, Printer, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, Download, Pencil, Plus, Printer, Settings2, Trash2 } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
@@ -20,14 +20,16 @@ import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/d
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { useCupones } from "@/hooks/useCupones";
 import { useDataChanged } from "@/hooks/useDataChanged";
+import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { usePermisos } from "@/hooks/usePermisos";
 import { useAuth } from "@/context/AuthContext";
 import { vehiculosService } from "@/services/vehiculosService";
-import { CatalogAutocomplete } from "@/app/components/ui/CatalogAutocomplete";
 import { DetalleCuponModal } from "@/app/pages/Vehiculos/components/DetalleCuponModal";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
+import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
 import { descargarCsv, formatFechaCorta, formatMoneda, toCsv } from "@/app/pages/Inventario/components/format";
 import { ReporteCuponesPrintSheet } from "@/app/pages/Vehiculos/components/ReporteCuponesPrintModal";
-import { getParametros } from "@/services/configuracionService";
+import { getCatalogo, getParametros, type CatalogoItem } from "@/services/configuracionService";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import type {
   CuponCreate,
@@ -77,6 +79,7 @@ function toCuponUpdate(cupon: VehiculoCupon, firmaBase64: string | null = cupon.
 export function CuponesTab() {
   const { alert, toast } = useAlert();
   const { vehiculos: permisosVehiculos } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const {
     anio,
     mes,
@@ -104,6 +107,7 @@ export function CuponesTab() {
   const [imprimirDespues, setImprimirDespues] = useState(false);
   const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
   const [detalleCupon, setDetalleCupon] = useState<VehiculoCupon | null>(null);
+  const [solicitudCupon, setSolicitudCupon] = useState<VehiculoCupon | null>(null);
   const [mostrarEliminados, setMostrarEliminados] = useState(false);
   const { isAdmin } = usePermisos();
 
@@ -125,6 +129,17 @@ export function CuponesTab() {
     if (mostrarEliminados) return todos;
     return todos.filter((c) => c.activo !== false);
   }, [periodo, mostrarEliminados]);
+
+  // Vista descendente: el cupón más reciente primero. No altera los saldos,
+  // que vienen calculados por el backend para cada registro.
+  const filasDesc = useMemo(() => {
+    return [...filas].sort((a, b) => {
+      const fa = new Date(a.fecha).getTime();
+      const fb = new Date(b.fecha).getTime();
+      if (fb !== fa) return fb - fa;
+      return (b.cuponAl ?? 0) - (a.cuponAl ?? 0) || b.registroId - a.registroId;
+    });
+  }, [filas]);
 
   const openDraftRef = useRef<(key: string) => void>(() => {});
   openDraftRef.current = (key) => {
@@ -190,6 +205,10 @@ export function CuponesTab() {
           firmaBase64: data.firmaBase64 ?? null,
           observaciones: data.observaciones,
         });
+        if (estadoSolicitudActiva(solicitudesEdicion, "cupones", id) === "Aprobada") {
+          await solicitudEdicionService.consumir("cupones", id);
+          emitDataChanged("notificaciones", "solicitudes");
+        }
         toast.success("Cupón actualizado");
       } else {
         await crearCupon(data);
@@ -451,7 +470,7 @@ export function CuponesTab() {
                 </tr>
               </thead>
               <tbody>
-                {filas.map((c) => (
+                {filasDesc.map((c) => (
                   <tr key={c.registroId} style={{ color: "var(--text-1)" }}>
                     <td className="border-b px-2 py-2 whitespace-nowrap" style={{ borderColor: "var(--divider)" }}>
                       {formatFechaCorta(c.fecha)}
@@ -530,7 +549,7 @@ export function CuponesTab() {
                     </td>
                     <td className="border-b px-2 py-2 print:hidden" style={{ borderColor: "var(--divider)" }}>
                       <div className="flex items-center gap-1">
-                        {permisosVehiculos.editarCupon && (
+                        {permisosVehiculos.editarCupon ? (
                           <button
                             type="button"
                             className="rounded-lg p-1.5"
@@ -543,7 +562,40 @@ export function CuponesTab() {
                           >
                             <Pencil size={14} />
                           </button>
-                        )}
+                        ) : (() => {
+                          const estado = estadoSolicitudActiva(solicitudesEdicion, "cupones", c.registroId);
+                          if (estado === "Aprobada") {
+                            return (
+                              <button
+                                type="button"
+                                className="rounded-lg p-1.5"
+                                style={{ color: "var(--success-600)" }}
+                                onClick={() => { setCuponEdit(c); setShowCupon(true); }}
+                                title="Editar"
+                              >
+                                <CheckCircle2 size={14} />
+                              </button>
+                            );
+                          }
+                          if (estado === "Pendiente") {
+                            return (
+                              <span className="text-[10px] font-bold whitespace-nowrap" style={{ color: "var(--warning-700)" }}>
+                                Solicitud enviada
+                              </span>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              className="rounded-lg p-1.5"
+                              style={{ color: "var(--brand-600)" }}
+                              onClick={() => setSolicitudCupon(c)}
+                              title="Solicitar edición"
+                            >
+                              <Pencil size={14} />
+                            </button>
+                          );
+                        })()}
                         {permisosVehiculos.eliminarCupon && (
                           <button
                             type="button"
@@ -583,7 +635,7 @@ export function CuponesTab() {
           </div>
 
           <div className="md:hidden space-y-3">
-            {filas.map((c) => (
+            {filasDesc.map((c) => (
               <div key={c.registroId} className="rounded-xl border p-3" style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}>
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -681,11 +733,38 @@ export function CuponesTab() {
         onClose={() => setDetalleCupon(null)}
         cupon={detalleCupon}
         activo={detalleCupon?.activo !== false}
-        onEditar={(c) => { setCuponEdit(c); setShowCupon(true); setDetalleCupon(null); }}
+        onEditar={(c) => {
+          if (estadoSolicitudActiva(solicitudesEdicion, "cupones", c.registroId) === "Aprobada" || permisosVehiculos.editarCupon) {
+            setCuponEdit(c);
+            setShowCupon(true);
+          } else {
+            setSolicitudCupon(c);
+          }
+          setDetalleCupon(null);
+        }}
+        onSolicitarEdicion={(c) => {
+          if (estadoSolicitudActiva(solicitudesEdicion, "cupones", c.registroId) === "Aprobada") {
+            setCuponEdit(c);
+            setShowCupon(true);
+          } else {
+            setSolicitudCupon(c);
+          }
+          setDetalleCupon(null);
+        }}
         onDesactivar={async (id) => { await vehiculosService.desactivarCupon(id); recargar(); }}
         onReactivar={async (id) => { await vehiculosService.reactivarCupon(id); recargar(); }}
         onEliminarPermanente={async (id) => { await vehiculosService.purgeCupon(id); recargar(); }}
         isAdmin={isAdmin}
+        puedeEditar={permisosVehiculos.editarCupon}
+        puedeEliminar={permisosVehiculos.eliminarCupon}
+      />
+
+      <SolicitarEdicionModal
+        open={solicitudCupon !== null}
+        modulo="cupones"
+        entidadId={solicitudCupon?.registroId ?? 0}
+        referencia={solicitudCupon ? `Cupón ${solicitudCupon.cuponDel}-${solicitudCupon.cuponAl}` : undefined}
+        onClose={() => setSolicitudCupon(null)}
       />
     </div>
   );
@@ -984,6 +1063,7 @@ function CuponModal({
   const [observaciones, setObservaciones] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [gasolineras, setGasolineras] = useState<CatalogoItem[]>([]);
   const { toast } = useAlert();
   const { user } = useAuth();
   const { isAdmin } = usePermisos();
@@ -1029,6 +1109,19 @@ function CuponModal({
     username: user?.username ?? null,
     dirty: cuponDirty,
   });
+
+  useEffect(() => {
+    if (!open) return;
+    let activo = true;
+    getCatalogo("gasolineras")
+      .then((items) => {
+        if (activo) setGasolineras(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      activo = false;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -1083,7 +1176,7 @@ function CuponModal({
     setGalonaje(d.galonaje);
     setGasolineraId(d.gasolineraId);
     setDel(d.del);
-    setAl(d.al);
+    setAl(d.al.replace(/\D/g, ""));
     setValor(d.valor);
     setObservaciones(d.observaciones);
     setErrors({});
@@ -1216,21 +1309,40 @@ function CuponModal({
           <Campo label="Galonaje">
             <NumberInput allowDecimal value={galonaje} onChange={(v) => handleChange(setGalonaje, "galonaje", v)} />
           </Campo>
-          <CatalogAutocomplete
-            tipo="gasolineras"
-            value={gasolineraId}
-            onChange={(v) => handleChange(setGasolineraId, "gasolineraId", v)}
-            required
-            error={errors.gasolineraId}
-          />
+          <Campo label="Gasolinera" required>
+            <SelectField
+              label=""
+              placeholder="Selecciona gasolinera"
+              value={gasolineraId}
+              onChange={(v) => handleChange(setGasolineraId, "gasolineraId", v)}
+              options={gasolineras.map((g) => ({ value: String(g.id), label: g.nombre }))}
+              error={errors.gasolineraId}
+            />
+            {gasolineraId && gasolineras.length > 0 && !gasolineras.some((g) => String(g.id) === gasolineraId) && (
+              <p className="mt-1 text-[11px]" style={{ color: "var(--brand-600)" }}>
+                La gasolinera guardada ya no está en el catálogo. Selecciona una disponible.
+              </p>
+            )}
+          </Campo>
           <Campo label="Próximo cupón Nº:" required>
-            <NumberInput value={del} onChange={(v) => handleChange(setDel, "del", v)} error={errors.del} />
+            <NumberInput readOnly value={del} onChange={() => undefined} error={errors.del} />
+            <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
+              Se asigna automáticamente según el último cupón registrado.
+            </p>
           </Campo>
           <Campo label="Cupón Al" required>
-            <NumberInput value={al} onChange={(v) => handleChange(setAl, "al", v)} error={errors.al} />
+            <NumberInput
+              value={al}
+              onChange={(v) => handleChange(setAl, "al", v.replace(/\D/g, ""))}
+              error={errors.al}
+              placeholder="Número completo"
+            />
           </Campo>
           <Campo label="Valor de cupón (Q)" required>
-            <NumberInput allowDecimal value={valor} onChange={(v) => handleChange(setValor, "valor", v)} error={errors.valor} />
+            <NumberInput allowDecimal value={valor} onChange={() => undefined} error={errors.valor} disabled />
+            <p className="mt-1 text-[11px]" style={{ color: "var(--text-3)" }}>
+              Definido por el período activo; no editable.
+            </p>
           </Campo>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">

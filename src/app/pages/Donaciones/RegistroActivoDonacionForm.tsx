@@ -173,7 +173,7 @@ export function RegistroActivoDonacionForm({
           </div>
 
           <Input
-            label="Descripción de la donación *"
+            label="Descripción de la adquisición *"
             placeholder="Ej. aporte económico, víveres, insumos locales…"
             value={form.descripcion}
             onChange={(e) => setField("descripcion", e.target.value)}

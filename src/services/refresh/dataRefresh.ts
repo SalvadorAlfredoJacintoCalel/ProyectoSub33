@@ -7,7 +7,8 @@ export type DataModule =
   | "inventario"
   | "seguridad"
   | "dashboard"
-  | "notificaciones";
+  | "notificaciones"
+  | "solicitudes";
 
 export const DATA_CHANGED_EVENT = "sub33:data-changed";
 
@@ -38,3 +39,4 @@ export function subscribeDataChanged(listener: (modules: DataModule[]) => void):
   window.addEventListener(DATA_CHANGED_EVENT, handler);
   return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
 }
+

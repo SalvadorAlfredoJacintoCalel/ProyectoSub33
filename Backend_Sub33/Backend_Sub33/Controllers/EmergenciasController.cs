@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.Data;
@@ -17,11 +19,13 @@ namespace Backend_Sub33.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IEmergenciaService _emergenciaService;
+        private readonly ICurrentUser _currentUser;
 
-        public EmergenciasController(AppDbContext context, IEmergenciaService emergenciaService)
+        public EmergenciasController(AppDbContext context, IEmergenciaService emergenciaService, ICurrentUser currentUser)
         {
             _context = context;
             _emergenciaService = emergenciaService;
+            _currentUser = currentUser;
         }
 
         [HttpRequirePermission("emergencias.crear")]
@@ -76,6 +80,7 @@ namespace Backend_Sub33.Controllers
         [HttpGet]
         public async Task<IActionResult> Listar([FromQuery] string? busqueda = null, [FromQuery] string? unidad = null,
             [FromQuery] string? tipo = null, [FromQuery] string? piloto = null,
+            [FromQuery] Guid? formuladoPorId = null,
             [FromQuery] DateTime? desde = null, [FromQuery] DateTime? hasta = null,
             [FromQuery] string? estado = null, [FromQuery] int pagina = 1, [FromQuery] int tamanoPagina = 10)
         {
@@ -85,6 +90,7 @@ namespace Backend_Sub33.Controllers
                 Unidad = unidad,
                 Tipo = tipo,
                 Piloto = piloto,
+                FormuladoPorId = formuladoPorId,
                 Desde = desde,
                 Hasta = hasta,
                 Estado = estado,
@@ -239,6 +245,57 @@ namespace Backend_Sub33.Controllers
                 Console.WriteLine($"[ERROR EMERGENCIAS SIGUIENTE]: {ex.Message}");
                 return StatusCode(500, new { exito = false, mensaje = $"Error al obtener el siguiente incidente: {ex.Message}" });
             }
+        }
+
+        [Authorize]
+        [HttpPost("asignaciones")]
+        public async Task<IActionResult> CrearAsignacion([FromBody] AsignacionEmergenciaCreateDto? dto)
+        {
+            if (!EsAdministrador()) return Forbid();
+            if (dto == null) return BadRequest(new { exito = false, mensaje = "Datos de asignación inválidos." });
+
+            try
+            {
+                var asignacion = await _emergenciaService.CrearAsignacionAsync(dto, _currentUser.UsuarioId);
+                return StatusCode(StatusCodes.Status201Created, asignacion);
+            }
+            catch (ReglaNegocioException ex)
+            {
+                return BadRequest(new { exito = false, codigo = ex.Codigo, mensaje = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[ERROR ASIGNACION EMERGENCIA]: {ex}");
+                return StatusCode(500, new { exito = false, mensaje = "No se pudo registrar la asignación." });
+            }
+        }
+
+        [Authorize]
+        [HttpGet("asignaciones")]
+        public async Task<IActionResult> ListarAsignaciones()
+        {
+            if (!EsAdministrador()) return Forbid();
+            return Ok(await _emergenciaService.ListarAsignacionesAsync());
+        }
+
+        [Authorize]
+        [HttpGet("asignaciones/mias")]
+        public async Task<IActionResult> MisAsignaciones()
+            => Ok(await _emergenciaService.ListarMisAsignacionesAsync(_currentUser.UsuarioId));
+
+        private bool EsAdministrador()
+        {
+            static bool EsRolAdmin(string? rol) =>
+                string.Equals(rol, "Admin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rol, "Administrador", StringComparison.OrdinalIgnoreCase);
+
+            var roles = User.Claims
+                .Where(c => c.Type == ClaimTypes.Role || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Value);
+
+            return roles.Any(EsRolAdmin)
+                || User.IsInRole("Admin")
+                || User.IsInRole("Administrador");
         }
     }
 }

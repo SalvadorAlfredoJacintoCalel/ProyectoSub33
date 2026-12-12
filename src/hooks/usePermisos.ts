@@ -2,66 +2,12 @@ import { useAuth } from "@/context/AuthContext";
 import type { UserRole } from "@/constants/roles";
 
 /**
- * Matriz de respaldo por rol.
- * Se usa solo cuando el backend no devolvió permisos granulares
- * (por ejemplo: backend caído o catálogo de permisos vacío), para evitar
- * dejar al usuario sin ningún botón. Los códigos son los mismos que
- * siembra `docs/permisos_seed.sql`.
+ * Arquitectura 100% por usuario:
+ * - Admin: acceso total.
+ * - No Admin: sus permisos provienen EXCLUSIVAMENTE de `usuario_permisos`
+ *   (los entrega el backend en `permisos`/`modulos`). No hay respaldo por rol.
+ *   Si no tiene permisos asignados, no ve ningún módulo operativo.
  */
-const CODIGOS_SECRETARIO = new Set([
-  "inventario.ver",
-  "inventario.registrar-uso-servicio",
-  "inventario.crear",
-  "inventario.editar",
-  "inventario.baja",
-  "inventario.ajuste",
-  "inventario.equipo-asignar",
-  "vehiculos.ver",
-  "vehiculos.registrar-cupones",
-  "vehiculos.crear",
-  "vehiculos.editar",
-  "vehiculos.cambiar-estado",
-  "vehiculos.estado-operativo",
-  "vehiculos.mantenimientos.crear",
-  "vehiculos.mantenimientos.editar",
-  "vehiculos.mantenimientos.eliminar",
-  "vehiculos.mantenimientos.imprimir",
-  "vehiculos.cupones.crear",
-  "vehiculos.cupones.editar",
-  "vehiculos.cupones.eliminar",
-  "vehiculos.cupones.periodos",
-  "vehiculos.cupones.ver",
-  "vehiculos.cupones.imprimir",
-  "donaciones.ver",
-  "donaciones.registrar",
-  "donaciones.libro.crear",
-  "donaciones.libro.editar",
-  "donaciones.libro.eliminar",
-  "emergencias.ver",
-  "emergencias.crear",
-  "emergencias.editar",
-  "emergencias.cambiar-estado",
-  "finanzas.ver",
-  "finanzas.crear",
-  "finanzas.editar",
-  "finanzas.eliminar",
-  "reportes.ver",
-  "reportes.imprimir",
-]);
-
-const CODIGOS_VOLUNTARIO = new Set([
-  "inventario.ver",
-  "inventario.registrar-uso-servicio",
-  "vehiculos.ver",
-  "vehiculos.registrar-cupones",
-  "vehiculos.cupones.ver",
-  "vehiculos.cupones.crear",
-  "vehiculos.cupones.imprimir",
-  "emergencias.ver",
-  "emergencias.crear",
-  "emergencias.editar",
-  "emergencias.cambiar-estado",
-]);
 
 export interface PermisosPersonal {
   ver: boolean;
@@ -141,19 +87,36 @@ export function usePermisos() {
   const isVoluntario = role === "voluntario";
   const currentUserId = user?.personalId ?? null;
 
-  const sinPermisosCargados = permisos.length === 0;
-
   const tiene = (codigo: string): boolean => {
     if (isAdmin) return true;
-    if (sinPermisosCargados) {
-      if (isSecretario) return CODIGOS_SECRETARIO.has(codigo);
-      if (isVoluntario) return CODIGOS_VOLUNTARIO.has(codigo);
-      return false;
-    }
     return permisos.includes(codigo);
   };
 
-  const veModulo = (codigo: string): boolean => modulos.includes(codigo);
+  const veModulo = (codigo: string): boolean => {
+    if (isAdmin) return true;
+    return modulos.includes(codigo);
+  };
+
+  // ── API estricta por módulo ────────────────────────────────────────────────
+  // Si puedeVer(modulo) es false (y no es Admin), TODAS las acciones del
+  // módulo devuelven false, aunque exista el permiso granular.
+  const puedeVer = (modulo: string): boolean => {
+    if (isAdmin) return true;
+    // "Configuración" es el módulo histórico `seguridad`; se aceptan ambos códigos.
+    if (modulo === "configuracion") return puedeVer("seguridad");
+    if (modulo === "personal" || modulo === "seguridad") return veModulo(modulo);
+    return veModulo(modulo) || tiene(`${modulo}.ver`);
+  };
+
+  const conModulo = (modulo: string, codigo: string): boolean => {
+    if (isAdmin) return true;
+    return puedeVer(modulo) && tiene(codigo);
+  };
+
+  const puedeCrear = (modulo: string): boolean => conModulo(modulo, `${modulo}.crear`);
+  const puedeEditar = (modulo: string): boolean => conModulo(modulo, `${modulo}.editar`);
+  const puedeEliminar = (modulo: string): boolean => conModulo(modulo, `${modulo}.eliminar`);
+  const puedeImprimir = (modulo: string): boolean => conModulo(modulo, `${modulo}.imprimir`);
 
   const personal: PermisosPersonal = {
     ver: veModulo("personal"),
@@ -214,8 +177,14 @@ export function usePermisos() {
   };
 
   const seguridad: PermisosSeguridad = {
-    ver: veModulo("seguridad"),
-    editar: tiene("seguridad.permisos"),
+    ver: isAdmin || veModulo("seguridad") || tiene("seguridad.ver"),
+    editar:
+      isAdmin ||
+      tiene("seguridad.parametros") ||
+      tiene("seguridad.catalogos") ||
+      tiene("seguridad.usuarios") ||
+      tiene("seguridad.permisos") ||
+      tiene("seguridad.roles"),
   };
 
   const finanzas: PermisosFinanzas = {
@@ -236,6 +205,13 @@ export function usePermisos() {
     isVoluntario,
     currentUserId,
     role: role as UserRole,
+    tiene,
+    veModulo,
+    puedeVer,
+    puedeCrear,
+    puedeEditar,
+    puedeEliminar,
+    puedeImprimir,
     personal,
     inventario,
     vehiculos,

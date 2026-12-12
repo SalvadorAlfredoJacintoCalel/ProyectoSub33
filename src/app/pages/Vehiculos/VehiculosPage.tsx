@@ -47,6 +47,9 @@ import { VehiculoFormModal } from "./components/VehiculoFormModal";
 import { VehiculoDrawer } from "./components/VehiculoDrawer";
 import { VehiculoCard } from "./components/VehiculoCard";
 import { MantenimientoModal } from "./components/MantenimientoModal";
+import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
+import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
+import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { AsignarMantenimientoModal } from "./components/AsignarMantenimientoModal";
 import { MantenimientoPrintModal } from "./components/MantenimientoPrintModal";
 import { AceptarAsignacionModal } from "./components/AceptarAsignacionModal";
@@ -60,7 +63,8 @@ type KpiFiltro = "unidades" | "operativas" | "mantenimiento" | "donados" | "baja
 
 export function VehiculosPage() {
   const { alert, toast } = useAlert();
-  const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
+  const { vehiculos: permisosVehiculos, isAdmin, puedeCrear, puedeImprimir } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const {
     vehiculos,
     paginacion,
@@ -88,6 +92,7 @@ export function VehiculosPage() {
   const [editTarget, setEditTarget] = useState<Vehiculo | null>(null);
   const [detalle, setDetalle] = useState<Vehiculo | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [solicitudVehiculo, setSolicitudVehiculo] = useState<Vehiculo | null>(null);
   const [mantenimientoOpen, setMantenimientoOpen] = useState(false);
   const [mantenimientoVehiculo, setMantenimientoVehiculo] = useState<Vehiculo | null>(null);
   const [asignarOpen, setAsignarOpen] = useState(false);
@@ -270,6 +275,10 @@ export function VehiculosPage() {
     try {
       if (editTarget) {
         await actualizar(editTarget.vehiculoId, data);
+        if (estadoSolicitudActiva(solicitudesEdicion, "vehiculos", editTarget.vehiculoId) === "Aprobada") {
+          await solicitudEdicionService.consumir("vehiculos", editTarget.vehiculoId);
+          emitDataChanged("notificaciones", "solicitudes");
+        }
         toast.success("Vehículo actualizado correctamente");
         if (drawerOpen && detalle?.vehiculoId === editTarget.vehiculoId) {
           setDetalle(await vehiculosService.getVehiculoById(editTarget.vehiculoId));
@@ -291,8 +300,8 @@ export function VehiculosPage() {
     const ok = await alert.confirm(
       bajar ? "Dar de baja vehículo" : "Reactivar vehículo",
       bajar
-        ? `${v.marca} ${v.modelo} se marcará como inactivo en la flota y en inventario.`
-        : `${v.marca} ${v.modelo} volverá a estar activo en la flota y en inventario.`,
+        ? `${v.marca} ${v.modelo} se marcará como inactivo en las unidades y en inventario.`
+        : `${v.marca} ${v.modelo} volverá a estar activo en las unidades y en inventario.`,
     );
     if (!ok) return;
     try {
@@ -414,7 +423,7 @@ export function VehiculosPage() {
   const tabs: TabItem[] = [
     {
       id: "flota",
-      label: "Flota",
+      label: "Unidades",
       icon: <Truck size={16} />,
       content: (
         <div className="flex flex-col gap-4">
@@ -487,17 +496,19 @@ export function VehiculosPage() {
               onChange={(v) => aplicarFiltros({ estado: v ? "Inactivo" : undefined, pagina: 1 })}
               label="Papelera (bajas)"
             />
-            <Button variant="outline" onClick={() => void printList.imprimir()}>
-              <Printer size={16} />
-              Imprimir
-            </Button>
+            {puedeImprimir("vehiculos") && (
+              <Button variant="outline" onClick={() => void printList.imprimir()}>
+                <Printer size={16} />
+                Imprimir
+              </Button>
+            )}
             {isAdmin && (
               <Button variant="brand-outline" onClick={abrirAsignarDesdeCabecera}>
                 <Wrench size={16} />
                 Asignar unidad a servicio
               </Button>
             )}
-            {permisosVehiculos.crud && (
+            {puedeCrear("vehiculos") && (
               <Button
                 onClick={() => {
                   setEditTarget(null);
@@ -638,7 +649,7 @@ export function VehiculosPage() {
             Vehículos
           </h1>
           <p className="text-sm" style={{ color: "var(--text-2)" }}>
-            33ª Compañía de Bomberos Voluntarios — Flota, cupones de combustible y mantenimiento
+            33ª Compañía de Bomberos Voluntarios — Unidades, cupones de combustible y mantenimiento
           </p>
         </div>
       </div>
@@ -684,7 +695,7 @@ export function VehiculosPage() {
           onClick={() => seleccionarKpi("bajas")}
         />
         <KpiCard
-          label="Valor de la flota"
+          label="Valor de las unidades"
           value={formatMoneda(resumen.valor)}
           icon={<Wallet size={20} />}
           active={kpiFiltro === "valor"}
@@ -719,6 +730,15 @@ export function VehiculosPage() {
         onAddMantenimiento={abrirNuevoMantenimiento}
         onAsignarMantenimiento={abrirAsignarMantenimiento}
         onEditMantenimiento={abrirHojaMantenimiento}
+        onSolicitarEdicion={(v) => {
+          if (estadoSolicitudActiva(solicitudesEdicion, "vehiculos", v.vehiculoId) === "Aprobada") {
+            setEditTarget(v);
+            setShowForm(true);
+          } else {
+            setSolicitudVehiculo(v);
+          }
+          setDrawerOpen(false);
+        }}
       />
 
       <AsignarMantenimientoModal
@@ -769,6 +789,14 @@ export function VehiculosPage() {
         open={Boolean(printAsignacion)}
         onClose={() => setPrintAsignacion(null)}
         asignacion={printAsignacion}
+      />
+
+      <SolicitarEdicionModal
+        open={solicitudVehiculo !== null}
+        modulo="vehiculos"
+        entidadId={solicitudVehiculo?.vehiculoId ?? 0}
+        referencia={solicitudVehiculo ? `${solicitudVehiculo.noUnidad || solicitudVehiculo.codigo || "Vehículo"}${solicitudVehiculo.placa ? ` · ${solicitudVehiculo.placa}` : ""}` : undefined}
+        onClose={() => setSolicitudVehiculo(null)}
       />
 
       <PrintSheetHost

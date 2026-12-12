@@ -17,7 +17,7 @@ export const ALL_NAV: NavItem[] = [
   { id: "inventario", label: "Inventario", icon: { type: "svg", vw: 20, vh: 20, key: "p643d217" } },
   { id: "vehiculos", label: "Vehículos", icon: { type: "svg", vw: 22, vh: 18, key: "p127bbf40" } },
   { id: "finanzas", label: "Finanzas", icon: { type: "svg", vw: 22, vh: 16, key: "p26835240" } },
-  { id: "donaciones", label: "Donaciones", icon: { type: "svg", vw: 21, vh: 20.5, key: "p2897c480" } },
+  { id: "donaciones", label: "Adquisiciones", icon: { type: "svg", vw: 21, vh: 20.5, key: "p2897c480" } },
   { id: "personal", label: "Personal", icon: { type: "svg", vw: 20, vh: 20, key: "p207ea900" } },
   { id: "reportes", label: "Reportes", icon: { type: "svg", vw: 16, vh: 20, key: "pc679c40" } },
   { id: "seguridad", label: "Configuración", icon: { type: "svg", vw: 18, vh: 20, key: "pf7fd700" } },

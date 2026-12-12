@@ -168,6 +168,7 @@ export interface EmergenciaFiltros {
   unidad?: string;
   tipo?: string;
   piloto?: string;
+  formuladoPorId?: string;
   desde?: string;
   hasta?: string;
   estado?: string;

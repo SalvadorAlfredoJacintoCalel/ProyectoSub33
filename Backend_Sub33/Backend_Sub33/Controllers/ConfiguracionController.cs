@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Dapper;
@@ -8,15 +9,22 @@ using Backend_Sub33.Data;
 using Backend_Sub33.Models;
 using Backend_Sub33.Models.Entities;
 using Backend_Sub33.DTOs.Configuracion;
+using Backend_Sub33.Attributes;
 
 namespace Backend_Sub33.Controllers
 {
     [ApiController]
     [Route("api/configuracion")]
+    [Authorize]
     public class ConfiguracionController : ControllerBase
     {
         private readonly AppDbContext _context;
         private readonly ILogger<ConfiguracionController> _logger;
+
+        public sealed class FusionarGasolineraDto
+        {
+            public int DestinoId { get; set; }
+        }
 
         // ── Definición genérica de catálogos (whitelist de tablas seguras) ───────
         private sealed record CatalogoDef(string Tabla, string Pk, string NombreCol, bool TieneDescripcion);
@@ -129,6 +137,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("parametros")]
         public async Task<IActionResult> GuardarParametros([FromBody] List<ParametroSistemaDto>? parametros)
         {
@@ -179,6 +188,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPut("parametros/{clave}")]
         public async Task<IActionResult> ActualizarParametro(string clave, [FromBody] ParametroSistemaDto? dto)
         {
@@ -222,6 +232,7 @@ namespace Backend_Sub33.Controllers
         }
 
         // ── Usuarios y roles ────────────────────────────────────────────────────
+        [HttpRequireRole("Admin")]
         [HttpGet("usuarios")]
         public async Task<IActionResult> GetUsuarios()
         {
@@ -256,6 +267,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPut("usuarios/{id:guid}/estado")]
         public async Task<IActionResult> CambiarEstadoUsuario(Guid id, [FromBody] CambiarEstadoUsuarioDto? dto)
         {
@@ -293,6 +305,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPut("usuarios/{id:guid}/rol")]
         public async Task<IActionResult> CambiarRolUsuario(Guid id, [FromBody] CambiarRolUsuarioDto? dto)
         {
@@ -335,6 +348,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("usuarios/{id:guid}/desbloquear")]
         public async Task<IActionResult> DesbloquearUsuario(Guid id)
         {
@@ -362,6 +376,7 @@ namespace Backend_Sub33.Controllers
         }
 
         // ── Roles ────────────────────────────────────────────────────────────────
+        [HttpRequireRole("Admin")]
         [HttpGet("roles")]
         public async Task<IActionResult> GetRoles()
         {
@@ -382,6 +397,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("roles")]
         public async Task<IActionResult> CrearRol([FromBody] CrearRolDto? dto)
         {
@@ -424,6 +440,7 @@ namespace Backend_Sub33.Controllers
         }
 
         // ── Matriz de permisos por rol ───────────────────────────────────────────
+        [HttpRequireRole("Admin")]
         [HttpGet("roles/{rolId:int}/permisos")]
         public async Task<IActionResult> GetPermisosRol(int rolId)
         {
@@ -464,6 +481,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("roles/{rolId:int}/permisos")]
         public async Task<IActionResult> GuardarPermisosRol(int rolId, [FromBody] AsignarPermisosRolDto? dto)
         {
@@ -653,7 +671,11 @@ namespace Backend_Sub33.Controllers
             }
             catch (PostgresException ex) when (ex.SqlState == "23503")
             {
-                return BadRequest(new { mensaje = "No se puede eliminar el registro porque tiene registros asociados en otros módulos." });
+                return Conflict(new
+                {
+                    codigo = "REGISTRO_VINCULADO",
+                    mensaje = "No se puede eliminar el registro porque tiene registros asociados en otros módulos.",
+                });
             }
             catch (Exception ex)
             {
@@ -662,7 +684,114 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        // ── Fusionar gasolinera duplicada (reasigna cupones y elimina el origen) ─
+        [HttpRequireRole("Admin")]
+        [HttpPost("catalogos/gasolineras/{id:int}/fusionar")]
+        public async Task<IActionResult> FusionarGasolinera(int id, [FromBody] FusionarGasolineraDto? dto)
+        {
+            if (dto is null || dto.DestinoId <= 0)
+            {
+                return BadRequest(new { mensaje = "La gasolinera destino es obligatoria." });
+            }
+
+            if (id == dto.DestinoId)
+            {
+                return BadRequest(new { mensaje = "La gasolinera origen y destino deben ser diferentes." });
+            }
+
+            try
+            {
+                using var connection = AbrirConexion();
+                using var transaction = connection.BeginTransaction();
+
+                var origen = await connection.QuerySingleOrDefaultAsync<string>(
+                    "SELECT nombre FROM cat_gasolineras WHERE gasolinera_id = @Id",
+                    new { Id = id },
+                    transaction);
+
+                if (string.IsNullOrWhiteSpace(origen))
+                {
+                    return NotFound(new { mensaje = "La gasolinera origen no existe." });
+                }
+
+                var destino = await connection.QuerySingleOrDefaultAsync<string>(
+                    "SELECT nombre FROM cat_gasolineras WHERE gasolinera_id = @Id",
+                    new { Id = dto.DestinoId },
+                    transaction);
+
+                if (string.IsNullOrWhiteSpace(destino))
+                {
+                    return NotFound(new { mensaje = "La gasolinera destino no existe." });
+                }
+
+                // Reasigna por la referencia ID (FK real de vehiculo_cupones).
+                var cuponesReasignados = await connection.ExecuteAsync(
+                    "UPDATE vehiculo_cupones SET gasolinera_id = @DestinoId WHERE gasolinera_id = @OrigenId",
+                    new { DestinoId = dto.DestinoId, OrigenId = id },
+                    transaction);
+
+                // Compatibilidad: algunas instalaciones conservan además una columna
+                // de texto `gasolinera`. Si existe, se actualiza al nombre destino.
+                var tieneColumnaTexto = await connection.ExecuteScalarAsync<bool>(
+                    @"SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'vehiculo_cupones'
+                          AND column_name = 'gasolinera')",
+                    transaction: transaction);
+
+                if (tieneColumnaTexto)
+                {
+                    await connection.ExecuteAsync(
+                        @"UPDATE vehiculo_cupones
+                          SET gasolinera = @DestinoNombre
+                          WHERE gasolinera_id = @DestinoId
+                            AND (gasolinera IS NULL OR LOWER(gasolinera) = LOWER(@OrigenNombre))",
+                        new { DestinoId = dto.DestinoId, DestinoNombre = destino, OrigenNombre = origen },
+                        transaction);
+                }
+
+                var eliminados = await connection.ExecuteAsync(
+                    "DELETE FROM cat_gasolineras WHERE gasolinera_id = @Id",
+                    new { Id = id },
+                    transaction);
+
+                if (eliminados == 0)
+                {
+                    transaction.Rollback();
+                    return NotFound(new { mensaje = "La gasolinera origen no existe." });
+                }
+
+                transaction.Commit();
+
+                return Ok(new
+                {
+                    exito = true,
+                    mensaje = $"Gasolinera \"{origen}\" fusionada con \"{destino}\".",
+                    cuponesReasignados,
+                    origen,
+                    destino,
+                });
+            }
+            catch (PostgresException ex)
+            {
+                _logger.LogError(ex, "Error al fusionar gasolinera {Origen} con {Destino}", id, dto.DestinoId);
+                return Conflict(new
+                {
+                    codigo = "FUSION_GASOLINERA_FALLIDA",
+                    mensaje = "No se pudo fusionar la gasolinera porque aún tiene registros vinculados.",
+                    detalle = ex.Message,
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al fusionar gasolinera {Origen} con {Destino}", id, dto.DestinoId);
+                return StatusCode(500, new { mensaje = "Error al fusionar la gasolinera", detalle = ex.Message });
+            }
+        }
+
         // ── CRUD personalizado: Hospitales (nombre + direccion + telefono) ──────
+        [HttpRequireRole("Admin")]
         [HttpPost("catalogos/hospitales-completo")]
         public async Task<IActionResult> CrearHospitalCompleto([FromBody] HospitalCompletoDto? dto)
         {
@@ -700,6 +829,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPut("catalogos/hospitales-completo/{id:int}")]
         public async Task<IActionResult> ActualizarHospitalCompleto(int id, [FromBody] HospitalCompletoDto? dto)
         {
@@ -768,6 +898,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("catalogos/insumos")]
         public async Task<IActionResult> CrearInsumo([FromBody] InsumoUpsertDto? dto)
         {
@@ -808,6 +939,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPut("catalogos/insumos/{id:int}")]
         public async Task<IActionResult> ActualizarInsumo(int id, [FromBody] InsumoUpsertDto? dto)
         {
@@ -853,6 +985,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpDelete("catalogos/insumos/{id:int}")]
         public async Task<IActionResult> EliminarInsumo(int id)
         {
@@ -911,6 +1044,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("rangos")]
         public async Task<IActionResult> CrearRango([FromBody] CrearRangoDto? dto)
         {

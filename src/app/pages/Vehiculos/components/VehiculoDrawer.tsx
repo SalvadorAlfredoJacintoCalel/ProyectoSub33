@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Ban, Info, Pencil, Plus, Printer, RotateCcw, Ticket, Wrench } from "lucide-react";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
@@ -8,6 +8,7 @@ import { InfoField } from "@/app/pages/Inventario/components/InfoField";
 import { formatFechaCorta, formatMoneda } from "@/app/pages/Inventario/components/format";
 import { usePermisos } from "@/hooks/usePermisos";
 import { useAuth } from "@/context/AuthContext";
+import { estadoSolicitudActiva, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
 import { PrintDetailHost } from "@/app/components/print/PrintDetailHost";
 import { usePrintDetail } from "@/app/components/print/usePrintDetail";
 import type { EstadoOperativo, Vehiculo, VehiculoMantenimiento } from "@/types/vehiculos";
@@ -28,6 +29,7 @@ interface Props {
   onAddMantenimiento: (v: Vehiculo) => void;
   onAsignarMantenimiento?: (v: Vehiculo) => void;
   onEditMantenimiento?: (m: VehiculoMantenimiento) => void;
+  onSolicitarEdicion?: (v: Vehiculo) => void;
 }
 
 export function VehiculoDrawer({
@@ -40,8 +42,11 @@ export function VehiculoDrawer({
   onAddMantenimiento,
   onAsignarMantenimiento,
   onEditMantenimiento,
+  onSolicitarEdicion,
 }: Props) {
   const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
+  const estadoEdicion = vehiculo ? estadoSolicitudActiva(solicitudesEdicion, "vehiculos", vehiculo.vehiculoId) : null;
   const [activeTab, setActiveTab] = useState("info");
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
@@ -154,7 +159,7 @@ export function VehiculoDrawer({
           <InfoField label="Valor unitario" value={<strong>{formatMoneda(v.valorUnitario)}</strong>} />
           <InfoField label="Ubicación" value={v.ubicacion || "—"} />
           <InfoField label="Origen" value={v.origen} />
-          <InfoField label="Donación vinculada" value={v.donacionId ? `#${v.donacionId}` : "—"} />
+          <InfoField label="Adquisición vinculada" value={v.donacionId ? `#${v.donacionId}` : "—"} />
           <InfoField label="Donante" value={v.donante || "—"} />
           <InfoField label="No. recibo" value={v.noReciboDonacion || "—"} />
           <InfoField label="Ítem de inventario" value={v.itemId ? `#${v.itemId}` : "—"} />
@@ -376,12 +381,21 @@ export function VehiculoDrawer({
             <Printer size={16} />
             Imprimir
           </Button>
-          {isAdmin && activeTab === "info" && (
-            <Button variant="brand-outline" onClick={() => onEdit(v)}>
+          {activeTab === "info" && (estadoEdicion === "Pendiente" ? (
+            <Button variant="outline" disabled>
               <Pencil size={16} />
-              Editar ficha
+              Solicitud enviada
             </Button>
-          )}
+          ) : (
+            <Button
+              variant={estadoEdicion === "Aprobada" && !isAdmin ? "brand" : "brand-outline"}
+              onClick={() => (isAdmin || estadoEdicion === "Aprobada" ? onEdit(v) : onSolicitarEdicion?.(v))}
+              style={estadoEdicion === "Aprobada" && !isAdmin ? { background: "var(--success-600)" } : undefined}
+            >
+              <Pencil size={16} />
+              {isAdmin || estadoEdicion === "Aprobada" ? "Editar ficha" : "Solicitar edición"}
+            </Button>
+          ))}
           {permisosVehiculos.crud && (
             <Button variant={v.estado === "Activo" ? "destructive" : "brand"} onClick={() => onToggleEstado(v)}>
               {v.estado === "Activo" ? (

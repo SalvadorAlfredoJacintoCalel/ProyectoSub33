@@ -13,6 +13,33 @@ using Backend_Sub33.Helpers;
 
 namespace Backend_Sub33.Services
 {
+    public sealed class AsignacionEmergenciaCreateDto
+    {
+        public int VehiculoId { get; set; }
+        public Guid PilotoPersonalId { get; set; }
+        public Guid CamilleroPersonalId { get; set; }
+        public string TipoServicio { get; set; } = string.Empty;
+        public string? Descripcion { get; set; }
+    }
+
+    public sealed class AsignacionEmergenciaDto
+    {
+        public int Id { get; set; }
+        public int VehiculoId { get; set; }
+        public string Unidad { get; set; } = string.Empty;
+        public Guid PilotoUsuarioId { get; set; }
+        public Guid? PilotoPersonalId { get; set; }
+        public string? PilotoNombre { get; set; }
+        public int? PilotoRolServicioId { get; set; }
+        public Guid CamilleroUsuarioId { get; set; }
+        public Guid? CamilleroPersonalId { get; set; }
+        public string? CamilleroNombre { get; set; }
+        public int? CamilleroRolServicioId { get; set; }
+        public string TipoServicio { get; set; } = string.Empty;
+        public string? Descripcion { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+
     public interface IEmergenciaService
     {
         Task<EmergenciaListResponseDto> ListarEmergenciasAsync(EmergenciaFiltrosDto filtros);
@@ -21,6 +48,9 @@ namespace Backend_Sub33.Services
         Task<EmergenciaResponseDto?> ActualizarEmergenciaAsync(int id, EmergenciaUpdateDto dto);
         Task<bool> CambiarEstadoAsync(int id, string estado);
         Task<string> ObtenerSiguienteIncidenteAsync();
+        Task<AsignacionEmergenciaDto> CrearAsignacionAsync(AsignacionEmergenciaCreateDto dto, Guid adminId);
+        Task<List<AsignacionEmergenciaDto>> ListarAsignacionesAsync();
+        Task<List<AsignacionEmergenciaDto>> ListarMisAsignacionesAsync(Guid usuarioId);
     }
 
     public class EmergenciaService : IEmergenciaService
@@ -68,6 +98,50 @@ namespace Backend_Sub33.Services
             public int? KilometrajeRecorrido { get; set; }
             public Guid? FormuladoPorId { get; set; }
         }
+
+        private sealed class AsignacionUsuarioRow
+        {
+            public Guid UsuarioId { get; set; }
+            public Guid? PersonalId { get; set; }
+            public string? Nombre { get; set; }
+            public int? RolServicioId { get; set; }
+        }
+
+        private sealed class AsignacionEmergenciaRow
+        {
+            public int Id { get; set; }
+            public int VehiculoId { get; set; }
+            public string Unidad { get; set; } = string.Empty;
+            public Guid PilotoUsuarioId { get; set; }
+            public Guid? PilotoPersonalId { get; set; }
+            public string? PilotoNombre { get; set; }
+            public int? PilotoRolServicioId { get; set; }
+            public Guid CamilleroUsuarioId { get; set; }
+            public Guid? CamilleroPersonalId { get; set; }
+            public string? CamilleroNombre { get; set; }
+            public int? CamilleroRolServicioId { get; set; }
+            public string TipoServicio { get; set; } = string.Empty;
+            public string? Descripcion { get; set; }
+            public DateTime CreatedAt { get; set; }
+        }
+
+        private static AsignacionEmergenciaDto ToAsignacionDto(AsignacionEmergenciaRow row) => new()
+        {
+            Id = row.Id,
+            VehiculoId = row.VehiculoId,
+            Unidad = row.Unidad,
+            PilotoUsuarioId = row.PilotoUsuarioId,
+            PilotoPersonalId = row.PilotoPersonalId,
+            PilotoNombre = row.PilotoNombre,
+            PilotoRolServicioId = row.PilotoRolServicioId,
+            CamilleroUsuarioId = row.CamilleroUsuarioId,
+            CamilleroPersonalId = row.CamilleroPersonalId,
+            CamilleroNombre = row.CamilleroNombre,
+            CamilleroRolServicioId = row.CamilleroRolServicioId,
+            TipoServicio = row.TipoServicio,
+            Descripcion = row.Descripcion,
+            CreatedAt = row.CreatedAt,
+        };
 
         private static string ResolverNombreVehiculo(VehiculoEmergenciaRow vehiculo)
         {
@@ -313,6 +387,12 @@ namespace Backend_Sub33.Services
             {
                 whereConditions.Add("EXISTS (SELECT 1 FROM servicio_personal_asignado spa WHERE spa.servicio_id = es.servicio_id AND spa.nombre_personal ILIKE @Piloto)");
                 parameters.Add("Piloto", $"%{filtros.Piloto}%");
+            }
+
+            if (filtros.FormuladoPorId.HasValue)
+            {
+                whereConditions.Add("es.formulado_por_id = @FormuladoPorId");
+                parameters.Add("FormuladoPorId", filtros.FormuladoPorId.Value);
             }
 
             if (filtros.Desde.HasValue)
@@ -977,6 +1057,180 @@ namespace Backend_Sub33.Services
             }
 
             return true;
+        }
+
+        public async Task<AsignacionEmergenciaDto> CrearAsignacionAsync(AsignacionEmergenciaCreateDto dto, Guid adminId)
+        {
+            if (dto == null) throw new ReglaNegocioException("ASIGNACION_INVALIDA", "Datos de asignación inválidos.");
+            if (dto.VehiculoId <= 0) throw new ReglaNegocioException("UNIDAD_OBLIGATORIA", "Selecciona una unidad activa.");
+            if (dto.PilotoPersonalId == Guid.Empty || dto.CamilleroPersonalId == Guid.Empty)
+                throw new ReglaNegocioException("PERSONAL_OBLIGATORIO", "Selecciona piloto y camillero.");
+            if (dto.PilotoPersonalId == dto.CamilleroPersonalId)
+                throw new ReglaNegocioException("PERSONAL_DUPLICADO", "El piloto y el camillero deben ser personas distintas.");
+
+            var tipo = (dto.TipoServicio ?? string.Empty).Trim();
+            var tiposPermitidos = new[] { "Traslado", "Papelería", "Prevención", "Capacitaciones" };
+            if (!tiposPermitidos.Contains(tipo, StringComparer.OrdinalIgnoreCase))
+                throw new ReglaNegocioException("TIPO_INVALIDO", "Selecciona un tipo de servicio válido.");
+
+            using var connection = AbrirConexion();
+
+            var vehiculo = await ObtenerVehiculoAsync(connection, dto.VehiculoId, null);
+            if (vehiculo.Estado != "Activo" || vehiculo.EstadoOperativo != "Operativa")
+            {
+                throw new ReglaNegocioException(
+                    "UNIDAD_NO_DISPONIBLE",
+                    $"La unidad {ResolverNombreVehiculo(vehiculo)} no está activa o no está operativa.");
+            }
+
+            var usuarios = (await connection.QueryAsync<AsignacionUsuarioRow>(
+                @"SELECT u.usuario_id AS UsuarioId,
+                         u.personal_id AS PersonalId,
+                         COALESCE(
+                             NULLIF(TRIM(CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre, p.primer_apellido, p.segundo_apellido)), ''),
+                             u.username
+                         ) AS Nombre
+                  FROM usuarios u
+                  LEFT JOIN personal p ON p.personal_id = u.personal_id
+                  WHERE u.personal_id IN (@PilotoId, @CamilleroId)
+                    AND COALESCE(u.estado, true) = true
+                    AND COALESCE(u.bloqueada, false) = false",
+                new { PilotoId = dto.PilotoPersonalId, CamilleroId = dto.CamilleroPersonalId })).ToList();
+
+            var piloto = usuarios.FirstOrDefault(u => u.PersonalId == dto.PilotoPersonalId);
+            var camillero = usuarios.FirstOrDefault(u => u.PersonalId == dto.CamilleroPersonalId);
+            if (piloto == null || camillero == null)
+                throw new ReglaNegocioException("PERSONAL_NO_DISPONIBLE", "El piloto o el camillero seleccionado ya no está disponible.");
+
+            var roles = (await connection.QueryAsync<RolServicioRow>(
+                "SELECT rol_servicio_id AS RolServicioId, nombre AS Nombre FROM cat_roles_servicio")).ToList();
+            int? RolId(string nombre) => roles
+                .Where(r => NormalizarRol(r.Nombre) == nombre)
+                .Select(r => (int?)r.RolServicioId)
+                .FirstOrDefault();
+
+            using var transaction = connection.BeginTransaction();
+            int asignacionId;
+            try
+            {
+                asignacionId = await connection.ExecuteScalarAsync<int>(
+                    @"INSERT INTO asignaciones_emergencias
+                        (vehiculo_id, piloto_usuario_id, camillero_usuario_id, tipo_servicio, descripcion)
+                      VALUES
+                        (@VehiculoId, @PilotoUsuarioId, @CamilleroUsuarioId, @TipoServicio, @Descripcion)
+                      RETURNING id",
+                    new
+                    {
+                        dto.VehiculoId,
+                        PilotoUsuarioId = piloto.UsuarioId,
+                        CamilleroUsuarioId = camillero.UsuarioId,
+                        TipoServicio = tipo,
+                        Descripcion = string.IsNullOrWhiteSpace(dto.Descripcion) ? null : dto.Descripcion.Trim(),
+                    }, transaction);
+
+                var unidad = ResolverNombreVehiculo(vehiculo);
+                var descripcion = string.IsNullOrWhiteSpace(dto.Descripcion) ? null : dto.Descripcion.Trim();
+
+                foreach (var (usuario, rol) in new[] { (piloto, "Piloto"), (camillero, "Camillero") })
+                {
+                    var mensaje = $"Se te asignó el rol de {rol} para un servicio de {tipo} con la unidad {unidad}.";
+                    if (descripcion != null)
+                        mensaje += $" Descripción: {descripcion}";
+
+                    await NotificacionWriter.InsertarAsync(
+                        connection,
+                        transaction,
+                        usuario.UsuarioId,
+                        "servicio_asignado",
+                        "Servicio asignado",
+                        mensaje,
+                        "emergencias",
+                        asignacionId,
+                        $"servicio-asignado:{asignacionId}:{usuario.UsuarioId}");
+                }
+
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
+
+            var creada = await connection.QueryFirstAsync<AsignacionEmergenciaRow>(
+                @"SELECT a.id AS Id, a.vehiculo_id AS VehiculoId,
+                         COALESCE(NULLIF(TRIM(v.no_unidad), ''), NULLIF(TRIM(v.codigo), ''), TRIM(CONCAT_WS(' ', v.marca, v.modelo))) AS Unidad,
+                         a.piloto_usuario_id AS PilotoUsuarioId, pu.personal_id AS PilotoPersonalId,
+                         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pp.primer_nombre, pp.segundo_nombre, pp.primer_apellido, pp.segundo_apellido)), ''), pu.username) AS PilotoNombre,
+                         a.camillero_usuario_id AS CamilleroUsuarioId, cu.personal_id AS CamilleroPersonalId,
+                         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS CamilleroNombre,
+                         a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
+                         a.created_at AS CreatedAt
+                  FROM asignaciones_emergencias a
+                  JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+                  JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
+                  LEFT JOIN personal pp ON pp.personal_id = pu.personal_id
+                  JOIN usuarios cu ON cu.usuario_id = a.camillero_usuario_id
+                  LEFT JOIN personal cp ON cp.personal_id = cu.personal_id
+                  WHERE a.id = @Id", new { Id = asignacionId });
+
+            var resultado = ToAsignacionDto(creada);
+            resultado.PilotoRolServicioId = RolId("piloto");
+            resultado.CamilleroRolServicioId = RolId("camillero");
+            return resultado;
+        }
+
+        public async Task<List<AsignacionEmergenciaDto>> ListarAsignacionesAsync()
+        {
+            using var connection = AbrirConexion();
+            var rows = await connection.QueryAsync<AsignacionEmergenciaRow>(
+                @"SELECT a.id AS Id, a.vehiculo_id AS VehiculoId,
+                         COALESCE(NULLIF(TRIM(v.no_unidad), ''), NULLIF(TRIM(v.codigo), ''), TRIM(CONCAT_WS(' ', v.marca, v.modelo))) AS Unidad,
+                         a.piloto_usuario_id AS PilotoUsuarioId, pu.personal_id AS PilotoPersonalId,
+                         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pp.primer_nombre, pp.segundo_nombre, pp.primer_apellido, pp.segundo_apellido)), ''), pu.username) AS PilotoNombre,
+                         (SELECT rol_servicio_id FROM cat_roles_servicio WHERE LOWER(nombre) = 'piloto' LIMIT 1) AS PilotoRolServicioId,
+                         a.camillero_usuario_id AS CamilleroUsuarioId, cu.personal_id AS CamilleroPersonalId,
+                         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS CamilleroNombre,
+                         (SELECT rol_servicio_id FROM cat_roles_servicio WHERE LOWER(nombre) = 'camillero' LIMIT 1) AS CamilleroRolServicioId,
+                         a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
+                         a.created_at AS CreatedAt
+                  FROM asignaciones_emergencias a
+                  JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+                  JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
+                  LEFT JOIN personal pp ON pp.personal_id = pu.personal_id
+                  JOIN usuarios cu ON cu.usuario_id = a.camillero_usuario_id
+                  LEFT JOIN personal cp ON cp.personal_id = cu.personal_id
+                  ORDER BY a.created_at DESC
+                  LIMIT 200");
+            return rows.Select(ToAsignacionDto).ToList();
+        }
+
+        public async Task<List<AsignacionEmergenciaDto>> ListarMisAsignacionesAsync(Guid usuarioId)
+        {
+            if (usuarioId == Guid.Empty) return new List<AsignacionEmergenciaDto>();
+
+            using var connection = AbrirConexion();
+            var rows = await connection.QueryAsync<AsignacionEmergenciaRow>(
+                @"SELECT a.id AS Id, a.vehiculo_id AS VehiculoId,
+                         COALESCE(NULLIF(TRIM(v.no_unidad), ''), NULLIF(TRIM(v.codigo), ''), TRIM(CONCAT_WS(' ', v.marca, v.modelo))) AS Unidad,
+                         a.piloto_usuario_id AS PilotoUsuarioId, pu.personal_id AS PilotoPersonalId,
+                         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pp.primer_nombre, pp.segundo_nombre, pp.primer_apellido, pp.segundo_apellido)), ''), pu.username) AS PilotoNombre,
+                         (SELECT rol_servicio_id FROM cat_roles_servicio WHERE LOWER(nombre) = 'piloto' LIMIT 1) AS PilotoRolServicioId,
+                         a.camillero_usuario_id AS CamilleroUsuarioId, cu.personal_id AS CamilleroPersonalId,
+                         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS CamilleroNombre,
+                         (SELECT rol_servicio_id FROM cat_roles_servicio WHERE LOWER(nombre) = 'camillero' LIMIT 1) AS CamilleroRolServicioId,
+                         a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
+                         a.created_at AS CreatedAt
+                  FROM asignaciones_emergencias a
+                  JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+                  JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
+                  LEFT JOIN personal pp ON pp.personal_id = pu.personal_id
+                  JOIN usuarios cu ON cu.usuario_id = a.camillero_usuario_id
+                  LEFT JOIN personal cp ON cp.personal_id = cu.personal_id
+                  WHERE a.piloto_usuario_id = @UsuarioId OR a.camillero_usuario_id = @UsuarioId
+                  ORDER BY a.created_at DESC
+                  LIMIT 50", new { UsuarioId = usuarioId });
+            return rows.Select(ToAsignacionDto).ToList();
         }
 
         public async Task<string> ObtenerSiguienteIncidenteAsync()

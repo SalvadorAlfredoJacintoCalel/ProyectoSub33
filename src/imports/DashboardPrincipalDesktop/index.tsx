@@ -213,7 +213,7 @@ function Container12() {
   return (
     <div className="content-stretch flex flex-col items-start relative shrink-0" data-name="Container">
       <div className="[word-break:break-word] flex flex-col font-['Inter:Semi_Bold',sans-serif] font-semibold h-[20px] justify-center leading-[0] not-italic relative shrink-0 text-[#52525b] text-[14px] tracking-[-0.35px] w-[76.63px]">
-        <p className="leading-[20px]">Donaciones</p>
+        <p className="leading-[20px]">Adquisiciones</p>
       </div>
     </div>
   );
@@ -712,7 +712,7 @@ function Container42() {
   return (
     <div className="content-stretch flex flex-col items-start relative shrink-0 w-full" data-name="Container">
       <div className="[word-break:break-word] flex flex-col font-['Inter:Bold',sans-serif] font-bold justify-center leading-[0] not-italic relative shrink-0 text-[#71717a] text-[12px] tracking-[1.2px] uppercase w-full">
-        <p className="leading-[16px]">Donaciones</p>
+        <p className="leading-[16px]">Adquisiciones</p>
       </div>
     </div>
   );
@@ -1093,7 +1093,7 @@ function Heading5() {
     <div className="relative shrink-0 w-full" data-name="Heading 4">
       <div className="bg-clip-padding border-0 border-[transparent] border-solid content-stretch flex flex-col items-start pt-[4px] relative size-full">
         <div className="[word-break:break-word] flex flex-col font-['Manrope:Bold',sans-serif] font-bold justify-center leading-[0] relative shrink-0 text-[#1b1b1c] text-[14px] w-full">
-          <p className="leading-[20px]">Nueva Donación</p>
+          <p className="leading-[20px]">Nueva Adquisición</p>
         </div>
       </div>
     </div>

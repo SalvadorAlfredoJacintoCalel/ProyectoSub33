@@ -5,17 +5,21 @@ import { Button } from "@/app/components/ui/button";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import type { VehiculoCupon } from "@/types/vehiculos";
 import { formatFechaCorta, formatMoneda } from "@/app/pages/Inventario/components/format";
+import { estadoSolicitudActiva, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
 
 interface Props {
   open: boolean;
   onClose: () => void;
   cupon: VehiculoCupon | null;
   onEditar: (cupon: VehiculoCupon) => void;
+  onSolicitarEdicion?: (cupon: VehiculoCupon) => void;
   onDesactivar: (id: number) => Promise<void>;
   onReactivar?: (id: number) => Promise<void>;
   onEliminarPermanente?: (id: number) => Promise<void>;
   isAdmin: boolean;
   activo?: boolean;
+  puedeEditar?: boolean;
+  puedeEliminar?: boolean;
 }
 
 export function DetalleCuponModal({
@@ -23,13 +27,18 @@ export function DetalleCuponModal({
   onClose,
   cupon,
   onEditar,
+  onSolicitarEdicion,
   onDesactivar,
   onReactivar,
   onEliminarPermanente,
   isAdmin,
   activo = true,
+  puedeEditar = true,
+  puedeEliminar = true,
 }: Props) {
   const { alert, toast } = useAlert();
+  const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
+  const estadoEdicion = cupon ? estadoSolicitudActiva(solicitudesEdicion, "cupones", cupon.registroId) : null;
   const [loading, setLoading] = useState(false);
 
   if (!cupon) return null;
@@ -125,16 +134,37 @@ export function DetalleCuponModal({
         </div>
 
         <div className="flex flex-wrap gap-2 justify-end pt-2">
-          <Button variant="outline" onClick={() => { onEditar(cupon); onClose(); }}>
-            <Pencil size={14} />
-            Editar
-          </Button>
-          {activo ? (
-            <Button variant="outline" onClick={handleDesactivar} loading={loading}>
-              <Ban size={14} />
-              Desactivar
+          {estadoEdicion === "Pendiente" ? (
+            <Button variant="outline" disabled>
+              <Pencil size={14} />
+              Solicitud enviada
             </Button>
           ) : (
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (puedeEditar || estadoEdicion === "Aprobada") {
+                  onEditar(cupon);
+                } else {
+                  onSolicitarEdicion?.(cupon);
+                }
+                onClose();
+              }}
+              style={estadoEdicion === "Aprobada" && !puedeEditar ? { color: "var(--success-600)", borderColor: "var(--success-600)" } : undefined}
+            >
+              <Pencil size={14} />
+              {puedeEditar || estadoEdicion === "Aprobada" ? "Editar" : "Solicitar edición"}
+            </Button>
+          )}
+          {activo ? (
+            puedeEliminar && (
+              <Button variant="outline" onClick={handleDesactivar} loading={loading}>
+                <Ban size={14} />
+                Desactivar
+              </Button>
+            )
+          ) : (
+            puedeEliminar &&
             onReactivar && (
               <Button variant="outline" onClick={handleReactivar} loading={loading}>
                 <CheckCircle size={14} />
@@ -142,7 +172,7 @@ export function DetalleCuponModal({
               </Button>
             )
           )}
-          {isAdmin && onEliminarPermanente && (
+          {isAdmin && puedeEliminar && onEliminarPermanente && (
             <Button variant="outline" onClick={handleEliminarPermanente} loading={loading}>
               <Trash2 size={14} />
               Eliminar
