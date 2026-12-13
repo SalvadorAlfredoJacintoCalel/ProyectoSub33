@@ -3,6 +3,7 @@ import { ClipboardList, Eye, Printer, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { useDataChanged } from "@/hooks/useDataChanged";
+import { usePermisos } from "@/hooks/usePermisos";
 import { vehiculosService } from "@/services/vehiculosService";
 import { formatFechaCorta } from "@/app/pages/Inventario/components/format";
 import type { AsignacionMantenimiento, EstadoAsignacion } from "@/types/vehiculos";
@@ -29,6 +30,7 @@ function hora(iso?: string | null): string {
 }
 
 export function AsignacionesTab({ onVerMantenimiento, onRegistrar, onVerDetalle, onImprimir }: Props) {
+  const { isAdmin } = usePermisos();
   const [items, setItems] = useState<AsignacionMantenimiento[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -127,12 +129,12 @@ export function AsignacionesTab({ onVerMantenimiento, onRegistrar, onVerDetalle,
             <Button size="sm" variant="outline" onClick={() => onVerMantenimiento(a.vehiculoId, a.mantenimientoId!)}>
               Ver hoja
             </Button>
-          ) : (
+          ) : isAdmin ? (
             <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a.vehiculoId)}>
               <Wrench size={14} />
               Registrar
             </Button>
-          )}
+          ) : null}
         </div>
       ),
     },

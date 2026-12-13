@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.DTOs.Vehiculos;
@@ -126,7 +127,7 @@ public class VehiculosController : ApiControllerBase
     public async Task<IActionResult> GetMantenimientos(int id, [FromQuery] bool incluirEliminados = false)
         => Respond(await _vehiculoService.GetMantenimientosAsync(id, incluirEliminados));
 
-    [HttpRequireRole("Administrador")]
+    [Authorize]
     [HttpGet("asignaciones-mantenimiento")]
     public async Task<IActionResult> GetAsignaciones()
         => Respond(await _vehiculoService.GetAsignacionesAsync());

@@ -620,25 +620,21 @@ export function VehiculosPage() {
         />
       ),
     },
-    ...(isAdmin
-      ? [
-          {
-            id: "asignaciones",
-            label: "Asignaciones",
-            icon: <ClipboardList size={16} />,
-            content: (
-              <AsignacionesTab
-                onVerMantenimiento={(vehiculoId, mantenimientoId) =>
-                  void verMantenimientoAsignacion(vehiculoId, mantenimientoId)
-                }
-                onRegistrar={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
-                onVerDetalle={(a) => setDetalleAsignacion(a)}
-                onImprimir={(a) => setPrintAsignacion(a)}
-              />
-            ),
-          },
-        ]
-      : []),
+    {
+      id: "asignaciones",
+      label: "Asignaciones",
+      icon: <ClipboardList size={16} />,
+      content: (
+        <AsignacionesTab
+          onVerMantenimiento={(vehiculoId, mantenimientoId) =>
+            void verMantenimientoAsignacion(vehiculoId, mantenimientoId)
+          }
+          onRegistrar={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
+          onVerDetalle={(a) => setDetalleAsignacion(a)}
+          onImprimir={(a) => setPrintAsignacion(a)}
+        />
+      ),
+    },
   ];
 
   return (

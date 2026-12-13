@@ -273,10 +273,7 @@ namespace Backend_Sub33.Controllers
         [Authorize]
         [HttpGet("asignaciones")]
         public async Task<IActionResult> ListarAsignaciones()
-        {
-            if (!EsAdministrador()) return Forbid();
-            return Ok(await _emergenciaService.ListarAsignacionesAsync());
-        }
+            => Ok(await _emergenciaService.ListarAsignacionesAsync());
 
         [Authorize]
         [HttpGet("asignaciones/mias")]

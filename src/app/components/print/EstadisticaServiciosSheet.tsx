@@ -54,7 +54,8 @@ export function EstadisticaServiciosSheet({
       <style>{`
         .estadistica-servicios { border-collapse: collapse; width: 100%; table-layout: fixed; font-family: Arial, Helvetica, sans-serif; font-size: 12px; line-height: 1.4; color: #000; }
         .estadistica-servicios th, .estadistica-servicios td { border: 1px solid #333; padding: 3px 6px; vertical-align: middle; word-break: break-word; overflow-wrap: anywhere; }
-        .estadistica-servicios thead { display: table-header-group; }
+        .estadistica-servicios thead { display: table-header-group; background-color: #e5e7eb; color: #111827; }
+        .estadistica-servicios thead th { background-color: #e5e7eb !important; color: #111827 !important; }
         .estadistica-servicios tr { page-break-inside: avoid; break-inside: avoid; }
         ${buildPageCss(size, orientation)}
       `}</style>
@@ -94,14 +95,16 @@ export function EstadisticaServiciosSheet({
 
         <table className="estadistica-servicios" style={{ marginTop: 10 }}>
           <thead>
-            <tr style={{ background: "#d9d9d9" }}>
-              <th style={{ width: 40, textTransform: "uppercase" }}>No.</th>
-              <th style={{ textTransform: "uppercase" }}>Tipo de servicios</th>
+            <tr style={{ backgroundColor: "#e5e7eb", color: "#111827" }}>
+              <th style={{ width: 40, backgroundColor: "#e5e7eb", color: "#111827", textTransform: "uppercase" }}>No.</th>
+              <th style={{ backgroundColor: "#e5e7eb", color: "#111827", textTransform: "uppercase" }}>Tipo de servicios</th>
               {meses.map((m) => (
                 <th
                   key={m.key}
                   style={{
                     width: anchoMes,
+                    backgroundColor: "#e5e7eb",
+                    color: "#111827",
                     textTransform: "uppercase",
                     whiteSpace: abreviarMeses ? "nowrap" : "normal",
                   }}

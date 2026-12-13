@@ -23,7 +23,7 @@ import { ReportesPage } from "@/app/pages/Reportes/ReportesPage";
 import { DonacionesPage } from "@/app/pages/Donaciones/DonacionesPage";
 import { SeguridadPage } from "@/app/pages/Seguridad/SeguridadPage";
 import {
-  X, ChevronLeft, ChevronRight, Zap, Truck, Package,
+  X, ChevronLeft, ChevronRight, Zap, Truck, Wallet,
   Bell, LogOut, ChevronDown, Home, BarChart2,
   Camera, UserCircle, Moon, Sun, Menu, ClipboardList,
 } from "lucide-react";
@@ -51,7 +51,9 @@ import { AlertProvider } from "@/app/components/ui/AlertContext";
 import { subirFoto } from "@/services/authService";
 import { dashboardService } from "@/services/dashboardService";
 import { apiClient } from "@/services/api/client";
+import { vehiculosService } from "@/services/vehiculosService";
 import type { AsignacionEmergencia } from "@/services/emergenciaService";
+import type { AsignacionMantenimiento } from "@/types/vehiculos";
 import type { DashboardResumen } from "@/types/dashboard";
 
 // ─── Theme colors (light mode only) ──────────────────────────────────────────
@@ -216,6 +218,7 @@ function AppContent() {
 
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [asignacionesTarea, setAsignacionesTarea] = useState<AsignacionEmergencia[]>([]);
+  const [asignacionesMantenimiento, setAsignacionesMantenimiento] = useState<AsignacionMantenimiento[]>([]);
   const { toast } = useAlert();
 
   const handleIdleLogout = useCallback(() => {
@@ -258,7 +261,7 @@ function AppContent() {
   });
 
   const tareasEmergencia = asignacionesTarea;
-  const tareasMantenimiento = alerts.filter((a) => a.kind === "mantenimiento-asignado");
+  const tareasMantenimiento = asignacionesMantenimiento.filter((tarea) => !tarea.mantenimientoId);
   const totalTareasAsignadas = tareasEmergencia.length + tareasMantenimiento.length;
 
   function acceptAlert(a: AlertItem) {
@@ -341,9 +344,18 @@ function AppContent() {
   useEffect(() => {
     if (!loggedIn || activeNav !== "bienvenida") return;
     let cancelled = false;
-    apiClient.get<AsignacionEmergencia[]>("/emergencias/asignaciones/mias")
-      .then((data) => { if (!cancelled) setAsignacionesTarea(Array.isArray(data) ? data : []); })
-      .catch(() => { if (!cancelled) setAsignacionesTarea([]); });
+    Promise.all([
+      apiClient
+        .get<AsignacionEmergencia[]>("/emergencias/asignaciones")
+        .catch(() => [] as AsignacionEmergencia[]),
+      vehiculosService
+        .getAsignaciones()
+        .catch(() => [] as AsignacionMantenimiento[]),
+    ]).then(([emergencias, mantenimientos]) => {
+      if (cancelled) return;
+      setAsignacionesTarea(Array.isArray(emergencias) ? emergencias : []);
+      setAsignacionesMantenimiento(Array.isArray(mantenimientos) ? mantenimientos : []);
+    });
     return () => { cancelled = true; };
   }, [loggedIn, activeNav]);
 
@@ -741,15 +753,15 @@ function AppContent() {
             <div className="px-4 py-6 sm:px-8 sm:py-8 lg:px-12 flex flex-col gap-8">
 
               {/* Quick actions */}
-              {(puedeVerModulo("emergencias") || puedeVerModulo("inventario") || puedeVerModulo("vehiculos")) && (
+              {(puedeVerModulo("emergencias") || puedeVerModulo("finanzas") || puedeVerModulo("vehiculos")) && (
                 <div>
                   <h2 className="font-bold text-[11px] tracking-widest uppercase mb-4" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>Acciones Rápidas</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     {puedeVerModulo("emergencias") && (
                       <div className="animate-slide-up-stagger stagger-1"><QuickCard Icon={Zap}     label="Registrar Servicio"   sub="Nuevo reporte de emergencia"     onClick={() => setActiveNav("emergencias")} /></div>
                     )}
-                    {puedeVerModulo("inventario") && (
-                      <div className="animate-slide-up-stagger stagger-2"><QuickCard Icon={Package} label="Consultar Inventario"  sub="Equipos, insumos y medicamentos" onClick={() => setActiveNav("inventario")}  /></div>
+                    {puedeVerModulo("finanzas") && (
+                      <div className="animate-slide-up-stagger stagger-2"><QuickCard Icon={Wallet}  label="Finanzas"             sub="Ingresos, gastos y balance"       onClick={() => setActiveNav("finanzas")}    /></div>
                     )}
                     {puedeVerModulo("vehiculos") && (
                       <div className="animate-slide-up-stagger stagger-3"><QuickCard Icon={Truck}   label="Ver Vehículos"         sub="Estado de flota y combustible"   onClick={() => setActiveNav("vehiculos")}   /></div>
@@ -761,35 +773,46 @@ function AppContent() {
               <div>
                 <div className="flex items-center justify-between gap-3 mb-4">
                   <h2 className="font-bold text-[11px] tracking-widest uppercase" style={{ fontFamily: "Inter, sans-serif", color: C.textMuted }}>
-                    Mis tareas asignadas
+                    Asignaciones vigentes
                   </h2>
                   <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: totalTareasAsignadas > 0 ? C.redLight : C.hoverBg, color: totalTareasAsignadas > 0 ? C.red : C.textMuted }}>
-                    {totalTareasAsignadas} aviso{totalTareasAsignadas === 1 ? "" : "s"}
+                    {totalTareasAsignadas} asignacion{totalTareasAsignadas === 1 ? "" : "es"}
                   </span>
                 </div>
 
                 {totalTareasAsignadas === 0 ? (
                   <div className="rounded-2xl px-5 py-6 text-center" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
-                    <p className="text-[13px] font-semibold" style={{ color: C.textSecond }}>No tienes avisos asignados.</p>
-                    <p className="text-[11px] mt-1" style={{ color: C.textMuted }}>Los avisos de servicios y mantenimiento aparecerán aquí.</p>
+                    <p className="text-[13px] font-semibold" style={{ color: C.textSecond }}>No hay asignaciones vigentes.</p>
+                    <p className="text-[11px] mt-1" style={{ color: C.textMuted }}>Las asignaciones de servicios y mantenimiento aparecerán aquí.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     {tareasMantenimiento.map((tarea) => (
-                      <div key={tarea.id} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
+                      <div key={`mantenimiento-${tarea.asignacionId}`} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>{tarea.title}</p>
+                            <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>{tarea.unidad}</p>
                             <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.textMuted }}>Vehículos · Mantenimiento</p>
                           </div>
                           <Truck style={{ width: 18, height: 18, color: C.textMuted }} />
                         </div>
-                        <div className="grid grid-cols-2 gap-2 text-[12px]">
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Rol:</span> Piloto / Camillero</p>
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Tipo:</span> Mantenimiento</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Piloto:</span> {tarea.pilotoNombre ?? "-"}</p>
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Tipo:</span> {tarea.tipoServicio}</p>
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Fecha:</span> {tarea.fechaProgramada.slice(0, 10)}</p>
+                          <p style={{ color: C.textSecond }}><span className="font-bold">Estado:</span> {tarea.estado}</p>
                         </div>
-                        <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.body}</p>
-                        <button type="button" onClick={() => setActiveNav("vehiculos")} className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white" style={{ background: C.red }}>
+                        {tarea.observaciones && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.observaciones}</p>}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!puedeVerModulo("vehiculos")) return;
+                            requestOpenDraft("vehiculos", "asignaciones");
+                            setActiveNav("vehiculos");
+                          }}
+                          className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                          style={{ background: C.red }}
+                        >
                           Ir a Vehículos
                         </button>
                       </div>

@@ -687,12 +687,6 @@ public class VehiculoService : IVehiculoService
 
     public async Task<ServiceResult<List<AsignacionMantenimientoDto>>> GetAsignacionesAsync()
     {
-        if (!_currentUser.EsAdmin)
-        {
-            return ServiceResult<List<AsignacionMantenimientoDto>>.Forbidden(
-                "Solo un administrador puede consultar el control de asignaciones.");
-        }
-
         try
         {
             using var connection = AbrirConexion();

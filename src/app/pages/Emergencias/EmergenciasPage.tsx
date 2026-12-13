@@ -1087,14 +1087,12 @@ export function EmergenciasPage() {
 
   const cargarAsignaciones = useCallback(async () => {
     try {
-      const data = isAdmin
-        ? await emergenciaService.getAsignaciones()
-        : await emergenciaService.getMisAsignaciones();
+      const data = await emergenciaService.getAsignaciones();
       setAsignaciones(Array.isArray(data) ? data : []);
     } catch {
       setAsignaciones([]);
     }
-  }, [isAdmin]);
+  }, []);
 
   useEffect(() => {
     const pendingKey = consumeDraftOpenRequest("emergencias");
@@ -1585,9 +1583,9 @@ export function EmergenciasPage() {
             <div className="flex items-center justify-between gap-3 mb-4">
               <div>
                 <h2 className="font-extrabold text-[18px]" style={{ color: "var(--text-1)", fontFamily: "Manrope, sans-serif" }}>
-                  {isAdmin ? "Servicios asignados" : "Mis avisos de servicio"}
+                  Servicios asignados
                 </h2>
-                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Avisos de servicio asignados.</p>
+                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Avisos de servicio asignados a la estación.</p>
               </div>
               <Badge variant="warning">{asignaciones.length}</Badge>
             </div>
