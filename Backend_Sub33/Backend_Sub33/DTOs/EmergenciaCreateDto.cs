@@ -29,6 +29,7 @@ public class EmergenciaCreateDto
     public Guid? FormuladoPorId { get; set; }
     public string? CreadoPorNombre { get; set; }
     public string? Resumen { get; set; }
+    public int? AsignacionId { get; set; }
     public List<string> TiposAsistencia { get; set; } = new();
     public List<PersonalAsignadoDto> PersonalAsignado { get; set; } = new();
     public SignosVitalesDto? SignosVitales { get; set; }

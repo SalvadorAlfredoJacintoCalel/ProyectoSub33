@@ -61,6 +61,7 @@ export function RegistroActivoDonacionForm({
   submitLabel = "Registrar activo",
   cancelLabel = "Cancelar",
   showSubmit = true,
+  allowOrigenChange = false,
   children,
 }: {
   mode?: OrigenRecepcion;
@@ -74,6 +75,7 @@ export function RegistroActivoDonacionForm({
   submitLabel?: string;
   cancelLabel?: string;
   showSubmit?: boolean;
+  allowOrigenChange?: boolean;
   children?: ReactNode;
 }) {
   const [internal, setInternal] = useState<RegistroActivoDonacionValue>(() => ({
@@ -84,11 +86,13 @@ export function RegistroActivoDonacionForm({
   }));
   const [errors, setErrors] = useState<FormErrors>({});
   const form = value ?? internal;
-  const esCivil = mode === "Civil";
+  const esCivil = form.origenRecepcion === "Civil";
 
   const total = useMemo(
-    () => Math.max(0, Number(form.cantidad) || 0) * Math.max(0, Number(form.valorUnitario) || 0),
-    [form.cantidad, form.valorUnitario]
+    () => esCivil
+      ? Math.max(0, Number(form.cantidad) || 0)
+      : Math.max(0, Number(form.cantidad) || 0) * Math.max(0, Number(form.valorUnitario) || 0),
+    [esCivil, form.cantidad, form.valorUnitario]
   );
 
   function setField<K extends keyof RegistroActivoDonacionValue>(key: K, next: RegistroActivoDonacionValue[K]) {
@@ -126,7 +130,7 @@ export function RegistroActivoDonacionForm({
       descripcion: form.descripcion.trim(),
       cantidad: Number(form.cantidad) || 1,
       valorUnitario: esCivil ? 0 : Number(form.valorUnitario) || 0,
-      origenRecepcion: mode,
+      origenRecepcion: form.origenRecepcion,
       donante: form.donante.trim(),
       telefono: form.telefono.trim(),
       noRecibo: form.noRecibo.trim(),
@@ -140,6 +144,24 @@ export function RegistroActivoDonacionForm({
   return (
     <div className="flex flex-col gap-4">
       {children}
+
+      {allowOrigenChange && (
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Origen *
+          </label>
+          <select
+            value={form.origenRecepcion}
+            onChange={(e) => setField("origenRecepcion", e.target.value as OrigenRecepcion)}
+            className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+            style={{ borderColor: "var(--border)", color: "var(--text-1)", background: "var(--bg-input)" }}
+            title="Origen de la adquisición"
+          >
+            <option value="Central">Central</option>
+            <option value="Civil">Civil</option>
+          </select>
+        </div>
+      )}
 
       {esCivil ? (
         <>

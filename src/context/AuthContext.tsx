@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
 import { getMisModulos, getMisPermisos, ApiError } from "@/services/seguridadService";
 import { logout as authLogout, refresh as authRefresh } from "@/services/authService";
-import { tokenStore } from "@/services/auth/tokenStore";
+import { AUTH_TOKEN_CHANGED_EVENT, tokenStore } from "@/services/auth/tokenStore";
 import { normalizeRole, type UserRole } from "@/constants/roles";
 import { setDraftScope } from "@/services/drafts/draftRegistry";
 
@@ -24,6 +24,8 @@ interface AuthContextValue {
   modulos: string[];
   permisos: string[];
   loggedIn: boolean;
+  authLoading: boolean;
+  token: string | null;
   login: (token: string, userData: UserData) => void;
   logout: () => void;
 }
@@ -87,6 +89,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return false;
     }
   });
+  const [token, setToken] = useState<string | null>(() => tokenStore.get());
+  const [authLoading, setAuthLoading] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.USER) !== null;
+    } catch {
+      return false;
+    }
+  });
 
   const logout = useCallback(() => {
     void authLogout();
@@ -97,6 +107,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(STORAGE_KEYS.PERMISOS);
     setUser(null);
     setLoggedIn(false);
+    setToken(null);
+    setAuthLoading(false);
     setRoleState("voluntario");
     setModulos([]);
     setPermisos([]);
@@ -148,6 +160,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("auth:unauthorized", handler);
   }, [logout]);
 
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ token?: string | null }>).detail;
+      setToken(detail?.token ?? tokenStore.get());
+    };
+    window.addEventListener(AUTH_TOKEN_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, handler);
+  }, []);
+
   const login = useCallback(
     (token: string, userData: UserData) => {
       tokenStore.set(token);
@@ -159,6 +180,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(nextUser);
       setRoleState(resolvedRole);
       setLoggedIn(true);
+      setToken(token);
+      setAuthLoading(false);
       setDraftScope(nextUser.username ?? null);
       void loadPermisosYModulos();
     },
@@ -173,15 +196,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const restaurar = async () => {
       const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
-      if (!storedUser) return;
+      if (!storedUser) {
+        if (activo) setAuthLoading(false);
+        return;
+      }
 
-      const resultado = await authRefresh();
-      if (!activo) return;
+      try {
+        const resultado = await authRefresh();
+        if (!activo) return;
 
-      if (resultado.success && resultado.token) {
-        login(resultado.token, resultado.user);
-      } else {
-        logout();
+        if (resultado.success && resultado.token) {
+          login(resultado.token, resultado.user);
+        } else {
+          logout();
+        }
+      } finally {
+        if (activo) setAuthLoading(false);
       }
     };
 
@@ -193,7 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [login, logout]);
 
   return (
-    <AuthContext.Provider value={{ user, role, modulos, permisos, loggedIn, login, logout }}>
+    <AuthContext.Provider value={{ user, role, modulos, permisos, loggedIn, authLoading, token, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -165,7 +165,7 @@ function QuickCard({ Icon, label, sub, onClick }: { Icon: ElementType; label: st
 // ─── Inner App Content ──────────────────────────────────────────────────────────
 
 function AppContent() {
-  const { loggedIn, user, role, role: userRole, login, logout } = useAuth();
+  const { loggedIn, user, role, role: userRole, authLoading, token, login, logout } = useAuth();
   const permisos = usePermisos();
   const { isDrawerOpen, isModalOpen } = useLayout();
   const [darkMode, setDarkMode] = useState(() => {
@@ -226,9 +226,10 @@ function AppContent() {
     logout();
   }, [toast, logout]);
 
-  useIdleLogout(handleIdleLogout, loggedIn);
+  useIdleLogout(handleIdleLogout, loggedIn && !authLoading);
 
   const refreshAlerts = useCallback(async () => {
+    if (authLoading || !token || !user) return;
     try {
       const all = await fetchAlerts(user?.username ?? null, esAdministrador);
       setSolicitudesPendientes(all.filter((a) => a.kind === "solicitud-edicion").length);
@@ -246,15 +247,16 @@ function AppContent() {
     } catch {
       /* noop */
     }
-  }, [user?.username, toast, esAdministrador]);
+  }, [user, authLoading, token, toast, esAdministrador]);
 
   useEffect(() => {
+    if (authLoading || !token || !user) return;
     void refreshAlerts();
-  }, [refreshAlerts]);
+  }, [authLoading, token, user, refreshAlerts]);
 
   useEffect(() => {
-    if (notifOpen) void refreshAlerts();
-  }, [notifOpen, refreshAlerts]);
+    if (notifOpen && !authLoading && token && user) void refreshAlerts();
+  }, [notifOpen, authLoading, token, user, refreshAlerts]);
 
   useDataChanged(["notificaciones", "solicitudes"], () => {
     void refreshAlerts();
@@ -263,6 +265,24 @@ function AppContent() {
   const tareasEmergencia = asignacionesTarea;
   const tareasMantenimiento = asignacionesMantenimiento.filter((tarea) => !tarea.mantenimientoId);
   const totalTareasAsignadas = tareasEmergencia.length + tareasMantenimiento.length;
+
+  function esAsignacionEmergenciaPropia(tarea: AsignacionEmergencia): boolean {
+    if (esAdministrador) return true;
+    const personalId = user?.personalId;
+    if (personalId && (tarea.pilotoPersonalId === personalId || tarea.camilleroPersonalId === personalId)) {
+      return true;
+    }
+    const nombre = user?.name?.trim().toLowerCase();
+    return !!nombre && [tarea.pilotoNombre, tarea.camilleroNombre].some(
+      (n) => n?.trim().toLowerCase() === nombre
+    );
+  }
+
+  function esAsignacionMantenimientoPropia(tarea: AsignacionMantenimiento): boolean {
+    if (esAdministrador) return true;
+    const nombre = user?.name?.trim().toLowerCase();
+    return !!nombre && tarea.pilotoNombre?.trim().toLowerCase() === nombre;
+  }
 
   function acceptAlert(a: AlertItem) {
     if (a.kind === "solicitud-edicion") {
@@ -342,7 +362,7 @@ function AppContent() {
   }, [user]);
 
   useEffect(() => {
-    if (!loggedIn || activeNav !== "bienvenida") return;
+    if (!loggedIn || authLoading || !token || !user || activeNav !== "bienvenida") return;
     let cancelled = false;
     Promise.all([
       apiClient
@@ -357,11 +377,11 @@ function AppContent() {
       setAsignacionesMantenimiento(Array.isArray(mantenimientos) ? mantenimientos : []);
     });
     return () => { cancelled = true; };
-  }, [loggedIn, activeNav]);
+  }, [loggedIn, authLoading, token, user, activeNav]);
 
   // Cargar el resumen general del dashboard (visible para todos los usuarios)
   useEffect(() => {
-    if (activeNav !== "analytics") return;
+    if (activeNav !== "analytics" || authLoading || !token || !user) return;
     let cancelled = false;
     setDashboardLoading(true);
     dashboardService
@@ -370,7 +390,7 @@ function AppContent() {
       .catch(() => { if (!cancelled) setDashboard(null); })
       .finally(() => { if (!cancelled) setDashboardLoading(false); });
     return () => { cancelled = true; };
-  }, [activeNav]);
+  }, [activeNav, authLoading, token, user]);
 
   useDataChanged(
     ["emergencias", "vehiculos", "donaciones", "finanzas", "inventario", "personal"],
@@ -803,18 +823,26 @@ function AppContent() {
                           <p style={{ color: C.textSecond }}><span className="font-bold">Estado:</span> {tarea.estado}</p>
                         </div>
                         {tarea.observaciones && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.observaciones}</p>}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!puedeVerModulo("vehiculos")) return;
-                            requestOpenDraft("vehiculos", "asignaciones");
-                            setActiveNav("vehiculos");
-                          }}
-                          className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
-                          style={{ background: C.red }}
-                        >
-                          Ir a Vehículos
-                        </button>
+                        {esAsignacionMantenimientoPropia(tarea) && puedeVerModulo("vehiculos") ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              requestOpenDraft("vehiculos", "asignaciones");
+                              setActiveNav("vehiculos");
+                            }}
+                            className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                            style={{ background: C.red }}
+                          >
+                            Ir a Vehículos
+                          </button>
+                        ) : (
+                          <span
+                            className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
+                            style={{ background: C.hoverBg, color: C.textMuted }}
+                          >
+                            Solo lectura
+                          </span>
+                        )}
                       </div>
                     ))}
 
@@ -832,18 +860,26 @@ function AppContent() {
                           <p style={{ color: C.textSecond }}><span className="font-bold">Camillero:</span> {tarea.camilleroNombre ?? "-"}</p>
                         </div>
                         {tarea.descripcion && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.descripcion}</p>}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!puedeVerModulo("emergencias")) return;
-                            requestOpenDraft("emergencias", `asignacion.open.${tarea.id}`);
-                            setActiveNav("emergencias");
-                          }}
-                          className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
-                          style={{ background: C.red }}
-                        >
-                          Abrir servicio
-                        </button>
+                        {esAsignacionEmergenciaPropia(tarea) && puedeVerModulo("emergencias") ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              requestOpenDraft("emergencias", `asignacion.open.${tarea.id}`);
+                              setActiveNav("emergencias");
+                            }}
+                            className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                            style={{ background: C.red }}
+                          >
+                            Abrir servicio
+                          </button>
+                        ) : (
+                          <span
+                            className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
+                            style={{ background: C.hoverBg, color: C.textMuted }}
+                          >
+                            Solo lectura
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>

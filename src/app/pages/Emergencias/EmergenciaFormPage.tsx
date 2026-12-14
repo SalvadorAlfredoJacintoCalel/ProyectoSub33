@@ -183,6 +183,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
   const [kilometrajeRecorrido, setKilometrajeRecorrido] = useState("");
   const [vehiculoAnexo, setVehiculoAnexo] = useState<Vehiculo | null>(null);
   const [personalSeleccionado, setPersonalSeleccionado] = useState<PersonalSel[]>([]);
+  const [personalBloqueado, setPersonalBloqueado] = useState(() => Boolean(initialAssignment) && !isEdit);
   const [personalParaAgregar, setPersonalParaAgregar] = useState("");
   const [resumen, setResumen] = useState("");
   const [fecha, setFecha] = useState(() => guatemalaTodayISO());
@@ -420,7 +421,14 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
               rolServicioId: initialAssignment.camilleroRolServicioId ?? null,
             },
           ]);
+          setPersonalBloqueado(true);
           setErrors((prev) => ({ ...prev, vehiculoId: false, personalAsignado: false }));
+          vehiculosService
+            .getVehiculoById(initialAssignment.vehiculoId)
+            .then((v) => {
+              if (mounted && v) setVehiculoAnexo(v);
+            })
+            .catch(() => undefined);
         }
 
       if (isEdit && serviceId) {
@@ -607,6 +615,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
   }, [tipoEmergenciaId, catalogos.tiposEmergencia, tipoEmergenciaTexto]);
 
   function togglePersonal(personalId: string, nombre: string) {
+    if (personalBloqueado) return;
     setPersonalSeleccionado((prev) => {
       const existe = prev.find((p) => p.personalId === personalId);
       if (existe) return prev.filter((p) => p.personalId !== personalId);
@@ -618,6 +627,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
   }
 
   function setRolPersonal(personalId: string, rolServicioId: number | null) {
+    if (personalBloqueado) return;
     setPersonalSeleccionado((prev) =>
       prev.map((p) => (p.personalId === personalId ? { ...p, rolServicioId } : p))
     );
@@ -927,6 +937,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
           horaToma,
         },
         resumen: resumen || undefined,
+        asignacionId: !isEdit ? initialAssignment?.asignacionId : undefined,
         insumosUtilizados: insumos
           .filter((i) => i.insumoId > 0 && i.cantidad > 0)
           .map((i) => ({ insumoId: i.insumoId, cantidad: i.cantidad })),
@@ -1016,7 +1027,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <button
-              onClick={onClose}
+              onClick={handleCancel}
               style={{
                 background: "transparent",
                 border: "none",
@@ -1044,7 +1055,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
             </h1>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleCancel}
             style={{
               background: "transparent",
               border: "none",
@@ -1661,18 +1672,28 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                 <select
                   value={vehiculoId}
                   onChange={(e) => {
+                    if (personalBloqueado) return;
                     setVehiculoId(e.target.value);
                     setErrors((prev) => ({ ...prev, vehiculoId: false }));
                   }}
+                  disabled={personalBloqueado}
                   style={{
                     ...selectBase,
-                    paddingRight: 32,
+                    paddingRight: personalBloqueado ? 12 : 32,
                     ...errorField(errors.vehiculoId),
+                    ...(personalBloqueado
+                      ? {
+                          color: "var(--text-3)",
+                          background: "var(--bg-hover)",
+                          cursor: "not-allowed",
+                          opacity: 0.8,
+                        }
+                      : {}),
                   }}
                   className={errorClass(errors.vehiculoId)}
                   aria-invalid={errors.vehiculoId || undefined}
                 >
-                  <option value="">Seleccionar unidad…</option>
+                  <option value="">Seleccionar unidad...</option>
                   {vehiculosOpciones.map((v) => {
                     const noDisponible =
                       vehiculoAnexo?.vehiculoId === v.vehiculoId &&
@@ -1684,18 +1705,20 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                     );
                   })}
                 </select>
-                <ChevronDown
-                  style={{
-                    position: "absolute",
-                    right: 10,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    width: 14,
-                    height: 14,
-                    color: "var(--text-3)",
-                    pointerEvents: "none",
-                  }}
-                />
+                {!personalBloqueado && (
+                  <ChevronDown
+                    style={{
+                      position: "absolute",
+                      right: 10,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      width: 14,
+                      height: 14,
+                      color: "var(--text-3)",
+                      pointerEvents: "none",
+                    }}
+                  />
+                )}
               </div>
             </div>
             {vehiculoSeleccionado && usosHoy >= 2 && (
@@ -1730,7 +1753,8 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
               <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 6 }}>
                 Personal <span style={{ color: "var(--red)", marginLeft: 4 }}>*</span>
               </label>
-                            <div style={{ position: "relative", marginBottom: 8 }}>
+              {!personalBloqueado && (
+                <div style={{ position: "relative", marginBottom: 8 }}>
                 <select
                   value={personalParaAgregar}
                   onChange={(e) => {
@@ -1746,7 +1770,9 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                   aria-invalid={errors.personalAsignado || undefined}
                 >
                   <option value="">
-                    {personalDisponibleParaAgregar.length === 0 ? "No hay mas personal disponible" : "Agregar personal..."}
+                    {personalDisponibleParaAgregar.length === 0
+                      ? "No hay mas personal disponible"
+                      : "Agregar personal..."}
                   </option>
                   {personalDisponibleParaAgregar.map((p) => (
                     <option key={p.personalId} value={p.personalId}>{p.nombreCompleto}</option>
@@ -1764,7 +1790,8 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                     pointerEvents: "none",
                   }}
                 />
-              </div>
+                </div>
+              )}
               {personalSeleccionado.length === 0 ? (
                 <p style={{ color: "var(--text-2)", fontSize: 12, margin: "8px 0" }}>Sin personal asignado</p>
               ) : (
@@ -1779,12 +1806,24 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                         padding: "6px 10px",
                         borderRadius: 8,
                         border: "1px solid var(--border)",
-                        background: "var(--bg-input)",
+                        background: personalBloqueado ? "var(--bg-hover)" : "var(--bg-input)",
                       }}
                     >
-                      <span style={{ flex: 1, fontSize: 13, fontWeight: 500, color: "var(--text-1)" }}>
+                      <span
+                        style={{
+                          flex: 1,
+                          fontSize: 13,
+                          fontWeight: personalBloqueado ? 400 : 500,
+                          color: personalBloqueado ? "var(--text-3)" : "var(--text-1)",
+                        }}
+                      >
                         {p.nombre}
+                        {personalBloqueado
+                          ? ` - ${catalogos.rolesServicio.find((r) => r.id === p.rolServicioId)?.nombre ?? "Sin rol"}`
+                          : ""}
                       </span>
+                      {!personalBloqueado && (
+                        <>
                       <div style={{ position: "relative", width: 170 }}>
                         <select
                           value={p.rolServicioId ?? ""}
@@ -1829,6 +1868,8 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                       >
                         <X size={14} />
                       </button>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>

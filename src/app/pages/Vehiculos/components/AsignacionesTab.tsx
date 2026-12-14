@@ -53,6 +53,8 @@ export function AsignacionesTab({ onVerMantenimiento, onRegistrar, onVerDetalle,
     void recargar();
   });
 
+  if (!isAdmin) return null;
+
   const columns: DataTableColumn<AsignacionMantenimiento>[] = [
     {
       key: "unidad",

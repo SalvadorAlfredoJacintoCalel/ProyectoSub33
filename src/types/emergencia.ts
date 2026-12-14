@@ -128,6 +128,7 @@ export interface EmergenciaCreate {
   formuladoPorId?: string | null;
   creadoPorNombre?: string;
   resumen?: string;
+  asignacionId?: number;
   tiposAsistencia: string[];
   personalAsignado: PersonalAsignado[];
   signosVitales?: SignosVitales;

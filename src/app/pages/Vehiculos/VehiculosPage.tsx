@@ -135,6 +135,10 @@ export function VehiculosPage() {
         toast.info("Abre el vehículo correspondiente para retomar este borrador.");
       }
       if (key === "asignaciones") {
+        if (!isAdmin) {
+          toast.warning("Solo los administradores pueden ver las asignaciones.");
+          return;
+        }
         setActiveTab("asignaciones");
         return;
       }
@@ -146,7 +150,7 @@ export function VehiculosPage() {
         }
       }
     },
-    [vehiculos, stats, toast]
+    [vehiculos, stats, toast, isAdmin]
   );
 
   useEffect(() => {
@@ -620,7 +624,7 @@ export function VehiculosPage() {
         />
       ),
     },
-    {
+    ...(isAdmin ? [{
       id: "asignaciones",
       label: "Asignaciones",
       icon: <ClipboardList size={16} />,
@@ -634,7 +638,7 @@ export function VehiculosPage() {
           onImprimir={(a) => setPrintAsignacion(a)}
         />
       ),
-    },
+    }] : []),
   ];
 
   return (

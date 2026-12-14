@@ -32,9 +32,12 @@ const celda = (style?: CSSProperties): CSSProperties => ({
 const celdaHeader = (): CSSProperties =>
   celda({
     backgroundColor: "#e5e7eb",
+    backgroundImage: "none",
     color: "#111827",
     fontWeight: 700,
     textTransform: "uppercase",
+    WebkitPrintColorAdjust: "exact",
+    printColorAdjust: "exact",
   });
 
 function fechaImpresion(): string {
@@ -64,8 +67,8 @@ export function PrintSheet({
       <style>{`
         .excel-table { border-collapse: collapse; width: 100%; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.45; color: #000; table-layout: fixed; }
         .excel-table th, .excel-table td { border: 1px solid #333; padding: ${cellPadding}; vertical-align: middle; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
-        .excel-table thead { display: table-header-group; background-color: #e5e7eb; color: #111827; }
-        .excel-table thead th { background-color: #e5e7eb !important; color: #111827 !important; }
+        .excel-table thead { display: table-header-group; }
+        .excel-table thead th { background-color: #e5e7eb !important; color: #111827 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .excel-table tr { page-break-inside: avoid; break-inside: avoid; }
         .excel-table td, .excel-table th { page-break-inside: avoid; break-inside: avoid; }
         ${buildPageCss(size, orientation)}
@@ -101,8 +104,8 @@ export function PrintSheet({
         </div>
 
         <table className="excel-table" style={{ marginTop: "10px" }}>
-          <thead style={{ backgroundColor: "#e5e7eb", color: "#111827" }}>
-            <tr style={{ backgroundColor: "#e5e7eb", color: "#111827" }}>
+          <thead>
+            <tr>
               {columnas.map((c) => (
                 <th key={c} style={celdaHeader()}>{c}</th>
               ))}

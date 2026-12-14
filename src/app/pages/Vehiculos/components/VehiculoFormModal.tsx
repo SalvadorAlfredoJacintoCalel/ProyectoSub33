@@ -280,7 +280,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleCancel}
       size="xl"
       title={vehiculo ? "Editar vehículo" : "Nuevo vehículo"}
       description="Registra los datos de la unidad y su origen."

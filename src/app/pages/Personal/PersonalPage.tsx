@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Plus, Search, Users, UserCheck, UserX, ChevronDown, Printer, Pencil, History, FileText, Info, AlertTriangle, Mail, RotateCcw } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { PersonalForm } from "@/app/pages/Personal/components/PersonalForm";
@@ -977,7 +977,7 @@ export function PersonalPage() {
       {/* ── Add / Edit Modal ───────────────────────────────────────────────────── */}
       <PersonalForm
         open={editModalOpen}
-        onClose={closeModal}
+        onClose={handleCancel}
         onCancel={handleCancel}
         editingId={editingId}
         form={form}

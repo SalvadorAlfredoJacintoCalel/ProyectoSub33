@@ -44,13 +44,10 @@ function downloadBlob(filename: string, blob: Blob): void {
 }
 
 function forceHeaderColors(clonedDoc: Document): void {
-  clonedDoc
-    .querySelectorAll<HTMLElement>("thead, thead tr, thead th, .rc-header-cell")
-    .forEach((element) => {
-      element.style.setProperty("background-color", "#e5e7eb", "important");
-      element.style.setProperty("background-image", "none", "important");
-      element.style.setProperty("color", "#111827", "important");
-    });
+  clonedDoc.querySelectorAll<HTMLElement>("thead th").forEach((element) => {
+    element.style.setProperty("background-color", "#e5e7eb", "important");
+    element.style.setProperty("color", "#111827", "important");
+  });
 }
 
 const num = (v: string | number | null | undefined): number => {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, RotateCcw, Lock } from "lucide-react";
+import logoIzquierdo from "@/imports/image-1.png";
+import logoDerecho from "@/imports/image-2.png";
 import { Button } from "@/app/components/ui/button";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
-import logoIzquierdo from "@/imports/image-1.png";
-import logoDerecho from "@/imports/image-2.png";
 import { PrintSheet } from "@/app/components/print/PrintSheet";
 import {
   EstadisticaServiciosSheet,
@@ -35,26 +35,57 @@ const MODULOS: { id: ModuloId; label: string }[] = [
   { id: "finanzas", label: "Finanzas" },
 ];
 
-const MESES_ABREV_PDF = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+interface Categoria { id: number; nombre: string }
 
-function abrevMesPdf(mes: EstadisticaMes, abreviar: boolean): string {
-  if (!abreviar) return mes.label.toUpperCase();
-  const idx = Number(mes.key.slice(5, 7)) - 1;
-  return MESES_ABREV_PDF[idx] ?? mes.label.slice(0, 3).toUpperCase();
+interface ImagenPdf {
+  dataUrl: string;
+  width: number;
+  height: number;
 }
 
-async function imgToDataUrl(src: string): Promise<string> {
-  const res = await fetch(src);
-  const blob = await res.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
+const MESES_ABREV = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+
+const FIRMAS_PDF = [
+  { nombre: "Oficial Osman Churunel", cargo: "DIRECTOR DE 33 COMPAÑÍA" },
+  { nombre: "Oficial Edgar Orlando Choguaj Juracan", cargo: "JEFE DE 33 COMPAÑÍA" },
+  { nombre: "Oficial Luis Alberto Yach Queche", cargo: "SECRETARIO DE 33 COMPAÑÍA" },
+  { nombre: "Oficial Romulo Domingo Barreeno Rosales", cargo: "TESORERO DE 33 COMPAÑÍA" },
+];
+
+async function cargarImagenPdf(src: string): Promise<ImagenPdf | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          resolve(null);
+          return;
+        }
+        const escala = Math.min(1, 600 / Math.max(width, height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * escala));
+        canvas.height = Math.max(1, Math.round(height * escala));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve({ dataUrl: canvas.toDataURL("image/png"), width, height });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
   });
 }
 
-interface Categoria { id: number; nombre: string }
+function etiquetaMesPdf(mes: EstadisticaMes, index: number, abreviar: boolean): string {
+  return abreviar ? MESES_ABREV[index] ?? mes.label.toUpperCase() : mes.label.toUpperCase();
+}
 
 const MESES_LABEL = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -422,108 +453,140 @@ export function ReportesPage() {
     setPdfGenerando(true);
     try {
       const { jsPDF } = await import("jspdf");
-      const [logoIzq, logoDer] = await Promise.all([
-        imgToDataUrl(logoIzquierdo),
-        imgToDataUrl(logoDerecho),
-      ]);
-
       const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" });
       const pageW = doc.internal.pageSize.getWidth();
-      const margin = 12;
-      const abreviar = meses.length > 4;
+      const pageH = doc.internal.pageSize.getHeight();
+      const margenX = 12;
+      const contentW = pageW - margenX * 2;
+      const nombreArchivo = `Estadistica_Servicios_Sub_33Cia_${anio.replace(/[^0-9A-Za-z-]/g, "_")}.pdf`;
 
-      // ── Encabezado ──
-      doc.addImage(logoIzq, "PNG", margin, margin - 4, 18, 18);
-      doc.addImage(logoDer, "PNG", pageW - margin - 18, margin - 4, 18, 18);
+      const [logoIzq, logoDer] = await Promise.all([
+        cargarImagenPdf(logoIzquierdo),
+        cargarImagenPdf(logoDerecho),
+      ]);
+
+      const logoSize = 15;
+      const agregarLogo = (imagen: ImagenPdf | null, x: number) => {
+        if (!imagen) return;
+        const escala = Math.min(logoSize / imagen.width, logoSize / imagen.height);
+        const w = imagen.width * escala;
+        const h = imagen.height * escala;
+        doc.addImage(imagen.dataUrl, "PNG", x + (logoSize - w) / 2, 10 + (logoSize - h) / 2, w, h);
+      };
+      agregarLogo(logoIzq, margenX);
+      agregarLogo(logoDer, pageW - margenX - logoSize);
+
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(13);
-      doc.text(`Estadística de servicios atendidos año ${anio},`, pageW / 2, margin + 2, { align: "center" });
-      doc.setFont("helvetica", "normal");
+      doc.setTextColor(0, 0, 0);
+      doc.setFontSize(11);
+      doc.text(`ESTADÍSTICA DE SERVICIOS ATENDIDOS AÑO ${anio},`, pageW / 2, 16, { align: "center" });
       doc.setFontSize(9);
-      doc.text("Sub Estación 33 Bomberos Voluntarios San Lucas Tolimán.", pageW / 2, margin + 7, { align: "center" });
+      doc.text("Sub Estación 33 Bomberos Voluntarios San Lucas Tolimán.", pageW / 2, 21.5, { align: "center" });
 
-      // ── Tabla ──
-      const n = meses.length || 1;
+      doc.setDrawColor(17, 24, 39);
+      doc.setLineWidth(0.5);
+      doc.line(margenX, 30, pageW - margenX, 30);
+
+      const abreviarMeses = meses.length > 4;
+      const etiquetasMeses = meses.map((mes, i) => etiquetaMesPdf(mes, i, abreviarMeses));
+      const filas = estadistica.filasStats;
       const colNo = 10;
-      const colTipo = 60;
-      const colMes = (pageW - 2 * margin - colNo - colTipo) / n;
-      const rowH = 6.4;
-      const tableTop = margin + 14;
-      const xNo = margin;
-      const xTipo = margin + colNo;
-      const xMes = margin + colNo + colTipo;
+      const colMes = abreviarMeses ? 12 : 24;
+      const colTipo = contentW - colNo - colMes * meses.length;
+      const tableTop = 34;
+      const rowH = Math.min(6, (pageH - tableTop - 58) / Math.max(1, filas.length + 2));
 
-      doc.setFillColor(217, 217, 217);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.5);
-      doc.rect(xNo, tableTop, colNo, rowH, "FD");
-      doc.text("No.", xNo + colNo / 2, tableTop + rowH - 2, { align: "center" });
-      doc.rect(xTipo, tableTop, colTipo, rowH, "FD");
-      doc.text("TIPO DE SERVICIOS", xTipo + 2, tableTop + rowH - 2);
-      meses.forEach((m, i) => {
-        const mx = xMes + i * colMes;
-        doc.rect(mx, tableTop, colMes, rowH, "FD");
-        doc.text(abrevMesPdf(m, abreviar), mx + colMes / 2, tableTop + rowH - 2, { align: "center" });
-      });
-
-      let y = tableTop + rowH;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7);
-      estadistica.filasStats.forEach((fila) => {
-        doc.rect(xNo, y, colNo, rowH);
-        doc.text(String(fila.numero), xNo + colNo / 2, y + rowH - 1.8, { align: "center" });
-        doc.rect(xTipo, y, colTipo, rowH);
-        doc.text(fila.tipo, xTipo + 2, y + rowH - 1.8);
-        fila.conteos.forEach((v, i) => {
-          const mx = xMes + i * colMes;
-          doc.rect(mx, y, colMes, rowH);
-          doc.text(String(v), mx + colMes / 2, y + rowH - 1.8, { align: "center" });
-        });
-        y += rowH;
-      });
-
-      doc.setFont("helvetica", "bold");
-      doc.setTextColor(185, 28, 28);
-      doc.rect(xNo, y, colNo + colTipo, rowH);
-      doc.text("TOTAL DE SERVICIOS", xTipo + 2, y + rowH - 1.8);
-      estadistica.totales.forEach((v, i) => {
-        const mx = xMes + i * colMes;
-        doc.rect(mx, y, colMes, rowH);
-        doc.text(String(v), mx + colMes / 2, y + rowH - 1.8, { align: "center" });
-      });
-      doc.setTextColor(0, 0, 0);
-
-      // ── Firmas oficiales (3 arriba + 1 abajo) ──
-      const sigY = y + rowH + 10;
-      const colFirma = (pageW - 2 * margin) / 3;
-      firmas.slice(0, 3).forEach((f, i) => {
-        const sx = margin + i * colFirma;
-        const cx = sx + colFirma / 2;
+      doc.setTextColor(17, 24, 39);
+      doc.setFillColor(229, 231, 235);
+      doc.setDrawColor(17, 24, 39);
+      doc.setLineWidth(0.2);
+      let y = tableTop;
+      let x = margenX;
+      const columnas = [
+        { ancho: colNo, texto: "NO." },
+        { ancho: colTipo, texto: "TIPO DE SERVICIOS" },
+        ...etiquetasMeses.map((texto) => ({ ancho: colMes, texto })),
+      ];
+      for (const columna of columnas) {
+        doc.setFillColor(229, 231, 235);
+        doc.setDrawColor(17, 24, 39);
+        doc.rect(x, y, columna.ancho, rowH, "FD");
+        doc.setTextColor(17, 24, 39);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(8);
-        doc.text("F)", sx, sigY);
-        doc.line(sx + 6, sigY, sx + colFirma - 4, sigY);
-        doc.text(f.nombre, cx, sigY + 5, { align: "center" });
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(7);
-        doc.text(f.cargo.toUpperCase(), cx, sigY + 9, { align: "center" });
-      });
-      const tesorero = firmas[3];
-      if (tesorero) {
-        const sx = margin + colFirma;
-        const cx = sx + colFirma / 2;
-        const by = sigY + 20;
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(8);
-        doc.text("F)", sx, by);
-        doc.line(sx + 6, by, sx + colFirma - 4, by);
-        doc.text(tesorero.nombre, cx, by + 5, { align: "center" });
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(7);
-        doc.text(tesorero.cargo.toUpperCase(), cx, by + 9, { align: "center" });
+        doc.setFontSize(7.5);
+        doc.text(columna.texto, x + columna.ancho / 2, y + rowH / 2, { align: "center", baseline: "middle" });
+        x += columna.ancho;
       }
 
-      const nombreArchivo = `Estadistica_Servicios_33Cia_${anio.replace(/[^0-9A-Za-z-]/g, "_")}.pdf`;
+      y += rowH;
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(0, 0, 0);
+      for (const fila of filas) {
+        x = margenX;
+        const celdas = [String(fila.numero), fila.tipo, ...fila.conteos.map(String)];
+        const anchos = [colNo, colTipo, ...meses.map(() => colMes)];
+        for (let i = 0; i < celdas.length; i += 1) {
+          const ancho = anchos[i] ?? colMes;
+          doc.rect(x, y, ancho, rowH, "S");
+          doc.setFontSize(7.5);
+          if (i === 1) {
+            let fontSize = 7.5;
+            while (fontSize > 5.8 && doc.getTextWidth(celdas[i]) > ancho - 4) {
+              fontSize -= 0.2;
+              doc.setFontSize(fontSize);
+            }
+            doc.text(celdas[i], x + 2, y + rowH / 2, { baseline: "middle" });
+          } else {
+            doc.text(celdas[i], x + ancho / 2, y + rowH / 2, { align: "center", baseline: "middle" });
+          }
+          x += ancho;
+        }
+        y += rowH;
+      }
+
+      x = margenX;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(185, 28, 28);
+      doc.rect(x, y, colNo + colTipo, rowH, "S");
+      doc.text("TOTAL DE SERVICIOS", x + 2, y + rowH / 2, { baseline: "middle" });
+      x += colNo + colTipo;
+      for (let mi = 0; mi < meses.length; mi += 1) {
+        doc.rect(x, y, colMes, rowH, "S");
+        doc.text(String(estadistica.totales[mi] ?? 0), x + colMes / 2, y + rowH / 2, {
+          align: "center",
+          baseline: "middle",
+        });
+        x += colMes;
+      }
+      y += rowH;
+
+      const dividerY = y + 7;
+      doc.setDrawColor(17, 24, 39);
+      doc.setLineWidth(0.5);
+      doc.line(margenX, dividerY, pageW - margenX, dividerY);
+
+      doc.setTextColor(0, 0, 0);
+      const anchoFirma = contentW / 3;
+      const dibujarFirma = (firma: (typeof FIRMAS_PDF)[number], centroX: number, top: number) => {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.text("F) _______________________", centroX, top, { align: "center" });
+        doc.setFont("helvetica", "bold");
+        doc.text(firma.nombre, centroX, top + 4, { align: "center" });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.5);
+        doc.text(firma.cargo, centroX, top + 8, { align: "center" });
+      };
+
+      const firmaTop = dividerY + 8;
+      FIRMAS_PDF.slice(0, 3).forEach((firma, i) => {
+        dibujarFirma(firma, margenX + anchoFirma * (i + 0.5), firmaTop);
+      });
+      dibujarFirma(FIRMAS_PDF[3], pageW / 2, firmaTop + 17);
+
       doc.save(nombreArchivo);
     } catch (err) {
       console.error("Error generando PDF:", err);

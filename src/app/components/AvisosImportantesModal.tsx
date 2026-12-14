@@ -3,7 +3,7 @@ import { Bell, CheckCircle2, ClipboardList, FileText, ShieldAlert, Truck } from 
 import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
-import { listDraftsForUser } from "@/services/drafts/draftRegistry";
+import { clearDraftKey, emitDraftsChanged, listDraftsForUser } from "@/services/drafts/draftRegistry";
 import { notificacionesService } from "@/services/notificacionesService";
 import { vehiculosService } from "@/services/vehiculosService";
 import { solicitudEdicionService } from "@/services/solicitudEdicionService";
@@ -44,7 +44,7 @@ export function AvisosImportantesModal({
 }: {
   onNavigate: (nav: string, module?: string, key?: string) => void;
 }) {
-  const { user, role } = useAuth();
+  const { user, role, authLoading, token } = useAuth();
   const isAdmin = role === "admin";
   const [open, setOpen] = useState(false);
   const [cards, setCards] = useState<AvisoItem[]>([]);
@@ -61,7 +61,7 @@ export function AvisosImportantesModal({
   }, [user?.username]);
 
   useEffect(() => {
-    if (!user || shownFlag) return;
+    if (authLoading || !token || !user || shownFlag) return;
     if (loadedRef.current) return;
     loadedRef.current = true;
 
@@ -149,13 +149,21 @@ export function AvisosImportantesModal({
         setOpen(avisos.length > 0);
       })
       .finally(() => setLoading(false));
-  }, [user, isAdmin, shownFlag]);
+  }, [user, isAdmin, shownFlag, authLoading, token]);
 
   function marcarMostrado() {
     // Cierra el modal solo para esta sesión visual. No persiste la supresión:
     // las notificaciones no confirmadas deben volver a mostrarse en el próximo
     // inicio de sesión hasta que el usuario pulse "Confirmar recibido".
     setOpen(false);
+  }
+
+  function quitarTarjeta(id: string) {
+    setCards((prev) => {
+      const siguiente = prev.filter((x) => x.id !== id);
+      if (siguiente.length === 0) setOpen(false);
+      return siguiente;
+    });
   }
 
   async function cerrar(aviso: AvisoItem) {
@@ -167,17 +175,18 @@ export function AvisosImportantesModal({
         /* noop */
       }
     }
-    setCards((prev) => {
-      const siguiente = prev.filter((x) => x.id !== aviso.id);
-      if (siguiente.length === 0) setOpen(false);
-      return siguiente;
-    });
+    if (aviso.icon === "draft" && aviso.key) {
+      clearDraftKey(aviso.key);
+      emitDraftsChanged();
+    }
+    quitarTarjeta(aviso.id);
   }
 
   function revisar(aviso: AvisoItem) {
-    // Revisar solo navega: NO marca la notificación como leída, NO cierra el
-    // modal y NO oculta los demás avisos pendientes. La notificación sigue
-    // pendiente hasta que el usuario la confirme con "Confirmar recibido".
+    // Revisar un borrador navega al formulario y retira la tarjeta, pero no
+    // elimina el borrador: el formulario debe abrir con los datos guardados.
+    // Si el usuario cancela o cierra el formulario, ese flujo limpia la clave.
+    if (aviso.icon === "draft") quitarTarjeta(aviso.id);
     if (aviso.nav) onNavigate(aviso.nav, aviso.module, aviso.key);
   }
 

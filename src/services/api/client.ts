@@ -142,7 +142,7 @@ export function createApiClient(config?: Partial<ApiClientConfig>): {
       try {
         return await doFetch(token);
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401 && token) {
+        if (error instanceof ApiError && error.status === 401) {
           const newToken = await refreshAccessToken(baseUrl);
           if (newToken) {
             return await doFetch(newToken);

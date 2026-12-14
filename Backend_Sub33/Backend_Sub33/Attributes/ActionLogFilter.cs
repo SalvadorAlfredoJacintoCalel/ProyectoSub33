@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Globalization;
+using System.Reflection;
 using System.Security.Claims;
 using System.Data.Common;
 using System.Text;
@@ -30,7 +33,7 @@ namespace Backend_Sub33.Attributes;
 /// </summary>
 public class ActionLogFilter : IAsyncActionFilter
 {
-    private const int MaxPayload = 4000;
+    private const int MaxPayload = 12000;
 
     private static readonly HashSet<string> MetodosMutantes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -70,6 +73,7 @@ public class ActionLogFilter : IAsyncActionFilter
         var esEdicionEmergencia = false;
         var esAprobacionSolicitud = false;
         var esConsumoEdicion = false;
+        var detallePersonalizado = false;
 
         if (MetodosMutantes.Contains(method))
         {
@@ -163,6 +167,11 @@ public class ActionLogFilter : IAsyncActionFilter
         var username = http.User?.FindFirst(ClaimTypes.Name)?.Value
             ?? http.User?.FindFirst("unique_name")?.Value;
 
+        if (!path.StartsWith("/api/solicitudes-edicion", StringComparison.OrdinalIgnoreCase))
+        {
+            entidadId = ExtraerEntidadIdDeRespuesta(executed.Result, path) ?? entidadId;
+        }
+
         var segmentos = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var modulo = segmentos.Length > 1 ? segmentos[1].ToLowerInvariant() : "general";
 
@@ -214,7 +223,8 @@ public class ActionLogFilter : IAsyncActionFilter
         }
 
         var accion = DeterminarAccion(method, path);
-        var descripcionLegible = GenerarDescripcionLegible(accion, modulo, entidadId);
+        var descripcionLegible = GenerarDescripcionLegible(
+            accion, modulo, entidadId, path, context.ActionArguments, username);
 
         if ((esAprobacionSolicitud && solicitudAprobacion != null)
             || (esConsumoEdicion && solicitudConsumo != null))
@@ -274,11 +284,12 @@ public class ActionLogFilter : IAsyncActionFilter
                     }
 
                     descripcionLegible = esAprobacionSolicitud
-                        ? $"Aprobar edición de {referencia} en {ModuloLegible(solicitudFinal.Modulo)}. Solicitó: {solicitante ?? "N/D"}. Autorizó: {adminAutorizo ?? "N/D"}."
-                        : $"Consumir edición de {referencia} en {ModuloLegible(solicitudFinal.Modulo)}. Solicitó: {solicitante ?? "N/D"}. Autorizó: {adminAutorizo ?? "N/D"}. Motivo: {solicitudFinal.Motivo}";
+                        ? $"Aprobó edición de {referencia} en {ModuloLegible(solicitudFinal.Modulo)}. Solicitó: {solicitante ?? "N/D"}. Autorizó: {adminAutorizo ?? "N/D"}."
+                        : $"Consumió edición de {referencia} en {ModuloLegible(solicitudFinal.Modulo)}. Solicitó: {solicitante ?? "N/D"}. Autorizó: {adminAutorizo ?? "N/D"}. Motivo: {solicitudFinal.Motivo}";
 
                     modulo = solicitudFinal.Modulo;
                     entidadId = solicitudFinal.EntidadId.ToString();
+                    detallePersonalizado = true;
                 }
             }
             catch (Exception ex)
@@ -338,14 +349,89 @@ public class ActionLogFilter : IAsyncActionFilter
                         }
 
                         descripcionLegible =
-                            $"Editar emergencia {numeroIncidente} — {cambios.Count} cambio(s). " +
+                            $"Editó emergencia {numeroIncidente} — {cambios.Count} cambio(s). " +
                             $"Solicitó: {solicitante ?? "N/D"}. Autorizó: {adminAutorizo ?? "N/D"}.";
+                        detallePersonalizado = true;
                     }
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "No se pudo construir la auditoría detallada de la emergencia {Id}", entidadId);
+            }
+        }
+
+        if (!detallePersonalizado)
+        {
+            descripcionLegible = GenerarDescripcionLegible(
+                accion, modulo, entidadId, path, context.ActionArguments, username);
+            detallePayload = ConstruirDetallePayload(
+                detallePayload, accion, modulo, entidadId, username, context.ActionArguments, executed.Result);
+
+            if (modulo == "emergencias"
+                && int.TryParse(entidadId, out var emergenciaAuditoriaId))
+            {
+                try
+                {
+                    var connectionString = _context.Database.GetConnectionString();
+                    if (!string.IsNullOrWhiteSpace(connectionString))
+                    {
+                        await using var resumenConnection = new NpgsqlConnection(connectionString);
+                        await resumenConnection.OpenAsync(http.RequestAborted);
+
+                        if (accion == "Asignar"
+                            && path.Contains("/asignaciones", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var asignacion = await ObtenerResumenAsignacionAsync(
+                                resumenConnection, emergenciaAuditoriaId);
+                            if (asignacion != null)
+                            {
+                                var partes = new List<string>();
+                                if (!string.IsNullOrWhiteSpace(asignacion.Unidad))
+                                    partes.Add($"Unidad: {asignacion.Unidad}");
+                                if (!string.IsNullOrWhiteSpace(asignacion.TipoServicio))
+                                    partes.Add($"Tipo: {asignacion.TipoServicio}");
+                                if (!string.IsNullOrWhiteSpace(asignacion.Piloto))
+                                    partes.Add($"Piloto: {asignacion.Piloto}");
+                                if (!string.IsNullOrWhiteSpace(asignacion.Camillero))
+                                    partes.Add($"Camillero: {asignacion.Camillero}");
+
+                                descripcionLegible =
+                                    $"Asignó servicio{FormatearDetalles(partes)}.";
+                            }
+                        }
+                        else
+                        {
+                            var emergencia = await ObtenerResumenEmergenciaAsync(
+                                resumenConnection, emergenciaAuditoriaId);
+                            if (emergencia != null)
+                            {
+                                var partes = new List<string>();
+                                if (!string.IsNullOrWhiteSpace(emergencia.Unidad))
+                                    partes.Add($"Unidad: {emergencia.Unidad}");
+                                if (!string.IsNullOrWhiteSpace(emergencia.Tipo))
+                                    partes.Add($"Tipo: {emergencia.Tipo}");
+                                if (!string.IsNullOrWhiteSpace(emergencia.Personal))
+                                    partes.Add($"Personal: {emergencia.Personal}");
+                                if (!string.IsNullOrWhiteSpace(emergencia.Paciente))
+                                    partes.Add($"Paciente: {emergencia.Paciente}");
+
+                                var asignacionId = BuscarTexto(
+                                    ObtenerDto(context.ActionArguments), "AsignacionId");
+                                var desdeAsignacion = string.IsNullOrWhiteSpace(asignacionId)
+                                    ? string.Empty
+                                    : $" desde asignación #{asignacionId}";
+
+                                descripcionLegible =
+                                    $"{VerboAccion(accion, path)} servicio {emergencia.NumeroIncidente}{desdeAsignacion}{FormatearDetalles(partes)}.";
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "No se pudo enriquecer el resumen de emergencia {Id}", entidadId);
+                }
             }
         }
 
@@ -439,6 +525,16 @@ public class ActionLogFilter : IAsyncActionFilter
             return "Aprobar";
         }
 
+        if (ruta.Contains("/asignaciones") || ruta.Contains("/asignar") || ruta.Contains("/equipo-unidades"))
+        {
+            return "Asignar";
+        }
+
+        if (ruta.Contains("/baja") || ruta.Contains("/desactivar"))
+        {
+            return "Eliminar / Baja";
+        }
+
         if (ruta.Contains("/consumir"))
         {
             return "Editar";
@@ -454,12 +550,554 @@ public class ActionLogFilter : IAsyncActionFilter
         };
     }
 
-    private static string GenerarDescripcionLegible(string accion, string modulo, string? entidadId)
+    private static string GenerarDescripcionLegible(
+        string accion,
+        string modulo,
+        string? entidadId,
+        string path,
+        IDictionary<string, object?> argumentos,
+        string? username)
     {
-        var descripcion = string.IsNullOrWhiteSpace(entidadId)
-            ? $"{accion} en {modulo}"
-            : $"{accion} registro {entidadId} en {modulo}";
-        return descripcion;
+        var moduloLower = (modulo ?? string.Empty).ToLowerInvariant();
+        var dto = ObtenerDto(argumentos);
+
+        if (path.StartsWith("/api/solicitudes-edicion", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("/aprobar", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("/consumir", StringComparison.OrdinalIgnoreCase))
+        {
+            var referenciaSolicitud = ReferenciaLegible(
+                moduloLower, int.TryParse(entidadId, out var id) ? id : 0, null);
+            var motivo = BuscarTexto(dto, "Motivo");
+            return $"Solicitó edición de {referenciaSolicitud} en {ModuloLegible(moduloLower)}. Motivo: {motivo ?? "No indicado"}.";
+        }
+
+        var verbo = VerboAccion(accion, path);
+        var sustantivo = SustantivoEntidad(moduloLower, path);
+        var referencia = ReferenciaEntidad(moduloLower, entidadId);
+        var partes = new List<string>();
+
+        switch (moduloLower)
+        {
+            case "donaciones":
+                AgregarParte(partes, "Recibo", BuscarTexto(dto, "NoRecibo"));
+                AgregarParte(partes, "Donante", BuscarTexto(dto, "Donante"));
+                AgregarParte(partes, "Tipo", BuscarTexto(dto, "Tipo"));
+                AgregarParte(partes, "Origen", BuscarTexto(dto, "OrigenRecepcion"));
+                AgregarParte(partes, "Monto", FormatearMonto(BuscarTexto(dto, "Monto")));
+                AgregarParte(partes, "Estado", BuscarTexto(dto, "Estado"));
+                break;
+
+            case "vehiculos":
+                if (path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase))
+                {
+                    AgregarParte(partes, "Tipo", BuscarTexto(dto, "Tipo"));
+                    AgregarParte(partes, "Descripción", BuscarTexto(dto, "Descripcion"));
+                    AgregarParte(partes, "Costo", FormatearMonto(BuscarTexto(dto, "Costo")));
+                    AgregarParte(partes, "Vehículo", BuscarTexto(dto, "VehiculoId"));
+                }
+                else
+                {
+                    AgregarParte(partes, "Unidad", BuscarTexto(dto, "NoUnidad"));
+                    AgregarParte(partes, "Marca/modelo", UnirMarcaModelo(dto));
+                    AgregarParte(partes, "Placa", BuscarTexto(dto, "Placa"));
+                }
+                break;
+
+            case "inventario":
+                if (path.Contains("/movimientos", StringComparison.OrdinalIgnoreCase))
+                {
+                    AgregarParte(partes, "Ítem", BuscarTexto(dto, "ItemId"));
+                    AgregarParte(partes, "Cantidad", BuscarTexto(dto, "Cantidad"));
+                    AgregarParte(partes, "Motivo", BuscarTexto(dto, "Motivo"));
+                }
+                else if (path.Contains("/equipo-unidades", StringComparison.OrdinalIgnoreCase))
+                {
+                    AgregarParte(partes, "Unidad", BuscarTexto(dto, "UnidadId"));
+                    AgregarParte(partes, "Ítem", BuscarTexto(dto, "ItemId"));
+                    AgregarParte(partes, "Cantidad", BuscarTexto(dto, "CantidadAsignada"));
+                }
+                else
+                {
+                    AgregarParte(partes, "Nombre", BuscarTexto(dto, "Nombre"));
+                    AgregarParte(partes, "Stock", BuscarTexto(dto, "StockActual"));
+                    AgregarParte(partes, "Unidad", BuscarTexto(dto, "UnidadMedida"));
+                }
+                break;
+
+            case "finanzas":
+                AgregarParte(partes, "Tipo", BuscarTexto(dto, "Tipo"));
+                AgregarParte(partes, "Monto", FormatearMonto(BuscarTexto(dto, "Monto")));
+                AgregarParte(partes, "Descripción", BuscarTexto(dto, "Descripcion"));
+                AgregarParte(partes, "Referencia", BuscarTexto(dto, "Referencia"));
+                break;
+
+            case "personal":
+                AgregarParte(partes, "Nombre", ObtenerNombreCompleto(dto));
+                AgregarParte(partes, "DPI", BuscarTexto(dto, "Dpi"));
+                AgregarParte(partes, "Usuario", BuscarTexto(dto, "Username"));
+                AgregarParte(partes, "Teléfono", BuscarTexto(dto, "Telefono"));
+                break;
+
+            case "emergencias":
+                if (path.Contains("/asignaciones", StringComparison.OrdinalIgnoreCase))
+                {
+                    AgregarParte(partes, "Tipo", BuscarTexto(dto, "TipoServicio"));
+                    AgregarParte(partes, "Descripción", BuscarTexto(dto, "Descripcion"));
+                }
+                else
+                {
+                    AgregarParte(partes, "Paciente", BuscarTexto(dto, "Paciente"));
+                    AgregarParte(partes, "Ubicación", BuscarTexto(dto, "Ubicacion"));
+                    AgregarParte(partes, "Tipo", BuscarTexto(dto, "TipoEmergenciaId"));
+                    AgregarParte(partes, "Personal", ObtenerNombresPersonal(dto));
+                    AgregarParte(partes, "Asignación", BuscarTexto(dto, "AsignacionId"));
+                }
+                break;
+
+            case "cupones":
+                AgregarParte(partes, "Descripción", BuscarTexto(dto, "Descripcion"));
+                AgregarParte(partes, "Monto", FormatearMonto(BuscarTexto(dto, "Monto")));
+                break;
+        }
+
+        var detalle = FormatearDetalles(partes);
+        var actor = string.IsNullOrWhiteSpace(username) ? string.Empty : $" por {username}";
+        return string.IsNullOrWhiteSpace(entidadId)
+            ? $"{verbo} {sustantivo}{detalle}{actor}."
+            : $"{verbo} {sustantivo} {referencia}{detalle}{actor}.";
+    }
+
+    private static string VerboAccion(string accion, string path) => accion switch
+    {
+        "Crear" when path.Contains("/solicitudes-edicion", StringComparison.OrdinalIgnoreCase) => "Solicitó",
+        "Crear" => "Registró",
+        "Editar" => "Editó",
+        "Eliminar / Baja" when path.Contains("/baja", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/desactivar", StringComparison.OrdinalIgnoreCase) => "Dio de baja",
+        "Eliminar / Baja" => "Eliminó",
+        "Aprobar" => "Aprobó",
+        "Asignar" => "Asignó",
+        "Reactivar" => "Reactivó",
+        _ => accion,
+    };
+
+    private static string SustantivoEntidad(string modulo, string path)
+    {
+        if (modulo == "vehiculos" && path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase))
+            return "mantenimiento";
+        if (modulo == "inventario" && path.Contains("/movimientos", StringComparison.OrdinalIgnoreCase))
+            return "movimiento de inventario";
+        if (modulo == "inventario" && path.Contains("/equipo-unidades", StringComparison.OrdinalIgnoreCase))
+            return "equipo a unidad";
+
+        return modulo switch
+        {
+            "emergencias" => "servicio",
+            "vehiculos" => "vehículo",
+            "inventario" => "ítem",
+            "finanzas" => "transacción",
+            "donaciones" => "adquisición",
+            "personal" => "miembro",
+            "cupones" => "cupón",
+            "solicitudes-edicion" => "solicitud de edición",
+            _ => "registro",
+        };
+    }
+
+    private static string ReferenciaEntidad(string modulo, string? entidadId)
+    {
+        if (string.IsNullOrWhiteSpace(entidadId))
+        {
+            return string.Empty;
+        }
+
+        return modulo switch
+        {
+            "emergencias" => $"INC #{entidadId}",
+            "vehiculos" => $"#{entidadId}",
+            "inventario" => $"#{entidadId}",
+            "finanzas" => $"#{entidadId}",
+            "donaciones" => $"#{entidadId}",
+            "personal" => $"#{entidadId}",
+            "cupones" => $"#{entidadId}",
+            _ => $"#{entidadId}",
+        };
+    }
+
+    private static void AgregarParte(ICollection<string> partes, string etiqueta, string? valor)
+    {
+        if (!string.IsNullOrWhiteSpace(valor))
+        {
+            partes.Add($"{etiqueta}: {valor.Trim()}");
+        }
+    }
+
+    private static string FormatearDetalles(IEnumerable<string?> detalles)
+    {
+        var visibles = detalles
+            .Where(d => !string.IsNullOrWhiteSpace(d))
+            .Select(d => d!.Trim())
+            .ToArray();
+
+        return visibles.Length == 0 ? string.Empty : $" ({string.Join(" · ", visibles)})";
+    }
+
+    private static string? FormatearMonto(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+        {
+            return null;
+        }
+
+        return decimal.TryParse(valor, NumberStyles.Any, CultureInfo.InvariantCulture, out var monto)
+            ? $"Q {monto.ToString("N2", CultureInfo.GetCultureInfo("es-GT"))}"
+            : valor;
+    }
+
+    private static string? UnirMarcaModelo(object? dto)
+    {
+        var marca = BuscarTexto(dto, "Marca");
+        var modelo = BuscarTexto(dto, "Modelo");
+        if (string.IsNullOrWhiteSpace(marca) && string.IsNullOrWhiteSpace(modelo))
+        {
+            return null;
+        }
+
+        return string.Join(" ", new[] { marca, modelo }.Where(v => !string.IsNullOrWhiteSpace(v)));
+    }
+
+    private static string? ObtenerNombreCompleto(object? dto)
+    {
+        var nombre = string.Join(" ", new[]
+        {
+            BuscarTexto(dto, "PrimerNombre"),
+            BuscarTexto(dto, "SegundoNombre"),
+            BuscarTexto(dto, "PrimerApellido"),
+            BuscarTexto(dto, "SegundoApellido"),
+        }.Where(v => !string.IsNullOrWhiteSpace(v)));
+
+        return string.IsNullOrWhiteSpace(nombre) ? BuscarTexto(dto, "NombreCompleto") : nombre;
+    }
+
+    private static string? ObtenerNombresPersonal(object? dto)
+    {
+        if (dto is null)
+        {
+            return null;
+        }
+
+        var prop = dto.GetType().GetProperty(
+            "PersonalAsignado",
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+        if (prop?.GetValue(dto) is not IEnumerable personal)
+        {
+            return null;
+        }
+
+        var nombres = new List<string>();
+        foreach (var item in personal)
+        {
+            var nombre = BuscarTexto(item, "NombrePersonal");
+            if (string.IsNullOrWhiteSpace(nombre))
+            {
+                continue;
+            }
+
+            var rol = BuscarTexto(item, "RolEnServicio");
+            nombres.Add(string.IsNullOrWhiteSpace(rol) ? nombre : $"{nombre} ({rol})");
+        }
+
+        return nombres.Count == 0 ? null : string.Join(", ", nombres);
+    }
+
+    private static object? ObtenerDto(IDictionary<string, object?> argumentos)
+    {
+        if (argumentos.TryGetValue("dto", out var dto) && dto is not null)
+        {
+            return dto;
+        }
+
+        return argumentos.Values.FirstOrDefault(valor => valor is not null && !EsTipoSimple(valor.GetType()));
+    }
+
+    private static string? BuscarTexto(object? valor, string nombre, int profundidad = 0)
+    {
+        if (valor is null || profundidad > 5)
+        {
+            return null;
+        }
+
+        var tipo = valor.GetType();
+        if (EsTipoSimple(tipo))
+        {
+            return null;
+        }
+
+        if (valor is IEnumerable enumerable)
+        {
+            foreach (var item in enumerable)
+            {
+                var encontrado = BuscarTexto(item, nombre, profundidad + 1);
+                if (!string.IsNullOrWhiteSpace(encontrado))
+                {
+                    return encontrado;
+                }
+            }
+
+            return null;
+        }
+
+        var prop = tipo.GetProperty(
+            nombre,
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+        if (prop is not null && prop.GetIndexParameters().Length == 0)
+        {
+            var encontrado = prop.GetValue(valor);
+            if (encontrado is not null && (encontrado is not IEnumerable || encontrado is string))
+            {
+                return Convert.ToString(encontrado, CultureInfo.InvariantCulture)?.Trim();
+            }
+        }
+
+        foreach (var propiedad in tipo.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (propiedad.GetIndexParameters().Length > 0 || EsTipoSimple(propiedad.PropertyType))
+            {
+                continue;
+            }
+
+            var encontrado = BuscarTexto(propiedad.GetValue(valor), nombre, profundidad + 1);
+            if (!string.IsNullOrWhiteSpace(encontrado))
+            {
+                return encontrado;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool EsTipoSimple(Type tipo)
+    {
+        var subyacente = Nullable.GetUnderlyingType(tipo) ?? tipo;
+        return subyacente.IsPrimitive
+            || subyacente.IsEnum
+            || subyacente == typeof(string)
+            || subyacente == typeof(Guid)
+            || subyacente == typeof(DateTime)
+            || subyacente == typeof(DateTimeOffset)
+            || subyacente == typeof(TimeSpan)
+            || subyacente == typeof(decimal);
+    }
+
+    private static string? ConstruirDetallePayload(
+        string? detalleBase,
+        string accion,
+        string modulo,
+        string? entidadId,
+        string? username,
+        IDictionary<string, object?> argumentos,
+        IActionResult? resultado)
+    {
+        JsonObject detalle;
+        try
+        {
+            detalle = string.IsNullOrWhiteSpace(detalleBase)
+                ? new JsonObject()
+                : JsonNode.Parse(detalleBase) as JsonObject ?? new JsonObject();
+        }
+        catch
+        {
+            detalle = new JsonObject();
+        }
+
+        detalle["accion"] = accion;
+        detalle["modulo"] = modulo;
+        detalle["entidadId"] = entidadId;
+
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            detalle["realizadoPor"] = username;
+        }
+
+        var asignacionId = BuscarTexto(ObtenerDto(argumentos), "AsignacionId");
+        if (!string.IsNullOrWhiteSpace(asignacionId))
+        {
+            detalle["asignacionId"] = asignacionId;
+        }
+
+        var respuesta = SerializarResultadoSanitizado(resultado);
+        if (respuesta != null)
+        {
+            detalle["resultado"] = respuesta;
+        }
+
+        var json = detalle.ToJsonString();
+        return json.Length > MaxPayload ? json[..MaxPayload] : json;
+    }
+
+    private static JsonNode? SerializarResultadoSanitizado(IActionResult? resultado)
+    {
+        if (resultado is not ObjectResult objectResult || objectResult.Value is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = JsonSerializer.Serialize(objectResult.Value);
+            var node = JsonNode.Parse(json);
+            SanitizarNodo(node);
+            return node;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? ExtraerEntidadIdDeRespuesta(IActionResult? resultado, string path)
+    {
+        if (resultado is not ObjectResult objectResult || objectResult.Value is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var node = JsonNode.Parse(JsonSerializer.Serialize(objectResult.Value));
+            var claves = path.Contains("/asignaciones", StringComparison.OrdinalIgnoreCase)
+                && !path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase)
+                ? new[] { "id", "asignacionId" }
+                : path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase)
+                    ? new[] { "mantenimientoId", "id" }
+                    : new[]
+                    {
+                        "servicioId", "donacionId", "transaccionId", "personalId",
+                        "itemId", "movimientoId", "equipoUnidadId", "vehiculoId",
+                        "id", "entidadId"
+                    };
+
+            return BuscarIdEnNodo(node, claves);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? BuscarIdEnNodo(JsonNode? node, string[] claves, int profundidad = 0)
+    {
+        if (node is null || profundidad > 4)
+        {
+            return null;
+        }
+
+        if (node is JsonObject objeto)
+        {
+            foreach (var clave in claves)
+            {
+                if (TryGetPropiedad(objeto, clave, out var valor) && valor is JsonValue)
+                {
+                    var texto = valor.ToString();
+                    if (!string.IsNullOrWhiteSpace(texto)
+                        && !string.Equals(texto, "null", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return texto;
+                    }
+                }
+            }
+
+            foreach (var contenedor in new[] { "data", "resultado", "value" })
+            {
+                if (TryGetPropiedad(objeto, contenedor, out var hijo))
+                {
+                    var id = BuscarIdEnNodo(hijo, claves, profundidad + 1);
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        return id;
+                    }
+                }
+            }
+        }
+        else if (node is JsonArray arreglo)
+        {
+            foreach (var item in arreglo)
+            {
+                var id = BuscarIdEnNodo(item, claves, profundidad + 1);
+                if (!string.IsNullOrWhiteSpace(id))
+                {
+                    return id;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryGetPropiedad(JsonObject objeto, string nombre, out JsonNode? valor)
+    {
+        foreach (var propiedad in objeto)
+        {
+            if (string.Equals(propiedad.Key, nombre, StringComparison.OrdinalIgnoreCase))
+            {
+                valor = propiedad.Value;
+                return true;
+            }
+        }
+
+        valor = null;
+        return false;
+    }
+
+    private static Task<EmergenciaResumenAuditoria?> ObtenerResumenEmergenciaAsync(
+        DbConnection connection, int servicioId)
+    {
+        const string sql = @"
+            SELECT e.numero_incidente AS NumeroIncidente,
+                   COALESCE(NULLIF(TRIM(v.no_unidad), ''),
+                            NULLIF(TRIM(v.codigo), ''),
+                            NULLIF(TRIM(CONCAT_WS(' ', v.marca, v.modelo)), ''),
+                            NULLIF(TRIM(cu.codigo_unidad), '')) AS Unidad,
+                   COALESCE(t.tipo, '') AS Tipo,
+                   COALESCE((
+                       SELECT string_agg(
+                           CONCAT(spa.nombre_personal, ' - ', COALESCE(crs.nombre, 'Sin rol')),
+                           ', ' ORDER BY spa.nombre_personal)
+                       FROM servicio_personal_asignado spa
+                       LEFT JOIN cat_roles_servicio crs ON crs.rol_servicio_id = spa.rol_servicio_id
+                       WHERE spa.servicio_id = e.servicio_id
+                   ), '') AS Personal,
+                   COALESCE(e.paciente, '') AS Paciente
+            FROM emergencias_servicios e
+            LEFT JOIN vehiculos v ON v.vehiculo_id = e.vehiculo_id
+            LEFT JOIN cat_unidades cu ON cu.unidad_id = e.unidad_asignada_id
+            LEFT JOIN cat_tipos_emergencia t ON t.tipo_emergencia_id = e.tipo_emergencia_id
+            WHERE e.servicio_id = @Id";
+
+        return connection.QueryFirstOrDefaultAsync<EmergenciaResumenAuditoria>(
+            sql, new { Id = servicioId });
+    }
+
+    private static Task<AsignacionResumenAuditoria?> ObtenerResumenAsignacionAsync(
+        DbConnection connection, int asignacionId)
+    {
+        const string sql = @"
+            SELECT COALESCE(NULLIF(TRIM(v.no_unidad), ''),
+                            NULLIF(TRIM(v.codigo), ''),
+                            NULLIF(TRIM(CONCAT_WS(' ', v.marca, v.modelo)), '')) AS Unidad,
+                   a.tipo_servicio AS TipoServicio,
+                   COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pp.primer_nombre, pp.segundo_nombre, pp.primer_apellido, pp.segundo_apellido)), ''), pu.username) AS Piloto,
+                   COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS Camillero
+            FROM asignaciones_emergencias a
+            JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+            JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
+            LEFT JOIN personal pp ON pp.personal_id = pu.personal_id
+            JOIN usuarios cu ON cu.usuario_id = a.camillero_usuario_id
+            LEFT JOIN personal cp ON cp.personal_id = cu.personal_id
+            WHERE a.id = @Id";
+
+        return connection.QueryFirstOrDefaultAsync<AsignacionResumenAuditoria>(
+            sql, new { Id = asignacionId });
     }
 
     private static string? ExtraerModuloObjetivo(IDictionary<string, object?> argumentos)
@@ -790,6 +1428,23 @@ public class ActionLogFilter : IAsyncActionFilter
                 acumulador[prefijo] = nodo?.ToString();
                 break;
         }
+    }
+
+    private sealed class EmergenciaResumenAuditoria
+    {
+        public string NumeroIncidente { get; set; } = string.Empty;
+        public string? Unidad { get; set; }
+        public string? Tipo { get; set; }
+        public string? Personal { get; set; }
+        public string? Paciente { get; set; }
+    }
+
+    private sealed class AsignacionResumenAuditoria
+    {
+        public string? Unidad { get; set; }
+        public string? TipoServicio { get; set; }
+        public string? Piloto { get; set; }
+        public string? Camillero { get; set; }
     }
 
     private sealed class SolicitudEdicionAuditoria

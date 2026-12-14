@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Plus, Truck, Info, Pencil, AlertTriangle, Search, ChevronRight, Package, Link2, Trash2 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
@@ -564,7 +564,7 @@ export function EquipoUnidadesPage() {
 
       <Modal
         open={assignOpen}
-        onClose={() => setAssignOpen(false)}
+        onClose={handleCancelAssign}
         size="xl"
         variant="glass"
         title="Asignar Equipo a Unidad"
@@ -658,7 +658,7 @@ export function EquipoUnidadesPage() {
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={handleCancelEdit}
         size="md"
         variant="glass"
         title={editing ? "Editar Asignación" : "Asignar Equipo a Unidad"}

@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { ArrowLeftRight, Download, X, SlidersHorizontal, AlertTriangle } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
@@ -328,7 +328,7 @@ export function MovimientosPage() {
       {/* Ajuste Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={handleCancel}
         size="md"
         variant="glass"
         title="Ajuste de Inventario"

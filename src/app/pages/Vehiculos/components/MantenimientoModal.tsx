@@ -422,7 +422,7 @@ export function MantenimientoModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleCancel}
       size="full"
       title={mantenimiento ? "Editar hoja de mantenimiento" : "Hoja de control y reporte de mantenimiento"}
       description={

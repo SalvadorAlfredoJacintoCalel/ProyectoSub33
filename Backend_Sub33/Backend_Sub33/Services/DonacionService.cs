@@ -386,9 +386,12 @@ namespace Backend_Sub33.Services
                 }
 
                 var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
-                var montoTotal = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
                 var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
                 var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+                var montoMateriales = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
+                var montoTotal = origenRecepcion == "Civil"
+                    ? Math.Max(0, dto.Monto)
+                    : montoMateriales;
 
                 var donacionId = await connection.QuerySingleAsync<int>(@"
                     INSERT INTO donaciones (fecha, no_recibo, donante, dpi_nit, telefono, tipo, categoria, descripcion, monto, estado, metodo_pago, no_comprobante, subestacion, origen_recepcion, created_at, updated_at)
@@ -492,9 +495,12 @@ namespace Backend_Sub33.Services
                 await RevertirInventarioAsync(connection, transaction, id, (string?)anterior?.no_recibo);
 
                 var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
-                var montoTotal = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
                 var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
                 var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+                var montoMateriales = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
+                var montoTotal = origenRecepcion == "Civil"
+                    ? Math.Max(0, dto.Monto)
+                    : montoMateriales;
 
                 await connection.ExecuteAsync(@"
                     UPDATE donaciones SET

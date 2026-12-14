@@ -942,7 +942,7 @@ function PeriodoModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleCancel}
       size="lg"
       title="Configurar período"
       description={`${MESES[mes - 1]} ${anio}`}
@@ -1260,7 +1260,7 @@ function CuponModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleCancel}
       size="xl"
       title={cupon ? "Editar cupón" : "Nuevo cupón"}
       description={`${MESES[mes - 1]} ${anio}`}

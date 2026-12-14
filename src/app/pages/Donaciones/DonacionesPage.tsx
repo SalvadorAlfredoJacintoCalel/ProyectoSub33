@@ -333,7 +333,7 @@ function DonacionModal({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={handleCancel}
       size="xl"
       variant="glass"
       title={isEditing ? "Editar Adquisición" : `Nueva Adquisición ${mode}`}
@@ -358,6 +358,7 @@ function DonacionModal({
         onSubmit={handleSubmit}
         onCancel={handleCancel}
         saving={saving}
+        allowOrigenChange={isEditing}
         submitLabel={isEditing ? "Guardar Cambios" : "Registrar Adquisición"}
         cancelLabel="Cancelar"
       />
@@ -526,7 +527,9 @@ export function DonacionesPage() {
       return false;
     }
 
-    const monto = civil ? 0 : (Number(form.cantidad) || 0) * (Number(form.valorUnitario) || 0);
+    const monto = civil
+      ? (Number(form.cantidad) || 0)
+      : (Number(form.cantidad) || 0) * (Number(form.valorUnitario) || 0);
     const noRecibo = form.noRecibo.trim() || generarRecibo();
     const materiales = [
       {
