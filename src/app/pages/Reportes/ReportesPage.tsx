@@ -563,11 +563,6 @@ export function ReportesPage() {
       }
       y += rowH;
 
-      const dividerY = y + 7;
-      doc.setDrawColor(17, 24, 39);
-      doc.setLineWidth(0.5);
-      doc.line(margenX, dividerY, pageW - margenX, dividerY);
-
       doc.setTextColor(0, 0, 0);
       const anchoFirma = contentW / 3;
       const dibujarFirma = (firma: (typeof FIRMAS_PDF)[number], centroX: number, top: number) => {
@@ -581,11 +576,11 @@ export function ReportesPage() {
         doc.text(firma.cargo, centroX, top + 8, { align: "center" });
       };
 
-      const firmaTop = dividerY + 8;
+      const firmaTop = y + 16;
       FIRMAS_PDF.slice(0, 3).forEach((firma, i) => {
         dibujarFirma(firma, margenX + anchoFirma * (i + 0.5), firmaTop);
       });
-      dibujarFirma(FIRMAS_PDF[3], pageW / 2, firmaTop + 17);
+      dibujarFirma(FIRMAS_PDF[3], pageW / 2, firmaTop + 18);
 
       doc.save(nombreArchivo);
     } catch (err) {
