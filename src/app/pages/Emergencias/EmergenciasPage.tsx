@@ -31,6 +31,30 @@ import type { Emergencia, EmergenciaListItem, EmergenciaFiltros, EstadoEmergenci
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const RED = "var(--red)";
 
+function fechaAsignacionMs(valor?: string | null): number | null {
+  if (!valor) return null;
+  const texto = /^\d{4}-\d{2}-\d{2}$/.test(valor) ? `${valor}T00:00:00` : valor;
+  const ms = new Date(texto).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function estadoAsignacionEmergencia(a: AsignacionEmergencia): "Realizado" | "No lo realizó" | "Pendiente" {
+  if (a.completadaEn) return "Realizado";
+  const fecha = fechaAsignacionMs(a.fechaProgramada ?? a.createdAt);
+  if (fecha === null) return "Pendiente";
+  const dia = new Date(fecha);
+  dia.setHours(0, 0, 0, 0);
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  return dia.getTime() < hoy.getTime() ? "No lo realizó" : "Pendiente";
+}
+
+function badgeEstado(estado: "Realizado" | "No lo realizó" | "Pendiente") {
+  if (estado === "Realizado") return { label: "Completado", bg: "#dcfce7", fg: "#166534", border: "#bbf7d0" };
+  if (estado === "No lo realizó") return { label: "No realizado", bg: "#fee2e2", fg: "#991b1b", border: "#fecaca" };
+  return { label: "Pendiente", bg: "#fef9c3", fg: "#854d0e", border: "#fde68a" };
+}
+
 // ─── Types (para impresión y reporte) ────────────────────────────────────────
 type Service = {
   id: string;
@@ -1052,6 +1076,7 @@ export function EmergenciasPage() {
     setAsignacionPrefill({
       asignacionId: asignacion.id,
       vehiculoId: asignacion.vehiculoId,
+      tipoServicio: asignacion.tipoServicio,
       pilotoPersonalId: asignacion.pilotoPersonalId ?? null,
       pilotoNombre: asignacion.pilotoNombre ?? "Piloto asignado",
       pilotoRolServicioId: asignacion.pilotoRolServicioId ?? null,
@@ -1591,31 +1616,54 @@ export function EmergenciasPage() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {asignaciones.map((asignacion) => (
-                <div key={asignacion.id} className="rounded-xl p-4 flex flex-col gap-3" style={{ border: "1px solid var(--border)", background: "var(--bg-input)" }}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>Unidad {asignacion.unidad}</p>
-                      <p className="text-[12px] font-semibold" style={{ color: RED }}>{asignacion.tipoServicio}</p>
+              {asignaciones.map((asignacion) => {
+                const estado = estadoAsignacionEmergencia(asignacion);
+                const badge = badgeEstado(estado);
+                return (
+                  <div key={asignacion.id} className="rounded-xl p-4 flex flex-col gap-3" style={{ border: "1px solid var(--border)", background: "var(--bg-input)" }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>Unidad {asignacion.unidad}</p>
+                        <p className="text-[12px] font-semibold" style={{ color: RED }}>{asignacion.tipoServicio}</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold" style={{ background: badge.bg, color: badge.fg, borderColor: badge.border }}>
+                        {badge.label}
+                      </span>
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                      <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Piloto:</span> <span style={{ color: "var(--text-1)" }}>{asignacion.pilotoNombre ?? "-"}</span></div>
+                      <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Camillero:</span> <span style={{ color: "var(--text-1)" }}>{asignacion.camilleroNombre ?? "-"}</span></div>
+                      <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Fecha:</span> <span style={{ color: "var(--text-1)" }}>{(asignacion.fechaProgramada ?? asignacion.createdAt).slice(0, 10)}</span></div>
+                    </div>
+                    {asignacion.descripcion && (
+                      <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{asignacion.descripcion}</p>
+                    )}
+                    {estado === "Realizado" ? (
+                      <span className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide" style={{ background: "#dcfce7", color: "#166534" }}>
+                        Servicio registrado
+                      </span>
+                    ) : estado === "No lo realizó" ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="self-start px-4 py-2 rounded-lg text-[12px] font-bold opacity-60 cursor-not-allowed"
+                        style={{ background: "#e5e7eb", color: "#6b7280" }}
+                      >
+                        Plazo vencido
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => abrirAsignacion(asignacion)}
+                        className="self-start flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                        style={{ background: RED }}
+                      >
+                        Abrir servicio
+                      </button>
+                    )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
-                    <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Piloto:</span> <span style={{ color: "var(--text-1)" }}>{asignacion.pilotoNombre ?? "-"}</span></div>
-                    <div><span className="font-bold" style={{ color: "var(--text-2)" }}>Camillero:</span> <span style={{ color: "var(--text-1)" }}>{asignacion.camilleroNombre ?? "-"}</span></div>
-                  </div>
-                  {asignacion.descripcion && (
-                    <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{asignacion.descripcion}</p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => abrirAsignacion(asignacion)}
-                    className="self-start flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-bold text-white"
-                    style={{ background: RED }}
-                  >
-                    Abrir servicio
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

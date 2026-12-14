@@ -45,7 +45,12 @@ public class ActionLogFilter : IAsyncActionFilter
         "password", "password_hash", "passwordHash", "nueva_password", "nuevaPassword",
         "contrasena", "contraseña", "token", "access_token", "accessToken",
         "refresh_token", "refreshToken", "secret", "authorization", "pin", "cookie",
-        "foto_base64", "fotoBase64"
+        "foto_base64", "fotoBase64", "firma_base64", "firmaBase64"
+    };
+
+    private static readonly HashSet<string> CamposCambioIgnorados = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "created_at", "updated_at", "createdAt", "updatedAt"
     };
 
     private readonly AppDbContext _context;
@@ -67,6 +72,8 @@ public class ActionLogFilter : IAsyncActionFilter
         string? detallePayload = null;
         string? entidadId = null;
         string? snapshotEmergenciaAntes = null;
+        string? snapshotEntidadAntes = null;
+        SnapshotEntidadAuditoria? snapshotEntidadObjetivo = null;
         SolicitudEdicionAuditoria? solicitudAuditoria = null;
         SolicitudEdicionAuditoria? solicitudAprobacion = null;
         SolicitudEdicionAuditoria? solicitudConsumo = null;
@@ -103,6 +110,38 @@ public class ActionLogFilter : IAsyncActionFilter
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "No se pudo capturar el estado previo de la emergencia {Id}", entidadId);
+            }
+        }
+
+        if (MetodosMutantes.Contains(method)
+            && !pathActual.StartsWith("/api/emergencias", StringComparison.OrdinalIgnoreCase)
+            && !pathActual.StartsWith("/api/solicitudes-edicion", StringComparison.OrdinalIgnoreCase)
+            && !pathActual.StartsWith("/api/auth", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(entidadId))
+        {
+            var objetivo = ResolverSnapshotEntidad(pathActual);
+            var idValido = objetivo?.EsGuid == true
+                ? Guid.TryParse(entidadId, out _)
+                : long.TryParse(entidadId, out _);
+
+            if (objetivo != null && idValido)
+            {
+                try
+                {
+                    var connectionString = _context.Database.GetConnectionString();
+                    if (!string.IsNullOrWhiteSpace(connectionString))
+                    {
+                        await using var snapshotConnection = new NpgsqlConnection(connectionString);
+                        await snapshotConnection.OpenAsync(http.RequestAborted);
+                        snapshotEntidadAntes = await CapturarEntidadJsonAsync(
+                            snapshotConnection, objetivo, entidadId);
+                        snapshotEntidadObjetivo = snapshotEntidadAntes == null ? null : objetivo;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "No se pudo capturar el estado previo de {Modulo} {Id}", pathActual, entidadId);
+                }
             }
         }
 
@@ -265,7 +304,7 @@ public class ActionLogFilter : IAsyncActionFilter
                             ? "aprobacion-solicitud-edicion"
                             : "consumo-edicion",
                         solicitudId = solicitudFinal.SolicitudId,
-                        modulo = solicitudFinal.Modulo,
+                        modulo = NormalizarModuloVisible(solicitudFinal.Modulo),
                         entidadId = solicitudFinal.EntidadId,
                         referencia,
                         motivoSolicitado = solicitudFinal.Motivo,
@@ -312,6 +351,11 @@ public class ActionLogFilter : IAsyncActionFilter
                     if (snapshotDespues != null)
                     {
                         var cambios = CalcularCambios(snapshotEmergenciaAntes, snapshotDespues);
+                        if (cambios.Count == 0)
+                        {
+                            return;
+                        }
+
                         var usuarios = await ObtenerMapaUsuariosAsync(auditoriaConnection);
 
                         var numeroIncidente = ExtraerNumeroIncidente(snapshotDespues) ?? entidadId ?? string.Empty;
@@ -361,12 +405,120 @@ public class ActionLogFilter : IAsyncActionFilter
             }
         }
 
+        var cambiosEntidad = new List<CambioAuditoria>();
+        if (!detallePersonalizado
+            && snapshotEntidadAntes != null
+            && snapshotEntidadObjetivo != null
+            && !string.IsNullOrWhiteSpace(entidadId))
+        {
+            try
+            {
+                var connectionString = _context.Database.GetConnectionString();
+                if (!string.IsNullOrWhiteSpace(connectionString))
+                {
+                    await using var diffConnection = new NpgsqlConnection(connectionString);
+                    await diffConnection.OpenAsync(http.RequestAborted);
+                    var snapshotDespues = await CapturarEntidadJsonAsync(
+                        diffConnection, snapshotEntidadObjetivo, entidadId);
+
+                    if (snapshotDespues != null)
+                    {
+                        cambiosEntidad = CalcularCambios(snapshotEntidadAntes, snapshotDespues);
+                        if (cambiosEntidad.Count == 0)
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No se pudo comparar el estado de la entidad auditada {Id}", entidadId);
+            }
+        }
+
         if (!detallePersonalizado)
         {
             descripcionLegible = GenerarDescripcionLegible(
                 accion, modulo, entidadId, path, context.ActionArguments, username);
             detallePayload = ConstruirDetallePayload(
                 detallePayload, accion, modulo, entidadId, username, context.ActionArguments, executed.Result);
+
+            if (modulo == "vehiculos"
+                && accion == "Asignar"
+                && path.Contains("/asignaciones-mantenimiento", StringComparison.OrdinalIgnoreCase)
+                && !path.Contains("/aceptar", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var dto = ObtenerDto(context.ActionArguments);
+                    var vehiculoId = BuscarTexto(dto, "VehiculoId");
+                    var pilotoId = BuscarTexto(dto, "PilotoUsuarioId");
+
+                    if (int.TryParse(vehiculoId, out var idVehiculo)
+                        && Guid.TryParse(pilotoId, out var idPiloto))
+                    {
+                        var connectionString = _context.Database.GetConnectionString();
+                        if (!string.IsNullOrWhiteSpace(connectionString))
+                        {
+                            await using var resumenConnection = new NpgsqlConnection(connectionString);
+                            await resumenConnection.OpenAsync(http.RequestAborted);
+
+                            var resumen = await ObtenerResumenAsignacionRecienteAsync(
+                                resumenConnection, idVehiculo, idPiloto);
+
+                            if (resumen != null)
+                            {
+                                var tipo = BuscarTexto(dto, "Tipo") ?? resumen.TipoServicio ?? "programado";
+                                var unidad = resumen.Unidad;
+                                if (!string.IsNullOrWhiteSpace(unidad)
+                                    && !unidad.StartsWith("Unidad", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    unidad = $"Unidad {unidad}";
+                                }
+
+                                var vehiculo = string.Join(" ", new[] { resumen.Descripcion, unidad }
+                                    .Where(v => !string.IsNullOrWhiteSpace(v)));
+                                if (string.IsNullOrWhiteSpace(vehiculo))
+                                {
+                                    vehiculo = "vehículo";
+                                }
+
+                                var detallesAsignacion = new List<string>();
+                                var fechaAsignacion = FormatearFechaCorta(BuscarTexto(dto, "FechaProgramada"));
+                                if (!string.IsNullOrWhiteSpace(fechaAsignacion))
+                                    detallesAsignacion.Add($"Fecha: {fechaAsignacion}");
+                                if (!string.IsNullOrWhiteSpace(resumen.Piloto))
+                                    detallesAsignacion.Add($"Piloto: {resumen.Piloto}");
+
+                                descripcionLegible =
+                                    $"Asignó mantenimiento {tipo} — {vehiculo}{FormatearDetalles(detallesAsignacion)}.";
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "No se pudo enriquecer el resumen de la asignación de mantenimiento");
+                }
+            }
+
+            if (accion == "Eliminar / Baja"
+                && !string.IsNullOrWhiteSpace(snapshotEntidadAntes)
+                && !string.IsNullOrWhiteSpace(entidadId))
+            {
+                detallePayload = AgregarRegistroEliminadoAlDetalle(detallePayload, snapshotEntidadAntes);
+            }
+
+            if (cambiosEntidad.Count > 0)
+            {
+                detallePayload = AgregarCambiosAlDetalle(detallePayload, cambiosEntidad);
+                var resumenCambios = cambiosEntidad.Count == 1
+                    ? "1 campo modificado"
+                    : $"{cambiosEntidad.Count} campos modificados";
+                descripcionLegible =
+                    $"{descripcionLegible.TrimEnd('.')} — {resumenCambios}.";
+            }
 
             if (modulo == "emergencias"
                 && int.TryParse(entidadId, out var emergenciaAuditoriaId))
@@ -407,23 +559,34 @@ public class ActionLogFilter : IAsyncActionFilter
                             if (emergencia != null)
                             {
                                 var partes = new List<string>();
-                                if (!string.IsNullOrWhiteSpace(emergencia.Unidad))
-                                    partes.Add($"Unidad: {emergencia.Unidad}");
                                 if (!string.IsNullOrWhiteSpace(emergencia.Tipo))
                                     partes.Add($"Tipo: {emergencia.Tipo}");
+                                if (!string.IsNullOrWhiteSpace(emergencia.Unidad))
+                                    partes.Add($"Unidad: {emergencia.Unidad}");
                                 if (!string.IsNullOrWhiteSpace(emergencia.Personal))
                                     partes.Add($"Personal: {emergencia.Personal}");
                                 if (!string.IsNullOrWhiteSpace(emergencia.Paciente))
                                     partes.Add($"Paciente: {emergencia.Paciente}");
 
-                                var asignacionId = BuscarTexto(
-                                    ObtenerDto(context.ActionArguments), "AsignacionId");
-                                var desdeAsignacion = string.IsNullOrWhiteSpace(asignacionId)
-                                    ? string.Empty
-                                    : $" desde asignación #{asignacionId}";
+                                if (accion == "Crear" && !string.IsNullOrWhiteSpace(emergencia.Tipo))
+                                {
+                                    var unidad = string.IsNullOrWhiteSpace(emergencia.Unidad)
+                                        ? string.Empty
+                                        : $" (Unidad: {emergencia.Unidad})";
+                                    descripcionLegible =
+                                        $"Registró servicio {emergencia.NumeroIncidente} — {emergencia.Tipo}{unidad}.";
+                                }
+                                else
+                                {
+                                    var asignacionId = BuscarTexto(
+                                        ObtenerDto(context.ActionArguments), "AsignacionId");
+                                    var desdeAsignacion = string.IsNullOrWhiteSpace(asignacionId)
+                                        ? string.Empty
+                                        : $" desde asignación #{asignacionId}";
 
-                                descripcionLegible =
-                                    $"{VerboAccion(accion, path)} servicio {emergencia.NumeroIncidente}{desdeAsignacion}{FormatearDetalles(partes)}.";
+                                    descripcionLegible =
+                                        $"{VerboAccion(accion, path)} servicio {emergencia.NumeroIncidente}{desdeAsignacion}{FormatearDetalles(partes)}.";
+                                }
                             }
                         }
                     }
@@ -458,7 +621,7 @@ public class ActionLogFilter : IAsyncActionFilter
                 UsuarioNombre = username,
                 Metodo = method.ToUpperInvariant(),
                 Ruta = path,
-                Modulo = modulo,
+                Modulo = NormalizarModuloVisible(modulo),
                 Accion = accion,
                 FechaHora = GuatemalaTime.Now,
             };
@@ -578,17 +741,31 @@ public class ActionLogFilter : IAsyncActionFilter
 
         switch (moduloLower)
         {
-            case "donaciones":
-                AgregarParte(partes, "Recibo", BuscarTexto(dto, "NoRecibo"));
-                AgregarParte(partes, "Donante", BuscarTexto(dto, "Donante"));
-                AgregarParte(partes, "Tipo", BuscarTexto(dto, "Tipo"));
+            case "donaciones" or "adquisiciones":
+                var donante = BuscarTexto(dto, "Donante");
                 AgregarParte(partes, "Origen", BuscarTexto(dto, "OrigenRecepcion"));
                 AgregarParte(partes, "Monto", FormatearMonto(BuscarTexto(dto, "Monto")));
-                AgregarParte(partes, "Estado", BuscarTexto(dto, "Estado"));
-                break;
+
+                var referenciaDonacion = !string.IsNullOrWhiteSpace(referencia)
+                    ? referencia
+                    : BuscarTexto(dto, "NoRecibo");
+                var baseDonacion = string.IsNullOrWhiteSpace(referenciaDonacion)
+                    ? "adquisición"
+                    : $"adquisición {referenciaDonacion}";
+                var sujetoDonacion = string.IsNullOrWhiteSpace(donante)
+                    ? string.Empty
+                    : $" — {donante.Trim()}";
+
+                return $"{verbo} {baseDonacion}{sujetoDonacion}{FormatearDetalles(partes)}.";
 
             case "vehiculos":
-                if (path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase))
+                if (path.Contains("/asignaciones-mantenimiento", StringComparison.OrdinalIgnoreCase))
+                {
+                    AgregarParte(partes, "Tipo", BuscarTexto(dto, "Tipo"));
+                    AgregarParte(partes, "Vehículo", BuscarTexto(dto, "VehiculoId"));
+                    AgregarParte(partes, "Fecha", FormatearFechaCorta(BuscarTexto(dto, "FechaProgramada")));
+                }
+                else if (path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase))
                 {
                     AgregarParte(partes, "Tipo", BuscarTexto(dto, "Tipo"));
                     AgregarParte(partes, "Descripción", BuscarTexto(dto, "Descripcion"));
@@ -683,6 +860,8 @@ public class ActionLogFilter : IAsyncActionFilter
 
     private static string SustantivoEntidad(string modulo, string path)
     {
+        if (modulo == "vehiculos" && path.Contains("/asignaciones-mantenimiento", StringComparison.OrdinalIgnoreCase))
+            return "mantenimiento";
         if (modulo == "vehiculos" && path.Contains("/mantenimientos", StringComparison.OrdinalIgnoreCase))
             return "mantenimiento";
         if (modulo == "inventario" && path.Contains("/movimientos", StringComparison.OrdinalIgnoreCase))
@@ -751,6 +930,18 @@ public class ActionLogFilter : IAsyncActionFilter
 
         return decimal.TryParse(valor, NumberStyles.Any, CultureInfo.InvariantCulture, out var monto)
             ? $"Q {monto.ToString("N2", CultureInfo.GetCultureInfo("es-GT"))}"
+            : valor;
+    }
+
+    private static string? FormatearFechaCorta(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+        {
+            return null;
+        }
+
+        return DateTime.TryParse(valor, CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha)
+            ? fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             : valor;
     }
 
@@ -911,7 +1102,7 @@ public class ActionLogFilter : IAsyncActionFilter
         }
 
         detalle["accion"] = accion;
-        detalle["modulo"] = modulo;
+        detalle["modulo"] = NormalizarModuloVisible(modulo);
         detalle["entidadId"] = entidadId;
 
         if (!string.IsNullOrWhiteSpace(username))
@@ -1100,6 +1291,28 @@ public class ActionLogFilter : IAsyncActionFilter
             sql, new { Id = asignacionId });
     }
 
+    private static Task<AsignacionResumenAuditoria?> ObtenerResumenAsignacionRecienteAsync(
+        DbConnection connection, int vehiculoId, Guid pilotoId)
+    {
+        const string sql = @"
+            SELECT COALESCE(NULLIF(TRIM(CONCAT_WS(' ', v.marca, v.modelo)), ''), '') AS Descripcion,
+                   COALESCE(NULLIF(TRIM(v.no_unidad), ''),
+                            NULLIF(TRIM(v.codigo), '')) AS Unidad,
+                   a.tipo_servicio AS TipoServicio,
+                   COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pp.primer_nombre, pp.segundo_nombre, pp.primer_apellido, pp.segundo_apellido)), ''), pu.username) AS Piloto
+            FROM asignaciones_mantenimiento a
+            JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+            JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
+            LEFT JOIN personal pp ON pp.personal_id = pu.personal_id
+            WHERE a.vehiculo_id = @VehiculoId
+              AND a.piloto_usuario_id = @PilotoId
+            ORDER BY a.asignacion_id DESC
+            LIMIT 1";
+
+        return connection.QueryFirstOrDefaultAsync<AsignacionResumenAuditoria>(
+            sql, new { VehiculoId = vehiculoId, PilotoId = pilotoId });
+    }
+
     private static string? ExtraerModuloObjetivo(IDictionary<string, object?> argumentos)
     {
         // Extrae la propiedad "Modulo" de los DTOs de solicitud de edición
@@ -1182,6 +1395,150 @@ public class ActionLogFilter : IAsyncActionFilter
         }
 
         return null;
+    }
+
+    private static SnapshotEntidadAuditoria? ResolverSnapshotEntidad(string path)
+    {
+        var segmentos = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segmentos.Length < 3
+            || !segmentos[0].Equals("api", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var modulo = segmentos[1].ToLowerInvariant();
+        var recurso = segmentos[2].ToLowerInvariant();
+
+        switch (modulo)
+        {
+            case "donaciones":
+                return long.TryParse(recurso, out _)
+                    ? new SnapshotEntidadAuditoria("donaciones", "donacion_id")
+                    : null;
+
+            case "finanzas":
+                return long.TryParse(recurso, out _)
+                    ? new SnapshotEntidadAuditoria("finanzas_transacciones", "transaccion_id")
+                    : null;
+
+            case "inventario":
+                if (recurso == "items" && segmentos.Length >= 4 && long.TryParse(segmentos[3], out _))
+                    return new SnapshotEntidadAuditoria("inventario_items", "item_id");
+                if (recurso == "movimientos" && segmentos.Length >= 4 && long.TryParse(segmentos[3], out _))
+                    return new SnapshotEntidadAuditoria("inventario_movimientos", "movimiento_id");
+                return null;
+
+            case "vehiculos":
+                if (recurso == "mantenimientos" && segmentos.Length >= 4 && long.TryParse(segmentos[3], out _))
+                    return new SnapshotEntidadAuditoria("vehiculo_mantenimientos", "mantenimiento_id");
+                if (recurso == "asignaciones-mantenimiento" && segmentos.Length >= 4 && long.TryParse(segmentos[3], out _))
+                    return new SnapshotEntidadAuditoria("asignaciones_mantenimiento", "asignacion_id");
+                if (recurso == "cupones" && segmentos.Length >= 4 && long.TryParse(segmentos[3], out _))
+                    return new SnapshotEntidadAuditoria("vehiculo_cupones", "registro_id");
+                if (long.TryParse(recurso, out _))
+                {
+                    if (segmentos.Length == 3)
+                        return new SnapshotEntidadAuditoria("vehiculos", "vehiculo_id");
+                    if (segmentos.Length == 4
+                        && (segmentos[3].Equals("estado", StringComparison.OrdinalIgnoreCase)
+                            || segmentos[3].Equals("estado-operativo", StringComparison.OrdinalIgnoreCase)))
+                        return new SnapshotEntidadAuditoria("vehiculos", "vehiculo_id");
+                }
+                return null;
+
+            case "personal":
+                return segmentos.Length == 3 && Guid.TryParse(recurso, out _)
+                    ? new SnapshotEntidadAuditoria("personal", "personal_id", true)
+                    : null;
+
+            default:
+                return null;
+        }
+    }
+
+    private static Task<string?> CapturarEntidadJsonAsync(
+        DbConnection connection, SnapshotEntidadAuditoria objetivo, string entidadId)
+    {
+        var filtro = objetivo.EsGuid
+            ? $"t.{objetivo.Clave} = @Id::uuid"
+            : $"t.{objetivo.Clave} = @Id";
+
+        var sql = $"SELECT to_jsonb(t)::text FROM {objetivo.Tabla} t WHERE {filtro}";
+        object parametro = objetivo.EsGuid
+            ? entidadId
+            : long.Parse(entidadId, CultureInfo.InvariantCulture);
+
+        return connection.QueryFirstOrDefaultAsync<string>(sql, new { Id = parametro });
+    }
+
+    private static string? AgregarCambiosAlDetalle(
+        string? detalleBase, IReadOnlyCollection<CambioAuditoria> cambios)
+    {
+        JsonObject detalle;
+        try
+        {
+            detalle = string.IsNullOrWhiteSpace(detalleBase)
+                ? new JsonObject()
+                : JsonNode.Parse(detalleBase) as JsonObject ?? new JsonObject();
+        }
+        catch
+        {
+            detalle = new JsonObject();
+        }
+
+        detalle["cambios"] = JsonSerializer.SerializeToNode(cambios);
+        var json = detalle.ToJsonString();
+        return json.Length > MaxPayload ? json[..MaxPayload] : json;
+    }
+
+    private static string? AgregarRegistroEliminadoAlDetalle(string? detalleBase, string snapshotAntes)
+    {
+        JsonObject detalle;
+        try
+        {
+            detalle = string.IsNullOrWhiteSpace(detalleBase)
+                ? new JsonObject()
+                : JsonNode.Parse(detalleBase) as JsonObject ?? new JsonObject();
+        }
+        catch
+        {
+            detalle = new JsonObject();
+        }
+
+        try
+        {
+            var registro = JsonNode.Parse(snapshotAntes);
+            if (registro != null)
+            {
+                SanitizarNodo(registro);
+                detalle["registroEliminado"] = registro;
+            }
+        }
+        catch
+        {
+            return detalleBase;
+        }
+
+        var json = detalle.ToJsonString();
+        return json.Length > MaxPayload ? json[..MaxPayload] : json;
+    }
+
+    private static bool EsCambioIgnorado(string clave)
+    {
+        var simple = clave;
+        var punto = simple.LastIndexOf('.');
+        if (punto >= 0)
+        {
+            simple = simple[(punto + 1)..];
+        }
+
+        var corchete = simple.IndexOf('[');
+        if (corchete >= 0)
+        {
+            simple = simple[..corchete];
+        }
+
+        return CamposCambioIgnorados.Contains(simple) || CamposSensibles.Contains(simple);
     }
 
     private static Task<string?> CapturarEmergenciaJsonAsync(DbConnection connection, int emergenciaId)
@@ -1302,13 +1659,18 @@ public class ActionLogFilter : IAsyncActionFilter
     private static int ClaveUsuario(Guid usuarioId)
         => BitConverter.ToInt32(usuarioId.ToByteArray(), 0);
 
+    private static string NormalizarModuloVisible(string modulo)
+        => (modulo ?? string.Empty).Trim().ToLowerInvariant() is "donaciones" or "adquisiciones"
+            ? "Adquisiciones"
+            : modulo ?? string.Empty;
+
     private static string ModuloLegible(string modulo) => (modulo ?? string.Empty).ToLowerInvariant() switch
     {
         "emergencias" => "Emergencias",
         "vehiculos" => "Vehículos",
         "inventario" => "Inventario",
         "finanzas" => "Finanzas",
-        "donaciones" => "Donaciones",
+        "donaciones" or "adquisiciones" => "Adquisiciones",
         "personal" => "Personal",
         "cupones" => "Cupones",
         _ => modulo ?? string.Empty,
@@ -1337,7 +1699,7 @@ public class ActionLogFilter : IAsyncActionFilter
             "vehiculos" => $"Vehículo #{entidadId}",
             "inventario" => $"Ítem #{entidadId}",
             "finanzas" => $"Transacción #{entidadId}",
-            "donaciones" => $"Donación #{entidadId}",
+            "donaciones" or "adquisiciones" => $"Adquisición #{entidadId}",
             "personal" => $"Miembro #{entidadId}",
             _ => $"Registro #{entidadId}",
         };
@@ -1364,6 +1726,11 @@ public class ActionLogFilter : IAsyncActionFilter
 
         foreach (var clave in antes.Keys.Union(despues.Keys).OrderBy(k => k, StringComparer.Ordinal))
         {
+            if (EsCambioIgnorado(clave))
+            {
+                continue;
+            }
+
             antes.TryGetValue(clave, out var valorAntes);
             despues.TryGetValue(clave, out var valorDespues);
 
@@ -1441,6 +1808,7 @@ public class ActionLogFilter : IAsyncActionFilter
 
     private sealed class AsignacionResumenAuditoria
     {
+        public string? Descripcion { get; set; }
         public string? Unidad { get; set; }
         public string? TipoServicio { get; set; }
         public string? Piloto { get; set; }
@@ -1468,6 +1836,8 @@ public class ActionLogFilter : IAsyncActionFilter
     }
 
     private sealed record CambioAuditoria(string campo, string? antes, string? despues);
+
+    private sealed record SnapshotEntidadAuditoria(string Tabla, string Clave, bool EsGuid = false);
 
     private static string? SerializarArgumentosSanitizados(IDictionary<string, object?> argumentos)
     {

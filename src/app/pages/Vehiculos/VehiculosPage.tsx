@@ -97,6 +97,7 @@ export function VehiculosPage() {
   const [mantenimientoVehiculo, setMantenimientoVehiculo] = useState<Vehiculo | null>(null);
   const [asignarOpen, setAsignarOpen] = useState(false);
   const [asignarVehiculo, setAsignarVehiculo] = useState<Vehiculo | null>(null);
+  const [asignarTipo, setAsignarTipo] = useState<string | null>(null);
   const [mantenimientoTarget, setMantenimientoTarget] = useState<VehiculoMantenimiento | null>(null);
   const [aceptarAsignacionId, setAceptarAsignacionId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState("flota");
@@ -344,11 +345,13 @@ export function VehiculosPage() {
 
   function abrirAsignarMantenimiento(v: Vehiculo) {
     setAsignarVehiculo(v);
+    setAsignarTipo(null);
     setAsignarOpen(true);
   }
 
-  function abrirAsignarDesdeCabecera() {
+  function abrirAsignarDesdeCabecera(tipo?: string) {
     setAsignarVehiculo(null);
+    setAsignarTipo(tipo ?? null);
     setAsignarOpen(true);
   }
 
@@ -467,18 +470,6 @@ export function VehiculosPage() {
             <div className="w-44">
               <SelectField
                 label=""
-                placeholder="Todos los orígenes"
-                value={filtros.origen ?? ""}
-                onChange={(v) => aplicarFiltros({ origen: v || undefined, pagina: 1 })}
-                options={[
-                  { value: "Compra Propia", label: "Compra Propia" },
-                  { value: "Donado", label: "Donado" },
-                ]}
-              />
-            </div>
-            <div className="w-44">
-              <SelectField
-                label=""
                 placeholder="Todos los registros"
                 value={filtros.estado ?? ""}
                 onChange={(v) => aplicarFiltros({ estado: (v as "Activo" | "Inactivo") || undefined, pagina: 1 })}
@@ -488,41 +479,48 @@ export function VehiculosPage() {
                 ]}
               />
             </div>
-            <Button
-              variant="outline"
-              onClick={() => aplicarFiltros({ busqueda: "", tipoId: undefined, estadoOperativo: undefined, origen: undefined, estado: undefined, pagina: 1 })}
-            >
-              Limpiar
-            </Button>
-            <FiltroEliminados
-              visible={isAdmin}
-              checked={filtros.estado === "Inactivo"}
-              onChange={(v) => aplicarFiltros({ estado: v ? "Inactivo" : undefined, pagina: 1 })}
-              label="Papelera (bajas)"
-            />
-            {puedeImprimir("vehiculos") && (
-              <Button variant="outline" onClick={() => void printList.imprimir()}>
-                <Printer size={16} />
-                Imprimir
-              </Button>
-            )}
-            {isAdmin && (
-              <Button variant="brand-outline" onClick={abrirAsignarDesdeCabecera}>
-                <Wrench size={16} />
-                Asignar unidad a servicio
-              </Button>
-            )}
-            {puedeCrear("vehiculos") && (
-              <Button
-                onClick={() => {
-                  setEditTarget(null);
-                  setShowForm(true);
-                }}
-              >
-                <Plus size={16} />
-                Nuevo vehículo
-              </Button>
-            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <FiltroEliminados
+                visible={isAdmin}
+                checked={filtros.estado === "Inactivo"}
+                onChange={(v) => aplicarFiltros({ estado: v ? "Inactivo" : undefined, pagina: 1 })}
+                label="Papelera (bajas)"
+              />
+              {puedeImprimir("vehiculos") && (
+                <Button variant="outline" onClick={() => void printList.imprimir()}>
+                  <Printer size={16} />
+                  Imprimir
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <Button variant="brand-outline" onClick={() => abrirAsignarDesdeCabecera("Mantenimiento completo")}>
+                  <Wrench size={16} />
+                  Asignación Mantenimiento
+                </Button>
+              )}
+              {isAdmin && (
+                <Button variant="brand-outline" onClick={() => abrirAsignarDesdeCabecera("Mantenimiento rápido")}>
+                  <Wrench size={16} />
+                  Asignación Mantenimiento Rápido
+                </Button>
+              )}
+              {puedeCrear("vehiculos") && (
+                <Button
+                  onClick={() => {
+                    setEditTarget(null);
+                    setShowForm(true);
+                  }}
+                >
+                  <Plus size={16} />
+                  Nuevo vehículo
+                </Button>
+              )}
+            </div>
           </div>
 
           {error && (
@@ -745,9 +743,11 @@ export function VehiculosPage() {
         open={asignarOpen}
         vehiculos={stats.length > 0 ? stats : vehiculos}
         vehiculoInicial={asignarVehiculo}
+        tipoInicial={asignarTipo}
         onClose={() => {
           setAsignarOpen(false);
           setAsignarVehiculo(null);
+          setAsignarTipo(null);
         }}
         onSubmit={asignarMantenimiento}
       />
@@ -831,9 +831,13 @@ function KpiCard({
       onClick={onClick}
       className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left transition-transform hover:-translate-y-0.5"
       style={{
-        ...CARD_STYLE,
+        background: "var(--bg-card)",
+        borderRadius: "1rem",
+        borderWidth: "1px",
+        borderStyle: "solid",
+        borderColor: active ? "var(--brand-500)" : "var(--border)",
+        boxShadow: active ? "0 0 0 3px var(--brand-100)" : "var(--shadow)",
         cursor: "pointer",
-        ...(active ? { borderColor: "var(--brand-500)", boxShadow: "0 0 0 3px var(--brand-100)" } : {}),
       }}
       aria-label={`Ver ${label} en las tarjetas`}
       aria-pressed={active}

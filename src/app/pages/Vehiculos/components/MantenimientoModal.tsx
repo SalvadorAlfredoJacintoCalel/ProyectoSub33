@@ -290,6 +290,8 @@ export function MantenimientoModal({
     return vehiculo && vehiculo.vehiculoId === vehiculoIdSel ? vehiculo : null;
   }, [puedeElegirUnidad, vehiculo, vehiculos, vehiculoIdSel]);
 
+  const esRapido = form.tipo.trim().toLowerCase() === "mantenimiento rápido";
+
   // Prellena el kilometraje actual con el odómetro de la unidad seleccionada al
   // crear la hoja y cada vez que el administrador cambia de unidad. Queda editable.
   useEffect(() => {
@@ -312,7 +314,7 @@ export function MantenimientoModal({
       setError("Selecciona la unidad a la que se le registrará el mantenimiento.");
       return;
     }
-    if (!form.tipoAceite.trim()) {
+    if (!esRapido && !form.tipoAceite.trim()) {
       setError("El tipo de aceite es obligatorio.");
       return;
     }
@@ -320,8 +322,12 @@ export function MantenimientoModal({
       setError("El kilometraje actual es obligatorio.");
       return;
     }
-    if (!form.kilometrajeProximoServicio.trim()) {
+    if (!esRapido && !form.kilometrajeProximoServicio.trim()) {
       setError("El kilometraje próximo de servicio es obligatorio.");
+      return;
+    }
+    if (esRapido && !form.descripcion.trim()) {
+      setError("El detalle del trabajo realizado es obligatorio.");
       return;
     }
     setError(null);
@@ -535,6 +541,9 @@ export function MantenimientoModal({
                 {!tiposMantenimiento.some((t) => t.nombre === form.tipo) && form.tipo && (
                   <option value={form.tipo}>{form.tipo}</option>
                 )}
+                {!tiposMantenimiento.some((t) => t.nombre.toLowerCase() === "mantenimiento rápido") && (
+                  <option value="Mantenimiento rápido">Mantenimiento rápido</option>
+                )}
                 {tiposMantenimiento.map((t) => (
                   <option key={t.id} value={t.nombre}>{t.nombre}</option>
                 ))}
@@ -562,24 +571,30 @@ export function MantenimientoModal({
               value={form.costo}
               onChange={(e) => set("costo", e.target.value)}
             />
-            <div>
-              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-                Kilometraje próximo servicio <span style={{ color: "var(--brand-600)" }}>*</span>
-              </label>
-              <Input type="number" value={form.kilometrajeProximoServicio} onChange={(e) => set("kilometrajeProximoServicio", e.target.value)} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-                Fecha siguiente mantenimiento
-              </label>
-              <DateFilterInput value={form.fechaSiguienteMantenimiento} onChange={(v) => set("fechaSiguienteMantenimiento", v)} className="w-full" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-                Tipo de aceite <span style={{ color: "var(--brand-600)" }}>*</span>
-              </label>
-              <Input value={form.tipoAceite} onChange={(e) => set("tipoAceite", e.target.value)} placeholder="Ej. 15W-40" />
-            </div>
+            {!esRapido && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                  Kilometraje próximo servicio <span style={{ color: "var(--brand-600)" }}>*</span>
+                </label>
+                <Input type="number" value={form.kilometrajeProximoServicio} onChange={(e) => set("kilometrajeProximoServicio", e.target.value)} />
+              </div>
+            )}
+            {!esRapido && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                  Fecha siguiente mantenimiento
+                </label>
+                <DateFilterInput value={form.fechaSiguienteMantenimiento} onChange={(v) => set("fechaSiguienteMantenimiento", v)} className="w-full" />
+              </div>
+            )}
+            {!esRapido && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                  Tipo de aceite <span style={{ color: "var(--brand-600)" }}>*</span>
+                </label>
+                <Input value={form.tipoAceite} onChange={(e) => set("tipoAceite", e.target.value)} placeholder="Ej. 15W-40" />
+              </div>
+            )}
             <div className="flex items-center gap-2 rounded-lg border px-3 py-2 sm:col-span-2 lg:col-span-4" style={{ borderColor: "var(--border)", background: "var(--bg-subtle)" }}>
               <span className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Estado de la hoja:
@@ -600,6 +615,7 @@ export function MantenimientoModal({
         </Section>
         
 
+        {!esRapido && (
         <Section
           number="2"
           title="Reporte descriptivo por sistemas"
@@ -674,7 +690,9 @@ export function MantenimientoModal({
             </div>
           </div>
         </Section>
+        )}
 
+        {!esRapido && (
         <Section
           number="3"
           title="Inspección estética y carrocería"
@@ -721,7 +739,23 @@ export function MantenimientoModal({
             </table>
           </div>
         </Section>
+        )}
 
+        {esRapido ? (
+          <Section
+            number="4"
+            title="Detalle del trabajo realizado"
+            description="Describe brevemente la intervención realizada (obligatorio)."
+          >
+            <TextAreaField
+              label="Detalle del trabajo realizado *"
+              value={form.descripcion}
+              onChange={(v) => set("descripcion", v)}
+              placeholder="Ej. Cambio de llanta delantera derecha"
+              rows={4}
+            />
+          </Section>
+        ) : (
         <Section
           number="4"
           title="Bitácora de servicio y recomendaciones"
@@ -744,7 +778,9 @@ export function MantenimientoModal({
             />
           </div>
         </Section>
+        )}
 
+        {!esRapido && (
         <Section
           number="5"
           title="Control de personal"
@@ -778,6 +814,7 @@ export function MantenimientoModal({
             </div>
           </div>
         </Section>
+        )}
 
         {error && (
           <p className="text-xs font-medium" style={{ color: "var(--brand-600)" }}>

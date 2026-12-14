@@ -38,6 +38,8 @@ namespace Backend_Sub33.Services
         public string TipoServicio { get; set; } = string.Empty;
         public string? Descripcion { get; set; }
         public DateTime CreatedAt { get; set; }
+        public DateTime? FechaProgramada { get; set; }
+        public DateTime? CompletadaEn { get; set; }
     }
 
     public interface IEmergenciaService
@@ -123,6 +125,8 @@ namespace Backend_Sub33.Services
             public string TipoServicio { get; set; } = string.Empty;
             public string? Descripcion { get; set; }
             public DateTime CreatedAt { get; set; }
+            public DateTime? FechaProgramada { get; set; }
+            public DateTime? CompletadaEn { get; set; }
         }
 
         private static AsignacionEmergenciaDto ToAsignacionDto(AsignacionEmergenciaRow row) => new()
@@ -141,6 +145,8 @@ namespace Backend_Sub33.Services
             TipoServicio = row.TipoServicio,
             Descripcion = row.Descripcion,
             CreatedAt = row.CreatedAt,
+            FechaProgramada = row.FechaProgramada,
+            CompletadaEn = row.CompletadaEn,
         };
 
         private static string ResolverNombreVehiculo(VehiculoEmergenciaRow vehiculo)
@@ -250,6 +256,57 @@ namespace Backend_Sub33.Services
                   SET estado_operativo = 'Operativa', updated_at = CURRENT_TIMESTAMP
                   WHERE vehiculo_id = @Id AND estado_operativo = 'En Servicio'",
                 new { Id = vehiculoId }, transaction);
+        }
+
+        private static async Task MarcarAsignacionCompletadaAsync(
+            System.Data.Common.DbConnection connection,
+            System.Data.Common.DbTransaction transaction,
+            int vehiculoId,
+            DateTime? fechaServicio,
+            int? asignacionId,
+            List<PersonalAsignadoDto>? personalAsignado)
+        {
+            var ahora = GuatemalaTime.Now;
+
+            if (asignacionId.HasValue)
+            {
+                await connection.ExecuteAsync(
+                    @"UPDATE asignaciones_emergencias
+                         SET fecha_realizacion = @Ahora
+                       WHERE id = @Id AND fecha_realizacion IS NULL",
+                    new { Ahora = ahora, Id = asignacionId.Value }, transaction);
+                return;
+            }
+
+            var fecha = fechaServicio ?? GuatemalaTime.Today;
+            var personalIds = (personalAsignado ?? new List<PersonalAsignadoDto>())
+                .Where(p => p.PersonalId.HasValue)
+                .Select(p => p.PersonalId!.Value)
+                .ToArray();
+
+            var sql = @"UPDATE asignaciones_emergencias a
+                         SET fecha_realizacion = @Ahora
+                       WHERE a.fecha_realizacion IS NULL
+                         AND a.vehiculo_id = @VehiculoId
+                         AND (
+                               COALESCE(a.fecha_programada, a.created_at::date) = @Fecha::date";
+            if (personalIds.Length > 0)
+            {
+                sql += @"
+                               OR a.piloto_usuario_id IN (SELECT u.usuario_id FROM usuarios u WHERE u.personal_id = ANY(@PersonalIds))
+                               OR a.camillero_usuario_id IN (SELECT u.usuario_id FROM usuarios u WHERE u.personal_id = ANY(@PersonalIds))";
+            }
+            sql += ")";
+
+            await connection.ExecuteAsync(
+                sql,
+                new
+                {
+                    Ahora = ahora,
+                    VehiculoId = vehiculoId,
+                    Fecha = fecha,
+                    PersonalIds = personalIds,
+                }, transaction);
         }
 
         private static async Task AjustarKilometrajeAsync(
@@ -712,6 +769,11 @@ namespace Backend_Sub33.Services
                     }
                 }
 
+                // Si el servicio corresponde a una asignación de traslado pendiente,
+                // se marca automáticamente como realizada para reflejarlo en Inicio.
+                await MarcarAsignacionCompletadaAsync(
+                    connection, transaction, vehiculo.VehiculoId, dto.Fecha, dto.AsignacionId, dto.PersonalAsignado);
+
                 transaction.Commit();
             }
             catch
@@ -1115,9 +1177,9 @@ namespace Backend_Sub33.Services
             {
                 asignacionId = await connection.ExecuteScalarAsync<int>(
                     @"INSERT INTO asignaciones_emergencias
-                        (vehiculo_id, piloto_usuario_id, camillero_usuario_id, tipo_servicio, descripcion)
+                        (vehiculo_id, piloto_usuario_id, camillero_usuario_id, tipo_servicio, descripcion, fecha_programada)
                       VALUES
-                        (@VehiculoId, @PilotoUsuarioId, @CamilleroUsuarioId, @TipoServicio, @Descripcion)
+                        (@VehiculoId, @PilotoUsuarioId, @CamilleroUsuarioId, @TipoServicio, @Descripcion, @FechaProgramada)
                       RETURNING id",
                     new
                     {
@@ -1126,6 +1188,7 @@ namespace Backend_Sub33.Services
                         CamilleroUsuarioId = camillero.UsuarioId,
                         TipoServicio = tipo,
                         Descripcion = string.IsNullOrWhiteSpace(dto.Descripcion) ? null : dto.Descripcion.Trim(),
+                        FechaProgramada = GuatemalaTime.Today,
                     }, transaction);
 
                 var unidad = ResolverNombreVehiculo(vehiculo);
@@ -1165,7 +1228,9 @@ namespace Backend_Sub33.Services
                          a.camillero_usuario_id AS CamilleroUsuarioId, cu.personal_id AS CamilleroPersonalId,
                          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS CamilleroNombre,
                          a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
-                         a.created_at AS CreatedAt
+                         a.created_at AS CreatedAt,
+                         COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
+                         a.fecha_realizacion AS CompletadaEn
                   FROM asignaciones_emergencias a
                   JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
                   JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
@@ -1193,7 +1258,9 @@ namespace Backend_Sub33.Services
                          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS CamilleroNombre,
                          (SELECT rol_servicio_id FROM cat_roles_servicio WHERE LOWER(nombre) = 'camillero' LIMIT 1) AS CamilleroRolServicioId,
                          a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
-                         a.created_at AS CreatedAt
+                         a.created_at AS CreatedAt,
+                         COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
+                         a.fecha_realizacion AS CompletadaEn
                   FROM asignaciones_emergencias a
                   JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
                   JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
@@ -1220,7 +1287,9 @@ namespace Backend_Sub33.Services
                          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', cp.primer_nombre, cp.segundo_nombre, cp.primer_apellido, cp.segundo_apellido)), ''), cu.username) AS CamilleroNombre,
                          (SELECT rol_servicio_id FROM cat_roles_servicio WHERE LOWER(nombre) = 'camillero' LIMIT 1) AS CamilleroRolServicioId,
                          a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
-                         a.created_at AS CreatedAt
+                         a.created_at AS CreatedAt,
+                         COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
+                         a.fecha_realizacion AS CompletadaEn
                   FROM asignaciones_emergencias a
                   JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
                   JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id

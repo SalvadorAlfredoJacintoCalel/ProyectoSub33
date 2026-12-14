@@ -29,6 +29,7 @@ type Mode = "create" | "edit";
 export interface AsignacionPrefill {
   asignacionId?: number;
   vehiculoId: number;
+  tipoServicio?: string;
   pilotoPersonalId?: string | null;
   pilotoNombre: string;
   pilotoRolServicioId?: number | null;
@@ -184,6 +185,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
   const [vehiculoAnexo, setVehiculoAnexo] = useState<Vehiculo | null>(null);
   const [personalSeleccionado, setPersonalSeleccionado] = useState<PersonalSel[]>([]);
   const [personalBloqueado, setPersonalBloqueado] = useState(() => Boolean(initialAssignment) && !isEdit);
+  const [tipoServicioBloqueado, setTipoServicioBloqueado] = useState(false);
   const [personalParaAgregar, setPersonalParaAgregar] = useState("");
   const [resumen, setResumen] = useState("");
   const [fecha, setFecha] = useState(() => guatemalaTodayISO());
@@ -614,6 +616,19 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
     }
   }, [tipoEmergenciaId, catalogos.tiposEmergencia, tipoEmergenciaTexto]);
 
+  useEffect(() => {
+    if (isEdit || !initialAssignment?.tipoServicio || !catalogosReady || tipoServicioBloqueado) return;
+    const tipoAsignado = initialAssignment.tipoServicio.trim().toLowerCase();
+    const match = catalogos.tiposEmergencia.find(
+      (t) => t.nombre.trim().toLowerCase() === tipoAsignado,
+    );
+    if (!match) return;
+    setTipoServicioBloqueado(true);
+    setTipoEmergenciaId(String(match.id));
+    setTipoEmergenciaTexto(match.nombre);
+    setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
+  }, [isEdit, initialAssignment, catalogosReady, tipoServicioBloqueado, catalogos.tiposEmergencia]);
+
   function togglePersonal(personalId: string, nombre: string) {
     if (personalBloqueado) return;
     setPersonalSeleccionado((prev) => {
@@ -771,6 +786,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
     if (!ubicacion.trim()) newErrors.ubicacion = true;
     if (!hospitalDestinoId) newErrors.hospitalDestinoId = true;
     if (!vehiculoId) newErrors.vehiculoId = true;
+    if (!estadoEntrega.trim()) newErrors.estadoEntrega = true;
 
     // En "Llamadas falsas" los datos del paciente son opcionales. En el resto,
     // Nombre, Edad, Género y Solicitante son obligatorios.
@@ -1164,6 +1180,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
             <div style={{ position: "relative" }}>
               <select
                 value={tipoEmergenciaId}
+                disabled={tipoServicioBloqueado}
                 onChange={(e) => {
                   const valor = e.target.value;
                   setTipoEmergenciaId(valor);
@@ -1171,7 +1188,14 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
                   setTipoEmergenciaTexto(match?.nombre ?? "");
                   setErrors((prev) => ({ ...prev, tipoEmergenciaId: false }));
                 }}
-                style={{ ...selectBase, paddingRight: 32, ...errorField(errors.tipoEmergenciaId) }}
+                style={{
+                  ...selectBase,
+                  paddingRight: 32,
+                  ...errorField(errors.tipoEmergenciaId),
+                  ...(tipoServicioBloqueado
+                    ? { color: "var(--text-3)", background: "var(--bg-hover)", cursor: "not-allowed", opacity: 0.8 }
+                    : {}),
+                }}
                 className={errorClass(errors.tipoEmergenciaId)}
                 aria-invalid={errors.tipoEmergenciaId || undefined}
               >
@@ -1628,17 +1652,22 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
               </div>
               <div>
                 <label style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
-                  Estado al Entregar en Hospital
+                  Estado al Entregar en Hospital <span style={{ color: "var(--red)" }}>*</span>
                 </label>
                 <div style={{ position: "relative" }}>
                   <select
                     value={estadoEntrega}
-                    onChange={(e) => setEstadoEntrega(e.target.value)}
-                    style={{ ...selectBase, paddingRight: 32 }}
+                    onChange={(e) => {
+                      setEstadoEntrega(e.target.value);
+                      setErrors((prev) => ({ ...prev, estadoEntrega: false }));
+                    }}
+                    style={{ ...selectBase, paddingRight: 32, ...errorField(errors.estadoEntrega) }}
+                    className={errorClass(errors.estadoEntrega)}
+                    aria-invalid={errors.estadoEntrega || undefined}
                   >
                     <option value="">Seleccionar estado...</option>
-                    {["Grave", "Estable", "Normal"].map((op) => (
-                      <option key={op} value={op}>{op}</option>
+                    {catalogos.estadosEntrega.map((op) => (
+                      <option key={op.id} value={op.nombre}>{op.nombre}</option>
                     ))}
                   </select>
                   <ChevronDown

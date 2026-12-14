@@ -36,6 +36,8 @@ export interface AsignacionEmergencia {
   tipoServicio: string;
   descripcion?: string | null;
   createdAt: string;
+  fechaProgramada?: string | null;
+  completadaEn?: string | null;
 }
 
 export interface AsignacionEmergenciaCreate {

@@ -15,6 +15,7 @@ interface Props {
   open: boolean;
   vehiculos: Vehiculo[];
   vehiculoInicial?: Vehiculo | null;
+  tipoInicial?: string | null;
   onClose: () => void;
   onSubmit: (data: AsignarMantenimiento) => Promise<void>;
 }
@@ -35,7 +36,7 @@ function etiquetaUnidad(v: Vehiculo): string {
   return base;
 }
 
-export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, onClose, onSubmit }: Props) {
+export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, tipoInicial, onClose, onSubmit }: Props) {
   const [usuarios, setUsuarios] = useState<UsuarioConfig[]>([]);
   const [tipos, setTipos] = useState<string[]>(TIPOS_FALLBACK);
 
@@ -51,7 +52,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, on
     if (!open) return;
     setVehiculoId(vehiculoInicial ? String(vehiculoInicial.vehiculoId) : "");
     setPilotoUsuarioId("");
-    setTipo("");
+    setTipo(tipoInicial ?? "");
     setFechaProgramada("");
     setObservacion("");
     setError(null);
@@ -66,7 +67,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, on
         else setTipos(TIPOS_FALLBACK);
       })
       .catch(() => setTipos(TIPOS_FALLBACK));
-  }, [open, vehiculoInicial]);
+  }, [open, vehiculoInicial, tipoInicial]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -167,6 +168,9 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, on
             style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
           >
             <option value="">Selecciona el tipo</option>
+            {!tipos.includes(tipo) && tipo && (
+              <option value={tipo}>{tipo}</option>
+            )}
             {tipos.map((t) => (
               <option key={t} value={t}>
                 {t}

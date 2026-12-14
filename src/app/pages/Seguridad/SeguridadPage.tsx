@@ -129,9 +129,6 @@ const CATALOGOS_OPCIONES: { key: CatalogoVista; label: string }[] = [
   { key: "tipos-unidad", label: "Tipos de Unidad" },
   { key: "roles-servicio", label: "Roles de Servicio" },
   { key: "tipos-mantenimiento", label: "Tipos de Mantenimiento" },
-  { key: "categorias-inventario", label: "Categorías de Inventario" },
-  { key: "proveedores", label: "Proveedores" },
-  { key: "tipos-movimiento", label: "Tipos de Movimiento" },
   { key: "gasolineras", label: "Gasolineras" },
   { key: "estados-entrega", label: "Estados de Entrega Hospital" },
 ];
@@ -934,7 +931,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "estacion", label: "Datos de la Estación" },
-    { key: "catalogos", label: "Catálogos / Listas Maestras" },
+    { key: "catalogos", label: "Catálogos de opciones" },
     { key: "usuarios", label: "Usuarios y Roles" },
     { key: "permisos", label: "Matriz de Permisos" },
     { key: "auditoria", label: "Auditoría" },
@@ -1047,7 +1044,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           </div>
         )}
 
-        {/* ── Tab 2: Catálogos / Listas Maestras ── */}
+        {/* ── Tab 2: Catálogos de opciones ── */}
         {activeTab === "catalogos" && (
           <div style={{ maxWidth: 720, background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border)", padding: 24 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 20 }}>

@@ -103,6 +103,112 @@ const ALL_NAV: { id: string; label: string; icon: NavIconDef }[] = [
 type Period = "week" | "month" | "annual";
 const PERIOD_LABELS: Record<Period, string> = { week: "Esta Semana", month: "Últimos 30 días", annual: "Anual" };
 
+type TareaVigente =
+  | { tipo: "mantenimiento"; tarea: AsignacionMantenimiento; prioridad: number }
+  | { tipo: "emergencia"; tarea: AsignacionEmergencia; prioridad: number };
+
+const DOS_DIAS_MS = 48 * 60 * 60 * 1000;
+const CINCO_DIAS_MS = 5 * 24 * 60 * 60 * 1000;
+
+function fechaAsignacionMs(valor?: string | null): number | null {
+  if (!valor) return null;
+  const texto = /^\d{4}-\d{2}-\d{2}$/.test(valor) ? `${valor}T00:00:00` : valor;
+  const ms = new Date(texto).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function esMantenimientoVigente(tarea: AsignacionMantenimiento): boolean {
+  if (tarea.estado === "Realizado") {
+    const fecha = fechaAsignacionMs(tarea.completadaEn ?? tarea.fechaProgramada);
+    return fecha === null || Date.now() - fecha <= DOS_DIAS_MS;
+  }
+  if (tarea.estado === "No lo realizó") {
+    const fecha = fechaAsignacionMs(tarea.fechaProgramada);
+    return fecha === null || Date.now() - fecha <= CINCO_DIAS_MS;
+  }
+  return true;
+}
+
+function prioridadMantenimiento(tarea: AsignacionMantenimiento): number {
+  if (tarea.estado === "Aceptada" || tarea.estado === "Pendiente de aceptar") return 0;
+  if (tarea.estado === "No lo realizó") return 1;
+  return 2;
+}
+
+type AsignacionEmergenciaExtendida = AsignacionEmergencia & {
+  estado?: string;
+  fechaProgramada?: string | null;
+  completadaEn?: string | null;
+};
+
+function fechaEmergencia(tarea: AsignacionEmergencia): string {
+  const extra = tarea as AsignacionEmergenciaExtendida;
+  return (extra.fechaProgramada ?? tarea.createdAt).slice(0, 10);
+}
+
+function estadoEmergencia(tarea: AsignacionEmergencia): string {
+  const extra = tarea as AsignacionEmergenciaExtendida;
+  if (extra.estado) return extra.estado;
+  if (extra.completadaEn) return "Realizado";
+
+  const fecha = fechaAsignacionMs(extra.fechaProgramada ?? tarea.createdAt);
+  if (fecha === null) return "Pendiente";
+
+  const dia = new Date(fecha);
+  dia.setHours(0, 0, 0, 0);
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+
+  return dia.getTime() < hoy.getTime() ? "No lo realizó" : "Pendiente";
+}
+
+function esEmergenciaVigente(tarea: AsignacionEmergencia): boolean {
+  const extra = tarea as AsignacionEmergenciaExtendida;
+  if (extra.completadaEn) {
+    const fecha = fechaAsignacionMs(extra.completadaEn ?? extra.fechaProgramada);
+    return fecha === null || Date.now() - fecha <= DOS_DIAS_MS;
+  }
+  const fecha = fechaAsignacionMs(extra.fechaProgramada ?? tarea.createdAt);
+  return fecha === null || Date.now() - fecha <= CINCO_DIAS_MS;
+}
+
+function badgeEmergencia(estado: string): { label: string; bg: string; fg: string; border: string } {
+  if (estado === "Realizado") {
+    return { label: "Completado", bg: "#dcfce7", fg: "#166534", border: "#bbf7d0" };
+  }
+  if (estado === "No lo realizó") {
+    return { label: "No realizado", bg: "#fee2e2", fg: "#991b1b", border: "#fecaca" };
+  }
+  return { label: "Pendiente", bg: "#fef9c3", fg: "#854d0e", border: "#fde68a" };
+}
+
+const ALIAS_TIPO_INCIDENTE: Record<string, string> = {
+  MEDICA: "Médica",
+  MEDICO: "Médica",
+  MEDICOS: "Médica",
+  ACCIDENTE: "Accidente",
+  ACCIDENTES: "Accidente",
+  INCENDIO: "Incendio",
+  INCENDIOS: "Incendio",
+  TRASLADO: "Traslado",
+  TRASLADOS: "Traslado",
+  PREVENCION: "Prevención",
+  PREVENCIÓN: "Prevención",
+  RESCATE: "Rescate",
+  RESCATES: "Rescate",
+  OTROS: "Otros",
+  OTRO: "Otros",
+};
+
+function normalizarTipoIncidente(raw: string): string {
+  const limpio = raw.trim().replace(/\s+/g, " ");
+  if (!limpio || /^[xX]+$/.test(limpio) || limpio === "-") return "";
+  const sinAcentos = limpio.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const clave = sinAcentos.toUpperCase();
+  if (ALIAS_TIPO_INCIDENTE[clave]) return ALIAS_TIPO_INCIDENTE[clave];
+  return limpio.charAt(0).toUpperCase() + limpio.slice(1).toLowerCase();
+}
+
 const INCIDENT_DATA: Record<Period, { label: string; value: number; color: string }[]> = {
   week:   [{ label:"INCENDIOS",value:0,color:"#a6000c" },{ label:"ACCIDENTES",value:0,color:"#854d0e" },{ label:"MÉDICOS",value:0,color:"#1565c0" },{ label:"OTROS",value:0,color:"#71717a" }],
   month:  [{ label:"INCENDIOS",value:0,color:"#a6000c"},{ label:"ACCIDENTES",value:0,color:"#854d0e"},{ label:"MÉDICOS",value:0,color:"#1565c0"},{ label:"OTROS",value:0,color:"#71717a"}],
@@ -262,9 +368,17 @@ function AppContent() {
     void refreshAlerts();
   });
 
-  const tareasEmergencia = asignacionesTarea;
-  const tareasMantenimiento = asignacionesMantenimiento.filter((tarea) => !tarea.mantenimientoId);
-  const totalTareasAsignadas = tareasEmergencia.length + tareasMantenimiento.length;
+  const tareasVigentes: TareaVigente[] = [
+    ...asignacionesTarea
+      .filter(esEmergenciaVigente)
+      .map((tarea) => ({ tipo: "emergencia" as const, tarea, prioridad: 0 })),
+    ...asignacionesMantenimiento
+      .filter(esMantenimientoVigente)
+      .map((tarea) => ({ tipo: "mantenimiento" as const, tarea, prioridad: prioridadMantenimiento(tarea) })),
+  ].sort((a, b) => a.prioridad - b.prioridad);
+
+  const totalTareasAsignadas = tareasVigentes.length;
+  const tareasVisibles = tareasVigentes.slice(0, 6);
 
   function esAsignacionEmergenciaPropia(tarea: AsignacionEmergencia): boolean {
     if (esAdministrador) return true;
@@ -436,11 +550,18 @@ function AppContent() {
   const currentPageLabel = ALL_NAV.find(n => n.id === activeNav)?.label ?? "Inicio";
 
   const d = dashboard;
-  const incidentesData = (d?.incidentesPorTipo ?? []).map((x, i) => ({
-    label: x.tipo.toUpperCase(),
-    value: x.cantidad,
-    color: ["#a6000c", "#854d0e", "#1565c0", "#71717a", "#16a34a", "#7c3aed", "#D97706"][i % 7],
-  }));
+  const PALETA_INCIDENTES = ["#a6000c", "#854d0e", "#1565c0", "#71717a", "#16a34a", "#7c3aed", "#D97706"];
+  const incidentesData = (() => {
+    const acumulado = new Map<string, number>();
+    for (const x of d?.incidentesPorTipo ?? []) {
+      const label = normalizarTipoIncidente(x.tipo);
+      if (!label) continue;
+      acumulado.set(label, (acumulado.get(label) ?? 0) + x.cantidad);
+    }
+    return [...acumulado.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, value], i) => ({ label, value, color: PALETA_INCIDENTES[i % PALETA_INCIDENTES.length] }));
+  })();
   const semanaData = (d?.semana ?? []).map(x => ({ day: x.dia, v: x.cantidad }));
   const ultimosServicios = d?.ultimosServicios ?? [];
 
@@ -796,7 +917,7 @@ function AppContent() {
                     Asignaciones vigentes
                   </h2>
                   <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: totalTareasAsignadas > 0 ? C.redLight : C.hoverBg, color: totalTareasAsignadas > 0 ? C.red : C.textMuted }}>
-                    {totalTareasAsignadas} asignacion{totalTareasAsignadas === 1 ? "" : "es"}
+                    {totalTareasAsignadas} asignaci{totalTareasAsignadas === 1 ? "ón" : "ones"}
                   </span>
                 </div>
 
@@ -807,81 +928,114 @@ function AppContent() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {tareasMantenimiento.map((tarea) => (
-                      <div key={`mantenimiento-${tarea.asignacionId}`} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>{tarea.unidad}</p>
-                            <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.textMuted }}>Vehículos · Mantenimiento</p>
+                    {tareasVisibles.map((item) => {
+                      if (item.tipo === "mantenimiento") {
+                        const tarea = item.tarea;
+                        return (
+                          <div key={`mantenimiento-${tarea.asignacionId}`} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>{tarea.unidad}</p>
+                                <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.textMuted }}>Vehículos · Mantenimiento</p>
+                              </div>
+                              <Truck style={{ width: 18, height: 18, color: C.textMuted }} />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                              <p style={{ color: C.textSecond }}><span className="font-bold">Piloto:</span> {tarea.pilotoNombre ?? "-"}</p>
+                              <p style={{ color: C.textSecond }}><span className="font-bold">Tipo:</span> {tarea.tipoServicio}</p>
+                              <p style={{ color: C.textSecond }}><span className="font-bold">Fecha:</span> {tarea.fechaProgramada.slice(0, 10)}</p>
+                              <p style={{ color: C.textSecond }}><span className="font-bold">Estado:</span> {tarea.estado}</p>
+                            </div>
+                            {tarea.observaciones && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.observaciones}</p>}
+                            {esAsignacionMantenimientoPropia(tarea) && puedeVerModulo("vehiculos") ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  requestOpenDraft("vehiculos", "asignaciones");
+                                  setActiveNav("vehiculos");
+                                }}
+                                className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                                style={{ background: C.red }}
+                              >
+                                Ir a Vehículos
+                              </button>
+                            ) : (
+                              <span
+                                className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
+                                style={{ background: C.hoverBg, color: C.textMuted }}
+                              >
+                                Solo lectura
+                              </span>
+                            )}
                           </div>
-                          <Truck style={{ width: 18, height: 18, color: C.textMuted }} />
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Piloto:</span> {tarea.pilotoNombre ?? "-"}</p>
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Tipo:</span> {tarea.tipoServicio}</p>
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Fecha:</span> {tarea.fechaProgramada.slice(0, 10)}</p>
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Estado:</span> {tarea.estado}</p>
-                        </div>
-                        {tarea.observaciones && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.observaciones}</p>}
-                        {esAsignacionMantenimientoPropia(tarea) && puedeVerModulo("vehiculos") ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              requestOpenDraft("vehiculos", "asignaciones");
-                              setActiveNav("vehiculos");
-                            }}
-                            className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
-                            style={{ background: C.red }}
-                          >
-                            Ir a Vehículos
-                          </button>
-                        ) : (
-                          <span
-                            className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
-                            style={{ background: C.hoverBg, color: C.textMuted }}
-                          >
-                            Solo lectura
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                        );
+                      }
 
-                    {tareasEmergencia.map((tarea) => (
-                      <div key={`emergencia-${tarea.id}`} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>Unidad {tarea.unidad}</p>
-                            <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.red }}>Emergencias · {tarea.tipoServicio}</p>
+                      const tarea = item.tarea;
+                      const estadoE = estadoEmergencia(tarea);
+                      const badgeE = badgeEmergencia(estadoE);
+                      return (
+                        <div key={`emergencia-${tarea.id}`} className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-bold text-[14px]" style={{ color: C.textPrimary }}>Unidad {tarea.unidad}</p>
+                              <p className="text-[11px] font-bold uppercase tracking-wide mt-1" style={{ color: C.red }}>Emergencias · {tarea.tipoServicio}</p>
+                            </div>
+                            <Zap style={{ width: 18, height: 18, color: C.red }} />
                           </div>
-                          <Zap style={{ width: 18, height: 18, color: C.red }} />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                            <p style={{ color: C.textSecond }}><span className="font-bold">Piloto:</span> {tarea.pilotoNombre ?? "-"}</p>
+                            <p style={{ color: C.textSecond }}><span className="font-bold">Camillero:</span> {tarea.camilleroNombre ?? "-"}</p>
+                            <p style={{ color: C.textSecond }}><span className="font-bold">Fecha:</span> {fechaEmergencia(tarea)}</p>
+                            <p className="flex items-center gap-2" style={{ color: C.textSecond }}>
+                              <span className="font-bold">Estado:</span>
+                              <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold" style={{ background: badgeE.bg, color: badgeE.fg, borderColor: badgeE.border }}>
+                                {badgeE.label}
+                              </span>
+                            </p>
+                          </div>
+                          {tarea.descripcion && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.descripcion}</p>}
+                          {esAsignacionEmergenciaPropia(tarea) && puedeVerModulo("emergencias") ? (
+                            estadoE === "Realizado" ? (
+                              <span
+                                className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
+                                style={{ background: "#dcfce7", color: "#166534" }}
+                              >
+                                Servicio registrado
+                              </span>
+                            ) : estadoE === "No lo realizó" ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="self-start px-4 py-2 rounded-lg text-[12px] font-bold opacity-60 cursor-not-allowed"
+                                style={{ background: "#e5e7eb", color: "#6b7280" }}
+                              >
+                                Plazo vencido
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  requestOpenDraft("emergencias", `asignacion.open.${tarea.id}`);
+                                  setActiveNav("emergencias");
+                                }}
+                                className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
+                                style={{ background: C.red }}
+                              >
+                                Abrir servicio
+                              </button>
+                            )
+                          ) : (
+                            <span
+                              className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
+                              style={{ background: C.hoverBg, color: C.textMuted }}
+                            >
+                              Solo lectura
+                            </span>
+                          )}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Piloto:</span> {tarea.pilotoNombre ?? "-"}</p>
-                          <p style={{ color: C.textSecond }}><span className="font-bold">Camillero:</span> {tarea.camilleroNombre ?? "-"}</p>
-                        </div>
-                        {tarea.descripcion && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.descripcion}</p>}
-                        {esAsignacionEmergenciaPropia(tarea) && puedeVerModulo("emergencias") ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              requestOpenDraft("emergencias", `asignacion.open.${tarea.id}`);
-                              setActiveNav("emergencias");
-                            }}
-                            className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"
-                            style={{ background: C.red }}
-                          >
-                            Abrir servicio
-                          </button>
-                        ) : (
-                          <span
-                            className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
-                            style={{ background: C.hoverBg, color: C.textMuted }}
-                          >
-                            Solo lectura
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -1414,9 +1414,12 @@ public class VehiculoService : IVehiculoService
     {
         if (dto.FechaIngreso == default) return "La fecha de ingreso es obligatoria.";
         if (string.IsNullOrWhiteSpace(dto.Tipo)) return "El tipo de mantenimiento es obligatorio.";
-        if (string.IsNullOrWhiteSpace(dto.TipoAceite)) return "El tipo de aceite es obligatorio.";
+
+        var esRapido = string.Equals(dto.Tipo.Trim(), "Mantenimiento rápido", StringComparison.OrdinalIgnoreCase);
+
+        if (!esRapido && string.IsNullOrWhiteSpace(dto.TipoAceite)) return "El tipo de aceite es obligatorio.";
         if (!dto.Kilometraje.HasValue) return "El kilometraje actual es obligatorio.";
-        if (!dto.KilometrajeProximoServicio.HasValue) return "El kilometraje próximo de servicio es obligatorio.";
+        if (!esRapido && !dto.KilometrajeProximoServicio.HasValue) return "El kilometraje próximo de servicio es obligatorio.";
         if (!EstadosMantenimiento.Contains(dto.Estado)) return "El estado del mantenimiento no es vǭlido.";
         if (dto.Costo < 0) return "El costo no puede ser negativo.";
         return null;

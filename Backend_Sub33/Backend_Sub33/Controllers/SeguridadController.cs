@@ -499,8 +499,16 @@ public class SeguridadController : ControllerBase
             }
             if (!string.IsNullOrWhiteSpace(modulo))
             {
-                where.Add("a.modulo = @Modulo");
-                parameters.Add("Modulo", modulo.Trim().ToLowerInvariant());
+                var moduloFiltro = modulo.Trim().ToLowerInvariant();
+                if (moduloFiltro is "donaciones" or "adquisiciones")
+                {
+                    where.Add("LOWER(a.modulo) IN ('donaciones', 'adquisiciones')");
+                }
+                else
+                {
+                    where.Add("LOWER(a.modulo) = @Modulo");
+                    parameters.Add("Modulo", moduloFiltro);
+                }
             }
             if (!string.IsNullOrWhiteSpace(metodo))
             {
@@ -532,7 +540,12 @@ public class SeguridadController : ControllerBase
             parameters.Add("Offset", (pagina - 1) * tamanio);
 
             var items = (await connection.QueryAsync<AuditoriaRow>(
-                $@"SELECT a.accion_id, a.usuario_id, a.usuario_nombre, a.metodo, a.modulo, a.accion, a.fecha_hora,
+                $@"SELECT a.accion_id, a.usuario_id, a.usuario_nombre, a.metodo,
+                           CASE
+                               WHEN LOWER(a.modulo) IN ('donaciones', 'adquisiciones') THEN 'Adquisiciones'
+                               ELSE a.modulo
+                           END AS modulo,
+                           a.accion, a.fecha_hora,
                           u.username AS usuario_username,
                           COALESCE(NULLIF(TRIM(CONCAT(p.primer_nombre, ' ', p.segundo_nombre, ' ', p.primer_apellido, ' ', p.segundo_apellido)), ''), a.usuario_nombre) AS nombre_completo,
                           (SELECT r.nombre
