@@ -628,6 +628,20 @@ namespace Backend_Sub33.Services
             var vehiculo = await ValidarVehiculoDisponibleAsync(connection, dto.VehiculoId, null);
             var unidadNombre = ResolverNombreVehiculo(vehiculo);
 
+            var tipoEmergenciaNombre = dto.TipoEmergenciaId.HasValue
+                ? await connection.QueryFirstOrDefaultAsync<string?>(
+                    "SELECT tipo FROM cat_tipos_emergencia WHERE tipo_emergencia_id = @Id",
+                    new { Id = dto.TipoEmergenciaId.Value })
+                : null;
+            var esLlamadaFalsa = string.Equals(
+                tipoEmergenciaNombre?.Trim(), "Llamadas falsas", StringComparison.OrdinalIgnoreCase);
+
+            if (!esLlamadaFalsa && (!dto.KilometrajeRecorrido.HasValue || dto.KilometrajeRecorrido.Value <= 0))
+            {
+                throw new ReglaNegocioException(
+                    "KM_OBLIGATORIO", "El kilometraje recorrido es obligatorio (mayor a 0).");
+            }
+
             using var transaction = connection.BeginTransaction();
 
             int servicioId;

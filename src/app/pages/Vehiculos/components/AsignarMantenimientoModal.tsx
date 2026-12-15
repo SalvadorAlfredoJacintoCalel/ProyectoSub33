@@ -47,6 +47,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
   const [observacion, setObservacion] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -56,6 +57,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
     setFechaProgramada("");
     setObservacion("");
     setError(null);
+    setErrors({});
 
     getUsuarios()
       .then((lista) => setUsuarios(lista.filter((u) => u.estado)))
@@ -71,12 +73,14 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!vehiculoId) {
-      setError("Selecciona la unidad que se llevará a servicio.");
-      return;
-    }
-    if (!pilotoUsuarioId) {
-      setError("Selecciona el usuario que llevará la unidad.");
+    const nextErrors: Record<string, string> = {};
+    if (!vehiculoId) nextErrors.vehiculoId = "Selecciona la unidad que se llevará a servicio.";
+    if (!pilotoUsuarioId) nextErrors.pilotoUsuarioId = "Selecciona el usuario que llevará la unidad.";
+    if (!tipo.trim()) nextErrors.tipo = "Selecciona el tipo de servicio.";
+    if (!fechaProgramada) nextErrors.fechaProgramada = "Indica la fecha programada.";
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setError("Completa los campos obligatorios marcados.");
       return;
     }
     setGuardando(true);
@@ -121,13 +125,13 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
       <form id="asignar-mantenimiento-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
           <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Unidad / Vehículo
+            Unidad / Vehículo <span style={{ color: "var(--red)" }}>*</span>
           </label>
           <select
             value={vehiculoId}
-            onChange={(e) => setVehiculoId(e.target.value)}
+            onChange={(e) => { setVehiculoId(e.target.value); setErrors((p) => ({ ...p, vehiculoId: "" })); }}
             className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.vehiculoId ? "1px solid var(--red)" : "1px solid var(--border)" }}
           >
             <option value="">Selecciona una unidad</option>
             {unidadesActivas.map((v) => (
@@ -136,17 +140,18 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
               </option>
             ))}
           </select>
+          {errors.vehiculoId && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.vehiculoId}</p>}
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Usuario / Piloto asignado
+            Usuario / Piloto asignado <span style={{ color: "var(--red)" }}>*</span>
           </label>
           <select
             value={pilotoUsuarioId}
-            onChange={(e) => setPilotoUsuarioId(e.target.value)}
+            onChange={(e) => { setPilotoUsuarioId(e.target.value); setErrors((p) => ({ ...p, pilotoUsuarioId: "" })); }}
             className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.pilotoUsuarioId ? "1px solid var(--red)" : "1px solid var(--border)" }}
           >
             <option value="">Selecciona un usuario</option>
             {usuarios.map((u) => (
@@ -155,21 +160,25 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
               </option>
             ))}
           </select>
+          {errors.pilotoUsuarioId && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.pilotoUsuarioId}</p>}
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Tipo de servicio
+            Tipo de servicio <span style={{ color: "var(--red)" }}>*</span>
           </label>
           <select
             value={tipo}
-            onChange={(e) => setTipo(e.target.value)}
+            onChange={(e) => { setTipo(e.target.value); setErrors((p) => ({ ...p, tipo: "" })); }}
             className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.tipo ? "1px solid var(--red)" : "1px solid var(--border)" }}
           >
             <option value="">Selecciona el tipo</option>
             {!tipos.includes(tipo) && tipo && (
               <option value={tipo}>{tipo}</option>
+            )}
+            {!tipos.some((t) => t.toLowerCase() === "mantenimiento rápido") && (
+              <option value="Mantenimiento rápido">Mantenimiento rápido</option>
             )}
             {tipos.map((t) => (
               <option key={t} value={t}>
@@ -177,17 +186,19 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
               </option>
             ))}
           </select>
+          {errors.tipo && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.tipo}</p>}
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Fecha programada
+            Fecha programada <span style={{ color: "var(--red)" }}>*</span>
           </label>
           <DateFilterInput
             value={fechaProgramada}
-            onChange={setFechaProgramada}
+            onChange={(v) => { setFechaProgramada(v); setErrors((p) => ({ ...p, fechaProgramada: "" })); }}
             className="w-full"
           />
+          {errors.fechaProgramada && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.fechaProgramada}</p>}
         </div>
 
         <div>

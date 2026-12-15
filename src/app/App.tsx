@@ -951,7 +951,7 @@ function AppContent() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  requestOpenDraft("vehiculos", "asignaciones");
+                                  requestOpenDraft("vehiculos", `asignacion.${tarea.asignacionId}`);
                                   setActiveNav("vehiculos");
                                 }}
                                 className="self-start px-4 py-2 rounded-lg text-[12px] font-bold text-white"

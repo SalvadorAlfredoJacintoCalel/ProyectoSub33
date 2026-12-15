@@ -70,6 +70,23 @@ export function AceptarAsignacionModal({
     }
   }
 
+  async function aceptarYRegistrar() {
+    if (asignacionId == null || asignacion == null) return;
+    setAceptando(true);
+    setError(null);
+    try {
+      if (!asignacion.aceptada && !asignacion.mantenimientoId) {
+        await vehiculosService.aceptarAsignacion(asignacionId);
+        onAceptada();
+      }
+      onRegistrarMantenimiento(asignacion.vehiculoId);
+    } catch (e) {
+      setError(getErrorMessage(e, "No se pudo aceptar la tarea."));
+    } finally {
+      setAceptando(false);
+    }
+  }
+
   const completada = Boolean(asignacion?.mantenimientoId);
   const aceptada = Boolean(asignacion?.aceptada) || completada;
 
@@ -87,10 +104,16 @@ export function AceptarAsignacionModal({
             Cerrar
           </Button>
           {!completada && !aceptada && (
-            <Button variant="brand" loading={aceptando} onClick={() => void aceptar()}>
-              <CheckCircle2 size={16} />
-              Aceptar tarea
-            </Button>
+            <>
+              <Button variant="outline" loading={aceptando} onClick={() => void aceptar()}>
+                <CheckCircle2 size={16} />
+                Aceptar orden
+              </Button>
+              <Button variant="brand" loading={aceptando} onClick={() => void aceptarYRegistrar()}>
+                <Wrench size={16} />
+                Aceptar y registrar ahora
+              </Button>
+            </>
           )}
           {aceptada && !completada && (
             <Button

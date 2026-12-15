@@ -294,16 +294,37 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
     searchRef.current?.select();
   }, []);
 
+  const barcodeBufRef = useRef<{ chars: string; last: number }>({ chars: "", last: 0 });
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "F2") {
-        e.preventDefault();
-        focusSearch();
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (detailOpen || editItem || solicitudItem || showIngreso) return;
+
+      const now = Date.now();
+      const buf = barcodeBufRef.current;
+      if (e.key === "Enter") {
+        const code = buf.chars.trim();
+        buf.chars = "";
+        buf.last = 0;
+        if (code.length >= 3) {
+          e.preventDefault();
+          void handleScan(code);
+        }
+        return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length !== 1) return;
+
+      if (now - buf.last > 60) buf.chars = "";
+      buf.chars += e.key;
+      buf.last = now;
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [focusSearch]);
+  }, [detailOpen, editItem, solicitudItem, showIngreso]);
 
   useEffect(() => {
     let mounted = true;
@@ -740,15 +761,11 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
               <InfoField label="Descripción del activo" value={selectedItem.nombre} />
               <InfoField label="Origen" value={origenLabel(selectedItem)} />
               <InfoField label="Categoría" value={selectedItem.categoriaNombre} />
-              <InfoField label="Proveedor" value={selectedItem.proveedorNombre || "—"} />
               <InfoField label="Cantidad" value={`${selectedItem.stockActual} ${selectedItem.unidadMedida}`} />
-              <InfoField label="Stock mínimo" value={`${selectedItem.stockMinimo} ${selectedItem.unidadMedida}`} />
               <InfoField label="Valor unitario" value={formatMoneda(selectedItem.valorUnitario)} />
               <InfoField label="Valor total" value={formatMoneda(selectedItem.total)} />
               <InfoField label="Estado" value={selectedItem.estado || "Activo"} />
-              <InfoField label="Ubicación" value={selectedItem.ubicacion || "—"} />
-              <InfoField label="Donante" value={selectedItem.nombreDonante || "—"} />
-              <InfoField label="No. Recibo" value={selectedItem.noRecibo || "—"} />
+              <InfoField label="Ubicación" value={selectedItem.ubicacion || "SUB_33"} />
             </div>
           ),
         },
@@ -825,9 +842,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
                   </button>
                 )}
               </div>
-              <Button variant="outline" size="sm" onClick={focusSearch} loading={scanning} title="Enfocar buscador (F2)">
-                <Barcode size={15} /> Escanear
-              </Button>
               <select
                 value={origenFilter}
                 onChange={(e) => { setOrigenFilter(e.target.value); setPage(1); }}
@@ -890,21 +904,14 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
         }
       />
 
-      {/* Item Detail Drawer */}
-      <Drawer
+      {/* Item Detail Modal */}
+      <Modal
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
-        side="right"
-        size="lg"
-        title={selectedItem?.nombre}
+        size="full"
+        title={selectedItem?.nombre ?? "Detalle de activo"}
+        description="Ficha del activo en inventario."
         icon={<Package className="size-6" />}
-        statusBadge={
-          selectedItem ? (
-            <Badge variant={stockStatus(selectedItem).variant} dot>
-              {stockStatus(selectedItem).label}
-            </Badge>
-          ) : undefined
-        }
         footer={
           <>
             {puedeImprimir("inventario") && (
@@ -959,8 +966,17 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
           </>
         }
       >
-        {selectedItem && <Tabs variant="glass" tabs={detailTabs} />}
-      </Drawer>
+        <div className="flex flex-col gap-4">
+          {selectedItem && (
+            <div className="flex items-center gap-2">
+              <Badge variant={stockStatus(selectedItem).variant} dot>
+                {stockStatus(selectedItem).label}
+              </Badge>
+            </div>
+          )}
+          {selectedItem && <Tabs variant="glass" tabs={detailTabs} />}
+        </div>
+      </Modal>
 
       {/* Registrar ingreso de activo (formulario compartido Donaciones/Inventario) */}
       <Modal

@@ -802,6 +802,9 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
     if (kilometrajeRecorrido !== "" && (Number.isNaN(kmRecorridoNum) || kmRecorridoNum < 0)) {
       newErrors.kilometrajeRecorrido = true;
     }
+    if (!esLlamadaFalsa && (kilometrajeRecorrido.trim() === "" || Number.isNaN(kmRecorridoNum) || kmRecorridoNum <= 0)) {
+      newErrors.kilometrajeRecorrido = true;
+    }
 
     const edadNum = Number(edad);
     if (edad && (Number.isNaN(edadNum) || edadNum < 0 || edadNum > 120)) newErrors.edad = true;
@@ -1759,7 +1762,7 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
             )}
             <div style={{ marginBottom: 12 }}>
               <label style={{ fontSize: 12, color: "var(--text-2)", fontWeight: 500, display: "block", marginBottom: 4 }}>
-                Kilometraje recorrido (km)
+                Kilometraje recorrido (km) <span style={{ color: "var(--red)" }}>*</span>
               </label>
               <input
                 ref={kmInputRef}

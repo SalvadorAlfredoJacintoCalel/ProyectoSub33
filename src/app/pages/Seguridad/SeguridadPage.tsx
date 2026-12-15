@@ -109,7 +109,7 @@ function esRegistroVinculado(error: unknown): boolean {
 
 type UserRole = "admin" | "voluntario" | "secretario";
 type Tab = "estacion" | "catalogos" | "usuarios" | "permisos" | "auditoria";
-type CatalogoVista = CatalogoTipo | "insumos";
+type CatalogoVista = CatalogoTipo | "insumos" | "tipos-mantenimiento-rapido";
 type AlertType = "success" | "warning" | "error";
 
 const PARAMETROS_PREDEFINIDOS: { clave: string; label: string; required: boolean }[] = [
@@ -129,6 +129,7 @@ const CATALOGOS_OPCIONES: { key: CatalogoVista; label: string }[] = [
   { key: "tipos-unidad", label: "Tipos de Unidad" },
   { key: "roles-servicio", label: "Roles de Servicio" },
   { key: "tipos-mantenimiento", label: "Tipos de Mantenimiento" },
+  { key: "tipos-mantenimiento-rapido", label: "Tipos de Mantenimiento Rápido" },
   { key: "gasolineras", label: "Gasolineras" },
   { key: "estados-entrega", label: "Estados de Entrega Hospital" },
 ];
@@ -1397,7 +1398,6 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                   </div>
                 ) },
               { key: "modulo", header: "Módulo", cell: (a) => <span style={{ color: "var(--text-2)" }}>{MODULOS_AUDITORIA.find((m) => m.value === a.modulo)?.label ?? a.modulo}</span> },
-              { key: "accion", header: "Acción", cell: (a) => { const c = accionColor(a.accion); return <span style={{ background: c.bg, color: c.fg, borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{a.accion}</span>; } },
               { key: "resumen", header: "Resumen", cell: (a) => <span style={{ color: "var(--text-2)", fontSize: 12 }}>{a.descripcionLegible || a.accion}</span> },
               { key: "detalle", header: "", cell: (a) => <Button variant="brand-outline" size="sm" onClick={() => setAuditoriaDetalle(a)}>Ver detalle</Button> },
             ]}
