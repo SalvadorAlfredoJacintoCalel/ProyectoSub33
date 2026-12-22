@@ -4,7 +4,10 @@ import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { NumberInput } from "@/app/components/ui/NumberInput";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { guatemalaTodayISO } from "@/utils/guatemalaTime";
+import { inventarioService } from "@/services/inventarioService";
+import { donacionService } from "@/services/donacionService";
 
 export type OrigenRecepcion = "Central" | "Civil";
 
@@ -62,6 +65,7 @@ export function RegistroActivoDonacionForm({
   cancelLabel = "Cancelar",
   showSubmit = true,
   allowOrigenChange = false,
+  ignoreCodigo,
   children,
 }: {
   mode?: OrigenRecepcion;
@@ -76,6 +80,7 @@ export function RegistroActivoDonacionForm({
   cancelLabel?: string;
   showSubmit?: boolean;
   allowOrigenChange?: boolean;
+  ignoreCodigo?: string;
   children?: ReactNode;
 }) {
   const [internal, setInternal] = useState<RegistroActivoDonacionValue>(() => ({
@@ -85,6 +90,8 @@ export function RegistroActivoDonacionForm({
     origenRecepcion: mode,
   }));
   const [errors, setErrors] = useState<FormErrors>({});
+  const [codigoDuplicado, setCodigoDuplicado] = useState<{ nombre: string } | null>(null);
+  const [verificando, setVerificando] = useState(false);
   const form = value ?? internal;
   const esCivil = form.origenRecepcion === "Civil";
 
@@ -102,6 +109,41 @@ export function RegistroActivoDonacionForm({
     setErrors((prev) => ({ ...prev, [key]: undefined }));
   }
 
+  async function verificarCodigo(raw?: string): Promise<boolean> {
+    const codigo = (raw ?? form.codigo).trim();
+    if (esCivil || !codigo) {
+      setCodigoDuplicado(null);
+      return false;
+    }
+    if (ignoreCodigo && codigo.toLowerCase() === ignoreCodigo.trim().toLowerCase()) {
+      setCodigoDuplicado(null);
+      return false;
+    }
+    setVerificando(true);
+    try {
+      const [inv, don] = await Promise.all([
+        inventarioService.getItems({ pagina: 1, tamanio: 20, busqueda: codigo }),
+        donacionService.getDonaciones({ pagina: 1, tamanio: 20, busqueda: codigo }),
+      ]);
+      const objetivo = codigo.toLowerCase();
+      const invMatch = inv.items.find((i) => (i.codigoBarras ?? "").trim().toLowerCase() === objetivo);
+      const donMatch = don.items.find((d) => (d.noRecibo ?? "").trim().toLowerCase() === objetivo);
+      const existe = Boolean(invMatch || donMatch);
+      const nombre =
+        invMatch?.nombre ||
+        donMatch?.materiales?.[0]?.descripcion ||
+        donMatch?.descripcion ||
+        "activo existente";
+      setCodigoDuplicado(existe ? { nombre } : null);
+      return existe;
+    } catch {
+      setCodigoDuplicado(null);
+      return false;
+    } finally {
+      setVerificando(false);
+    }
+  }
+
   function validate(): boolean {
     const errs: FormErrors = {};
     if (!esCivil && !form.codigo.trim()) errs.codigo = "El código es obligatorio.";
@@ -117,14 +159,18 @@ export function RegistroActivoDonacionForm({
   }
 
   async function handleSubmit() {
-    if (!validate()) return;
+    if (!validate()) {
+      focusFirstInvalidFieldSoon();
+      return;
+    }
+    if (await verificarCodigo()) return;
     if (beforeSubmit) {
       const ok = await beforeSubmit();
       if (ok === false) return;
     }
     const result = await onSubmit({
       ...form,
-      subestacion: form.subestacion.trim() || "33",
+      subestacion: "33",
       codigo: esCivil ? "" : form.codigo.trim(),
       fecha: form.fecha,
       descripcion: form.descripcion.trim(),
@@ -214,33 +260,35 @@ export function RegistroActivoDonacionForm({
         </>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[90px_1fr]">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+              Código *
+            </label>
             <Input
-              label="Sub."
-              value={form.subestacion}
-              onChange={(e) => setField("subestacion", e.target.value)}
-              maxLength={10}
+              autoFocus
+              value={form.codigo}
+              onChange={(e) => { setField("codigo", e.target.value); setCodigoDuplicado(null); }}
+              startIcon={<Barcode className="size-4" />}
+              autoComplete="off"
+              placeholder="Escanee con lector de barras o escriba el código..."
+              error={errors.codigo}
+              onBlur={() => void verificarCodigo()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void verificarCodigo();
+                }
+              }}
             />
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-                Código *
-              </label>
-              <Input
-                autoFocus
-                value={form.codigo}
-                onChange={(e) => setField("codigo", e.target.value)}
-                startIcon={<Barcode className="size-4" />}
-                autoComplete="off"
-                placeholder="Escanee con lector de barras o escriba el código..."
-                error={errors.codigo}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }
-                }}
-              />
-            </div>
+            {codigoDuplicado && (
+              <p className="mt-1 text-xs font-semibold" style={{ color: "var(--red)" }}>
+                Este código de barras ya está registrado en el activo '{codigoDuplicado.nombre}'. No se permiten códigos duplicados.
+              </p>
+            )}
+            {verificando && (
+              <p className="mt-1 text-xs" style={{ color: "var(--text-3)" }}>Verificando disponibilidad del código…</p>
+            )}
           </div>
 
           <DateFilterInput
@@ -294,7 +342,7 @@ export function RegistroActivoDonacionForm({
               {cancelLabel}
             </Button>
           )}
-          <Button type="button" variant="brand" loading={saving} onClick={() => void handleSubmit()}>
+          <Button type="button" variant="brand" loading={saving} disabled={!!codigoDuplicado || verificando} onClick={() => void handleSubmit()}>
             {submitLabel}
           </Button>
         </div>

@@ -12,8 +12,24 @@ interface Props {
   open: boolean;
   asignacionId: number | null;
   onClose: () => void;
-  onRegistrarMantenimiento: (vehiculoId: number) => void;
+  onRegistrarMantenimiento: (asignacion: AsignacionMantenimiento) => void;
   onAceptada: () => void;
+}
+
+function normalizarTipo(valor?: string | null): string {
+  return (valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function esAsignacionRapida(asignacion: AsignacionMantenimiento): boolean {
+  return (
+    normalizarTipo(asignacion.tipoServicio).includes("rapido") ||
+    normalizarTipo(asignacion.mantenimientoTipo).includes("rapido")
+  );
 }
 
 function Campo({ label, value }: { label: string; value: string }) {
@@ -47,7 +63,9 @@ export function AceptarAsignacionModal({
     setLoading(true);
     vehiculosService
       .getAsignacion(asignacionId)
-      .then(setAsignacion)
+      .then((a) =>
+        setAsignacion(a ? { ...a, tipoServicio: a.tipoServicio || a.mantenimientoTipo || "" } : a),
+      )
       .catch(() => setError("No se pudo cargar la tarea asignada."))
       .finally(() => setLoading(false));
   }, [open, asignacionId]);
@@ -79,12 +97,18 @@ export function AceptarAsignacionModal({
         await vehiculosService.aceptarAsignacion(asignacionId);
         onAceptada();
       }
-      onRegistrarMantenimiento(asignacion.vehiculoId);
+      registrar(asignacion);
     } catch (e) {
       setError(getErrorMessage(e, "No se pudo aceptar la tarea."));
     } finally {
       setAceptando(false);
     }
+  }
+
+  function registrar(a: AsignacionMantenimiento) {
+    onRegistrarMantenimiento(
+      esAsignacionRapida(a) ? { ...a, tipoServicio: "Mantenimiento rápido" } : a,
+    );
   }
 
   const completada = Boolean(asignacion?.mantenimientoId);
@@ -99,7 +123,7 @@ export function AceptarAsignacionModal({
       description="Revisa los detalles de la unidad asignada y confirma la tarea."
       icon={<ClipboardList size={22} />}
       footer={
-        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end sm:gap-3">
           <Button variant="outline" onClick={onClose}>
             Cerrar
           </Button>
@@ -118,7 +142,7 @@ export function AceptarAsignacionModal({
           {aceptada && !completada && (
             <Button
               variant="brand-outline"
-              onClick={() => asignacion && onRegistrarMantenimiento(asignacion.vehiculoId)}
+              onClick={() => asignacion && registrar(asignacion)}
             >
               <Wrench size={16} />
               Registrar mantenimiento

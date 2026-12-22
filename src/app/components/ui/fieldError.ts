@@ -23,3 +23,15 @@ export function focusFirstInvalidField(container?: ParentNode | null): HTMLEleme
 
   return target;
 }
+
+/**
+ * Igual que `focusFirstInvalidField`, pero espera a que React vuelque los
+ * errores al DOM (dos frames) antes de buscar el campo inválido. Útil para
+ * llamarlo justo después de `setErrors(...)` en un `handleSubmit`.
+ */
+export function focusFirstInvalidFieldSoon(container?: ParentNode | null): void {
+  if (typeof window === "undefined") return;
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => focusFirstInvalidField(container));
+  });
+}

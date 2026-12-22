@@ -23,6 +23,7 @@ import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import { usePrintList } from "@/app/components/print/usePrintList";
 import { PrintDetailHost } from "@/app/components/print/PrintDetailHost";
 import { usePrintDetail } from "@/app/components/print/usePrintDetail";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import type { Transaccion, TipoTransaccion } from "@/types/finanzas";
 
 const PAGE_SIZE = 8;
@@ -239,7 +240,7 @@ export function FinanzasPage() {
       setEditTarget(null);
       recargar();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al guardar la transacción");
+      toast.error(getErrorMessage(err, "Error al guardar la transacción"));
     } finally {
       setSaving(false);
     }
@@ -257,7 +258,7 @@ export function FinanzasPage() {
       setDetailTarget(null);
       recargar();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al eliminar");
+      toast.error(getErrorMessage(err, "Error al eliminar"));
     }
   }
 
@@ -268,7 +269,7 @@ export function FinanzasPage() {
       setDetailTarget(null);
       recargar();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al reactivar");
+      toast.error(getErrorMessage(err, "Error al reactivar"));
     }
   }
 

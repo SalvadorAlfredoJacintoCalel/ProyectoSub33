@@ -137,6 +137,40 @@ var app = builder.Build();
 // Configuración de zona horaria PostgreSQL para evitar choques con TIMESTAMP WITH TIME ZONE
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
+// Asegura la tabla de actas administrativas (idempotente)
+try
+{
+    using var actasConn = new NpgsqlConnection(connectionString);
+    actasConn.Open();
+    using var actasCmd = actasConn.CreateCommand();
+    actasCmd.CommandText = @"
+        CREATE TABLE IF NOT EXISTS personal_actas (
+            id                 serial PRIMARY KEY,
+            correlativo        varchar(40) NOT NULL UNIQUE,
+            fecha              date NOT NULL,
+            personal_id        uuid NULL,
+            nombre_involucrado varchar(200) NOT NULL,
+            cargo_grado        varchar(150) NULL,
+            tipo_origen        varchar(40) NOT NULL,
+            asignacion_tipo    varchar(30) NULL,
+            asignacion_id      integer NULL,
+            unidad_codigo      varchar(80) NULL,
+            fecha_programada   date NULL,
+            dias_atraso        integer NOT NULL DEFAULT 0,
+            motivo_tardanza    text NULL,
+            titulo_hecho       varchar(250) NOT NULL,
+            descripcion        text NOT NULL,
+            resolucion         text NULL,
+            creado_por         varchar(150) NOT NULL,
+            created_at         timestamptz NOT NULL DEFAULT NOW()
+        );";
+    actasCmd.ExecuteNonQuery();
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"[personal_actas] No se pudo asegurar la tabla: {ex.Message}");
+}
+
 // Pipeline HTTP
 if (app.Environment.IsDevelopment())
 {

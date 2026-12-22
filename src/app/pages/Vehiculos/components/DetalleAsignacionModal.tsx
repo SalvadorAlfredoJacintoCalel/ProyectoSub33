@@ -35,6 +35,35 @@ function fecha(iso?: string | null): string {
 const moneda = (v?: number | null): string =>
   v == null ? "—" : new Intl.NumberFormat("es-GT", { style: "currency", currency: "GTQ" }).format(v);
 
+function normalizarTipo(valor?: string | null): string {
+  return (valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function esMantenimientoRapido(asignacion: AsignacionMantenimiento): boolean {
+  return (
+    normalizarTipo(asignacion.mantenimientoTipo).includes("rapido") ||
+    normalizarTipo(asignacion.tipoServicio).includes("rapido")
+  );
+}
+
+function motivoTardanzaDeObservaciones(observaciones?: string | null): string {
+  if (!observaciones) return "";
+
+  const lineas = observaciones.split(/\r?\n/);
+  for (let i = lineas.length - 1; i >= 0; i -= 1) {
+    const linea = lineas[i].trim();
+    const match = /^atraso\s*\([^)]*\):\s*(.*)$/i.exec(linea);
+    if (match) return match[1].trim();
+  }
+
+  return "";
+}
+
 function Campo({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border px-3 py-2" style={{ borderColor: "var(--border)", background: "var(--bg-input)" }}>
@@ -49,6 +78,8 @@ export function DetalleAsignacionModal({ asignacion, onClose }: Props) {
 
   const realizado = asignacion.estado === "Realizado";
   const noRealizado = asignacion.estado === "No lo realizó";
+  const esRapido = esMantenimientoRapido(asignacion);
+  const motivoTardanza = esRapido ? motivoTardanzaDeObservaciones(asignacion.observaciones) : "";
   const aceptacion = asignacion.aceptada
     ? `Aceptada el ${fechaHora(asignacion.aceptadaEn)}`
     : "No aceptada";
@@ -95,30 +126,49 @@ export function DetalleAsignacionModal({ asignacion, onClose }: Props) {
               <Wrench size={16} />
               Registro de mantenimiento realizado
             </h3>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Campo label="Fecha de ingreso" value={fecha(asignacion.mantenimientoFechaIngreso)} />
-              <Campo label="Fecha de retorno" value={fecha(asignacion.mantenimientoFechaRetorno)} />
-              <Campo label="Taller" value={texto(asignacion.mantenimientoTallerNombre)} />
-              <Campo
-                label="Kilometraje registrado"
-                value={asignacion.mantenimientoKilometraje != null ? `${asignacion.mantenimientoKilometraje.toLocaleString("es-GT")} km` : "—"}
-              />
-              <Campo
-                label="Próximo servicio"
-                value={asignacion.mantenimientoKilometrajeProximoServicio != null ? `${asignacion.mantenimientoKilometrajeProximoServicio.toLocaleString("es-GT")} km` : "—"}
-              />
-              <Campo label="Fecha siguiente mantenimiento" value={fecha(asignacion.mantenimientoFechaSiguiente)} />
-              <Campo label="Tipo de aceite" value={texto(asignacion.mantenimientoTipoAceite)} />
-              <Campo label="Costo" value={moneda(asignacion.mantenimientoCosto)} />
-            </div>
-            <div className="mt-2 grid gap-2">
-              <Campo label="Observaciones" value={texto(asignacion.mantenimientoDescripcion)} />
-              <Campo label="Recomendaciones" value={texto(asignacion.mantenimientoRecomendaciones)} />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Campo label="Horarios de envío / retorno" value={texto(asignacion.mantenimientoHorarioTurno)} />
-                <Campo label="Piloto que registró" value={texto(asignacion.mantenimientoPilotoPermanente || asignacion.mantenimientoPilotoVoluntario)} />
-              </div>
-            </div>
+            {esRapido ? (
+              <>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Campo label="Fecha" value={fecha(asignacion.mantenimientoFechaIngreso)} />
+                  <Campo
+                    label="Kilometraje registrado"
+                    value={asignacion.mantenimientoKilometraje != null ? `${asignacion.mantenimientoKilometraje.toLocaleString("es-GT")} km` : "—"}
+                  />
+                  <Campo label="Costo" value={moneda(asignacion.mantenimientoCosto)} />
+                </div>
+                <div className="mt-2 grid gap-2">
+                  <Campo label="Observaciones / Descripción" value={texto(asignacion.mantenimientoDescripcion)} />
+                  {motivoTardanza && <Campo label="Motivo de tardanza" value={motivoTardanza} />}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Campo label="Fecha de ingreso" value={fecha(asignacion.mantenimientoFechaIngreso)} />
+                  <Campo label="Fecha de retorno" value={fecha(asignacion.mantenimientoFechaRetorno)} />
+                  <Campo label="Taller" value={texto(asignacion.mantenimientoTallerNombre)} />
+                  <Campo
+                    label="Kilometraje registrado"
+                    value={asignacion.mantenimientoKilometraje != null ? `${asignacion.mantenimientoKilometraje.toLocaleString("es-GT")} km` : "—"}
+                  />
+                  <Campo
+                    label="Próximo servicio"
+                    value={asignacion.mantenimientoKilometrajeProximoServicio != null ? `${asignacion.mantenimientoKilometrajeProximoServicio.toLocaleString("es-GT")} km` : "—"}
+                  />
+                  <Campo label="Fecha siguiente mantenimiento" value={fecha(asignacion.mantenimientoFechaSiguiente)} />
+                  <Campo label="Tipo de aceite" value={texto(asignacion.mantenimientoTipoAceite)} />
+                  <Campo label="Costo" value={moneda(asignacion.mantenimientoCosto)} />
+                </div>
+                <div className="mt-2 grid gap-2">
+                  <Campo label="Observaciones" value={texto(asignacion.mantenimientoDescripcion)} />
+                  <Campo label="Recomendaciones" value={texto(asignacion.mantenimientoRecomendaciones)} />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Campo label="Horarios de envío / retorno" value={texto(asignacion.mantenimientoHorarioTurno)} />
+                    <Campo label="Piloto que registró" value={texto(asignacion.mantenimientoPilotoPermanente || asignacion.mantenimientoPilotoVoluntario)} />
+                  </div>
+                </div>
+              </>
+            )}
           </section>
         ) : (
           <section>

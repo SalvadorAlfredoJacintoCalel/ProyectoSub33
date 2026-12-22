@@ -39,7 +39,6 @@ namespace Backend_Sub33.Controllers
             ["roles-servicio"] = new("cat_roles_servicio", "rol_servicio_id", "nombre", true),
             ["roles"] = new("roles", "rol_id", "nombre", true),
             ["tipos-mantenimiento"] = new("cat_tipos_mantenimiento", "tipo_mantenimiento_id", "nombre", true),
-            ["tipos-mantenimiento-rapido"] = new("cat_tipos_mantenimiento_rapido", "tipo_mantenimiento_rapido_id", "nombre", true),
             ["categorias-inventario"] = new("cat_categorias_inventario", "categoria_inv_id", "nombre", true),
             ["proveedores"] = new("cat_proveedores", "proveedor_id", "nombre_empresa", false),
             ["tipos-movimiento"] = new("cat_tipos_movimiento", "tipo_mov_id", "descripcion", false),
@@ -852,7 +851,7 @@ namespace Backend_Sub33.Controllers
                     return Conflict(new { mensaje = "El hospital ya existe" });
                 }
 
-                var sql = "UPDATE cat_hospitales SET nombre = @Nombre, direccion = @Direccion, telefono = @Telefono WHERE hospital_id = @Id;";
+                var sql = "UPDATE cat_hospitales SET nombre = @Nombre, direccion = COALESCE(@Direccion, direccion), telefono = COALESCE(@Telefono, telefono) WHERE hospital_id = @Id;";
                 var affected = await connection.ExecuteAsync(sql, new { Nombre = nombre, Direccion = NormalizarDescripcion(dto?.Direccion), Telefono = dto?.Telefono, Id = id });
 
                 if (affected == 0)
@@ -880,7 +879,6 @@ namespace Backend_Sub33.Controllers
             try
             {
                 using var connection = AbrirConexion();
-                await AsegurarTablasInsumosAsync(connection);
                 var items = await connection.QueryAsync<InsumoCatalogoDto>(@"
                     SELECT ci.insumo_id AS id, ci.nombre, ci.cantidad_disponible,
                            COALESCE((SELECT SUM(ei.cantidad)

@@ -9,6 +9,7 @@ using Backend_Sub33.Attributes;
 using Backend_Sub33.Data;
 using Backend_Sub33.DTOs.Seguridad;
 using Backend_Sub33.Models;
+using Backend_Sub33.Models.Entities;
 
 namespace Backend_Sub33.Controllers;
 
@@ -23,6 +24,50 @@ public class SeguridadController : ControllerBase
     {
         _context = context;
         _logger = logger;
+    }
+
+    // Registra de forma idempotente el permiso granular de Actas Administrativas
+    // (módulo Personal) y lo asigna por defecto al rol Admin principal.
+    private async Task AsegurarPermisoActasAsync()
+    {
+        const string codigo = "personal.actas";
+        try
+        {
+            var personalModulo = await _context.CatModulos
+                .FirstOrDefaultAsync(m => m.CodigoModulo == "personal" || m.NombreModulo == "Personal");
+            if (personalModulo == null) return;
+
+            var permiso = await _context.Permisos.FirstOrDefaultAsync(p => p.Codigo == codigo);
+            if (permiso == null)
+            {
+                permiso = new Permiso
+                {
+                    Codigo = codigo,
+                    Nombre = "Gestión de Actas Administrativas",
+                    Descripcion = "Gestión de Actas Administrativas",
+                    ModuloId = personalModulo.ModuloId,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _context.Permisos.Add(permiso);
+                await _context.SaveChangesAsync();
+            }
+
+            var adminRol = await _context.Roles.FirstOrDefaultAsync(r => r.Nombre == "Admin");
+            if (adminRol != null)
+            {
+                var existe = await _context.RolPermisos
+                    .AnyAsync(rp => rp.RolId == adminRol.RolId && rp.PermisoId == permiso.PermisoId);
+                if (!existe)
+                {
+                    _context.RolPermisos.Add(new RolPermiso { RolId = adminRol.RolId, PermisoId = permiso.PermisoId });
+                    await _context.SaveChangesAsync();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al asegurar el permiso personal.actas");
+        }
     }
 
     // El rol Admin conserva acceso total. Se revisan tanto el claim mapeado por
@@ -269,6 +314,7 @@ public class SeguridadController : ControllerBase
     {
         try
         {
+            await AsegurarPermisoActasAsync();
             var permisos = await _context.Permisos
                 .AsNoTracking()
                 .Include(p => p.Modulo)
@@ -351,6 +397,7 @@ public class SeguridadController : ControllerBase
     {
         try
         {
+            await AsegurarPermisoActasAsync();
             var usuarioExiste = await _context.Usuarios.AnyAsync(u => u.UsuarioId == usuarioId);
             if (!usuarioExiste)
             {

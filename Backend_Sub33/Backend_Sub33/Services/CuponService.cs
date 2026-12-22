@@ -135,9 +135,9 @@ public class CuponService : ICuponService
                     haber_inicial = @HaberInicial,
                     notas = @Notas,
                     elaborado_por = @ElaboradoPor,
-                    jefe_abastecimientos = @JefeAbastecimientos,
-                    jefe_33_cia = @Jefe33Cia,
-                    director = @Director,
+                    jefe_abastecimientos = COALESCE(@JefeAbastecimientos, jefe_abastecimientos),
+                    jefe_33_cia = COALESCE(@Jefe33Cia, jefe_33_cia),
+                    director = COALESCE(@Director, director),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE periodo_id = @Id",
                 new

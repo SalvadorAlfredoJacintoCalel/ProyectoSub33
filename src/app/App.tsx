@@ -107,8 +107,8 @@ type TareaVigente =
   | { tipo: "mantenimiento"; tarea: AsignacionMantenimiento; prioridad: number }
   | { tipo: "emergencia"; tarea: AsignacionEmergencia; prioridad: number };
 
+const UN_DIA_MS = 24 * 60 * 60 * 1000;
 const DOS_DIAS_MS = 48 * 60 * 60 * 1000;
-const CINCO_DIAS_MS = 5 * 24 * 60 * 60 * 1000;
 
 function fechaAsignacionMs(valor?: string | null): number | null {
   if (!valor) return null;
@@ -118,13 +118,17 @@ function fechaAsignacionMs(valor?: string | null): number | null {
 }
 
 function esMantenimientoVigente(tarea: AsignacionMantenimiento): boolean {
+  if (tarea.reactivadaEn) {
+    const fecha = fechaAsignacionMs(tarea.reactivadaEn);
+    return fecha === null || Date.now() - fecha <= UN_DIA_MS;
+  }
   if (tarea.estado === "Realizado") {
     const fecha = fechaAsignacionMs(tarea.completadaEn ?? tarea.fechaProgramada);
     return fecha === null || Date.now() - fecha <= DOS_DIAS_MS;
   }
   if (tarea.estado === "No lo realizó") {
     const fecha = fechaAsignacionMs(tarea.fechaProgramada);
-    return fecha === null || Date.now() - fecha <= CINCO_DIAS_MS;
+    return fecha === null || Date.now() - fecha <= DOS_DIAS_MS;
   }
   return true;
 }
@@ -151,6 +155,11 @@ function estadoEmergencia(tarea: AsignacionEmergencia): string {
   if (extra.estado) return extra.estado;
   if (extra.completadaEn) return "Realizado";
 
+  if (extra.reactivadaEn) {
+    const fecha = fechaAsignacionMs(extra.reactivadaEn);
+    if (fecha === null || Date.now() - fecha <= UN_DIA_MS) return "Pendiente";
+  }
+
   const fecha = fechaAsignacionMs(extra.fechaProgramada ?? tarea.createdAt);
   if (fecha === null) return "Pendiente";
 
@@ -164,12 +173,16 @@ function estadoEmergencia(tarea: AsignacionEmergencia): string {
 
 function esEmergenciaVigente(tarea: AsignacionEmergencia): boolean {
   const extra = tarea as AsignacionEmergenciaExtendida;
+  if (extra.reactivadaEn) {
+    const fecha = fechaAsignacionMs(extra.reactivadaEn);
+    return fecha === null || Date.now() - fecha <= UN_DIA_MS;
+  }
   if (extra.completadaEn) {
     const fecha = fechaAsignacionMs(extra.completadaEn ?? extra.fechaProgramada);
     return fecha === null || Date.now() - fecha <= DOS_DIAS_MS;
   }
   const fecha = fechaAsignacionMs(extra.fechaProgramada ?? tarea.createdAt);
-  return fecha === null || Date.now() - fecha <= CINCO_DIAS_MS;
+  return fecha === null || Date.now() - fecha <= DOS_DIAS_MS;
 }
 
 function badgeEmergencia(estado: string): { label: string; bg: string; fg: string; border: string } {
@@ -381,7 +394,6 @@ function AppContent() {
   const tareasVisibles = tareasVigentes.slice(0, 6);
 
   function esAsignacionEmergenciaPropia(tarea: AsignacionEmergencia): boolean {
-    if (esAdministrador) return true;
     const personalId = user?.personalId;
     if (personalId && (tarea.pilotoPersonalId === personalId || tarea.camilleroPersonalId === personalId)) {
       return true;
@@ -393,7 +405,10 @@ function AppContent() {
   }
 
   function esAsignacionMantenimientoPropia(tarea: AsignacionMantenimiento): boolean {
-    if (esAdministrador) return true;
+    const personalId = user?.personalId;
+    if (personalId && tarea.pilotoPersonalId === personalId) {
+      return true;
+    }
     const nombre = user?.name?.trim().toLowerCase();
     return !!nombre && tarea.pilotoNombre?.trim().toLowerCase() === nombre;
   }
@@ -947,7 +962,7 @@ function AppContent() {
                               <p style={{ color: C.textSecond }}><span className="font-bold">Estado:</span> {tarea.estado}</p>
                             </div>
                             {tarea.observaciones && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.observaciones}</p>}
-                            {esAsignacionMantenimientoPropia(tarea) && puedeVerModulo("vehiculos") ? (
+                            {(esAsignacionMantenimientoPropia(tarea) || esAdministrador) && puedeVerModulo("vehiculos") ? (
                               <button
                                 type="button"
                                 onClick={() => {

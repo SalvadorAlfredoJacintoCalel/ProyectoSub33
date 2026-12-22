@@ -7,9 +7,6 @@ import {
   AlertTriangle,
   DollarSign,
   Package,
-  Info,
-  FileText,
-  History,
   Gift,
   BookOpen,
   List,
@@ -26,11 +23,9 @@ import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft, requestOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { Drawer } from "@/app/components/ui/drawer";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
-import { Tabs, type TabItem } from "@/app/components/ui/tabs";
 import { Modal } from "@/app/components/ui/modal";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
-import { EmptyState } from "@/app/components/ui/empty-state";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { useDonaciones } from "@/hooks/useDonaciones";
@@ -128,7 +123,7 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
     buildCampos: () => {
       const campos = [
         { label: "Fecha", value: donacion.fecha ? donacion.fecha.split("T")[0] : "—" },
-        { label: "No. Recibo", value: donacion.noRecibo },
+        { label: origenDe(donacion) === "Central" ? "Código de barras" : "No. Recibo", value: donacion.noRecibo },
         { label: "Donante", value: donacion.donante },
         { label: "Teléfono", value: donacion.telefono ?? "—" },
         { label: "Sub.", value: donacion.subestacion ?? "33" },
@@ -145,66 +140,47 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
     },
   });
 
-  const tabs: TabItem[] = [
-    {
-      id: "informacion",
-      label: "Información",
-      icon: <Info size={15} />,
-      content: (
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: "14px 24px" }}>
-            <DField label="Fecha" value={donacion.fecha ? donacion.fecha.split("T")[0] : "—"} />
-            <DField label="No. Recibo" value={donacion.noRecibo} />
-            <DField label="Donante" value={donacion.donante} />
-            <DField label="Teléfono" value={donacion.telefono ?? "—"} />
-            <DField label="Sub." value={donacion.subestacion ?? "33"} />
-            <DField label="Origen" value={origenDe(donacion)} />
-            <DField label="Valor total" value={formatQ(donacion.monto)} />
+  const contenido = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: "14px 24px" }}>
+        <DField label="Fecha" value={donacion.fecha ? donacion.fecha.split("T")[0] : "—"} />
+        <DField label={origenDe(donacion) === "Central" ? "Código de barras" : "No. Recibo"} value={donacion.noRecibo} />
+        <DField label="Donante" value={donacion.donante} />
+        <DField label="Teléfono" value={donacion.telefono ?? "—"} />
+        <DField label="Sub." value={donacion.subestacion ?? "33"} />
+        <DField label="Origen" value={origenDe(donacion)} />
+        <DField label="Valor total" value={formatQ(donacion.monto)} />
+      </div>
+      {donacion.materiales && donacion.materiales.length > 0 && (
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", marginBottom: 8 }}>Artículos donados</div>
+          <div className="overflow-x-auto" style={{ border: "1px solid var(--border)", borderRadius: 10 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontFamily: "Inter, sans-serif" }}>
+              <thead>
+                <tr style={{ background: "var(--bg-input)" }}>
+                  <th style={{ padding: "8px 12px", textAlign: "left", color: "var(--text-2)", fontWeight: 600 }}>Descripción</th>
+                  <th style={{ padding: "8px 12px", textAlign: "center", color: "var(--text-2)", fontWeight: 600 }}>Cant.</th>
+                  <th style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-2)", fontWeight: 600 }}>Valor Est.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {donacion.materiales.map((m, i) => (
+                  <tr key={i} style={{ borderTop: "1px solid var(--border)" }}>
+                    <td style={{ padding: "8px 12px", color: "var(--text-1)" }}>{m.descripcion}</td>
+                    <td style={{ padding: "8px 12px", textAlign: "center", color: "var(--text-1)" }}>{m.cantidad}</td>
+                    <td style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-1)" }}>{formatQ(m.valorEstimado)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          {donacion.materiales && donacion.materiales.length > 0 && (
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", marginBottom: 8 }}>Artículos donados</div>
-              <div className="overflow-x-auto" style={{ border: "1px solid var(--border)", borderRadius: 10 }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontFamily: "Inter, sans-serif" }}>
-                  <thead>
-                    <tr style={{ background: "var(--bg-input)" }}>
-                      <th style={{ padding: "8px 12px", textAlign: "left", color: "var(--text-2)", fontWeight: 600 }}>Descripción</th>
-                      <th style={{ padding: "8px 12px", textAlign: "center", color: "var(--text-2)", fontWeight: 600 }}>Cant.</th>
-                      <th style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-2)", fontWeight: 600 }}>Valor Est.</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {donacion.materiales.map((m, i) => (
-                      <tr key={i} style={{ borderTop: "1px solid var(--border)" }}>
-                        <td style={{ padding: "8px 12px", color: "var(--text-1)" }}>{m.descripcion}</td>
-                        <td style={{ padding: "8px 12px", textAlign: "center", color: "var(--text-1)" }}>{m.cantidad}</td>
-                        <td style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-1)" }}>{formatQ(m.valorEstimado)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div style={{ textAlign: "right", marginTop: 8, fontWeight: 700, fontSize: 13, color: "var(--text-1)", fontFamily: "Inter, sans-serif" }}>
-                Valor total: {formatQ(donacion.monto)}
-              </div>
-            </div>
-          )}
+          <div style={{ textAlign: "right", marginTop: 8, fontWeight: 700, fontSize: 13, color: "var(--text-1)", fontFamily: "Inter, sans-serif" }}>
+            Valor total: {formatQ(donacion.monto)}
+          </div>
         </div>
-      ),
-    },
-    {
-      id: "documentos",
-      label: "Documentos",
-      icon: <FileText size={15} />,
-      content: <EmptyState icon={FileText} title="Sin documentos" description="Los documentos asociados a esta adquisición aparecerán aquí." />,
-    },
-    {
-      id: "historial",
-      label: "Historial",
-      icon: <History size={15} />,
-      content: <EmptyState icon={History} title="Sin historial" description="El historial de cambios de esta adquisición aparecerá aquí." />,
-    },
-  ];
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -234,7 +210,7 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
           </div>
         }
       >
-        <Tabs variant="glass" tabs={tabs} />
+        {contenido}
       </Drawer>
 
       <PrintDetailHost
@@ -358,6 +334,7 @@ function DonacionModal({
         onSubmit={handleSubmit}
         onCancel={handleCancel}
         saving={saving}
+        ignoreCodigo={isEditing ? initial.codigo : undefined}
         allowOrigenChange={isEditing}
         submitLabel={isEditing ? "Guardar Cambios" : "Registrar Adquisición"}
         cancelLabel="Cancelar"
@@ -465,7 +442,7 @@ export function DonacionesPage() {
       });
       return res.items;
     },
-    columnas: () => ["Fecha", "No. Recibo", "Donante", "Activo", "Origen", "Valor"],
+    columnas: () => ["Fecha", "Referencia", "Donante", "Activo", "Origen", "Valor"],
     filas: (items) =>
       items.map((d) => [
         d.fecha ? d.fecha.split("T")[0] : "—",
@@ -530,7 +507,7 @@ export function DonacionesPage() {
     const monto = civil
       ? (Number(form.cantidad) || 0)
       : (Number(form.cantidad) || 0) * (Number(form.valorUnitario) || 0);
-    const noRecibo = form.noRecibo.trim() || generarRecibo();
+    const noRecibo = civil ? (form.noRecibo.trim() || generarRecibo()) : (form.noRecibo.trim() || form.codigo.trim());
     const materiales = [
       {
         descripcion: form.descripcion,
@@ -553,7 +530,7 @@ export function DonacionesPage() {
           descripcion: form.descripcion,
           estado: "Confirmado",
           monto,
-          subestacion: form.subestacion,
+          subestacion: "33",
           origenRecepcion: form.origenRecepcion,
           materiales,
         };
@@ -573,7 +550,7 @@ export function DonacionesPage() {
           descripcion: form.descripcion,
           estado: "Confirmado",
           monto,
-          subestacion: form.subestacion,
+          subestacion: "33",
           origenRecepcion: form.origenRecepcion,
           materiales,
         };
@@ -651,7 +628,7 @@ export function DonacionesPage() {
     },
     {
       key: "noRecibo",
-      header: "No. Recibo",
+      header: "Referencia",
       cell: (d) => <span className="font-semibold" style={{ color: "var(--text-1)" }}>{d.noRecibo}</span>,
     },
     {

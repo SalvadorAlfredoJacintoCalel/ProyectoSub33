@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.Common;
@@ -8,6 +9,7 @@ namespace Backend_Sub33.Controllers;
 
 [ApiController]
 [Route("api/donaciones")]
+[Authorize]
 public class DonacionesController : ApiControllerBase
 {
     private readonly IDonacionService _donacionService;

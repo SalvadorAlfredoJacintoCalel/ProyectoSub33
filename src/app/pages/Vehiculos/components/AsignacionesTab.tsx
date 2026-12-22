@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardList, Eye, Printer, RefreshCw, Wrench } from "lucide-react";
+import { ClipboardList, Eye, Printer, RefreshCw, Send, Trash2, Wrench } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { useDataChanged } from "@/hooks/useDataChanged";
@@ -9,8 +9,10 @@ import { formatFechaCorta } from "@/app/pages/Inventario/components/format";
 import type { AsignacionMantenimiento, EstadoAsignacion } from "@/types/vehiculos";
 
 interface Props {
-  onVerMantenimiento: (vehiculoId: number, mantenimientoId: number) => void;
-  onRegistrar: (vehiculoId: number) => void;
+  onVerMantenimiento: (asignacion: AsignacionMantenimiento) => void;
+  onRegistrar: (asignacion: AsignacionMantenimiento) => void;
+  onReenviar: (asignacion: AsignacionMantenimiento) => void;
+  onEliminar: (asignacion: AsignacionMantenimiento) => void;
   onVerDetalle: (asignacion: AsignacionMantenimiento) => void;
   onImprimir: (asignacion: AsignacionMantenimiento) => void;
 }
@@ -29,7 +31,14 @@ function hora(iso?: string | null): string {
   return d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
 }
 
-export function AsignacionesTab({ onVerMantenimiento, onRegistrar, onVerDetalle, onImprimir }: Props) {
+export function AsignacionesTab({
+  onVerMantenimiento,
+  onRegistrar,
+  onReenviar,
+  onEliminar,
+  onVerDetalle,
+  onImprimir,
+}: Props) {
   const { isAdmin } = usePermisos();
   const [items, setItems] = useState<AsignacionMantenimiento[]>([]);
   const [loading, setLoading] = useState(false);
@@ -128,15 +137,32 @@ export function AsignacionesTab({ onVerMantenimiento, onRegistrar, onVerDetalle,
             Imprimir
           </Button>
           {a.mantenimientoId ? (
-            <Button size="sm" variant="outline" onClick={() => onVerMantenimiento(a.vehiculoId, a.mantenimientoId!)}>
+            <Button size="sm" variant="outline" onClick={() => onVerMantenimiento(a)}>
               Ver hoja
             </Button>
           ) : isAdmin ? (
-            <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a.vehiculoId)}>
-              <Wrench size={14} />
-              Registrar
-            </Button>
+            <>
+              <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a)}>
+                <Wrench size={14} />
+                Registrar
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onReenviar(a)}>
+                <Send size={14} />
+                Reenviar
+              </Button>
+            </>
           ) : null}
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onEliminar(a)}
+              style={{ color: "var(--danger-600)", borderColor: "var(--danger-600)" }}
+            >
+              <Trash2 size={14} />
+              Eliminar
+            </Button>
+          )}
         </div>
       ),
     },

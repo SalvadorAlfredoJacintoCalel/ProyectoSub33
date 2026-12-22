@@ -79,23 +79,14 @@ namespace Backend_Sub33.Services
             };
         }
 
-        private static async Task<int> ResolverCategoriaInvIdAsync(
+        private static async Task<int?> ResolverCategoriaInvIdAsync(
             System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, string? categoria)
         {
             var nombre = MapearCategoria(categoria);
 
-            var id = await connection.QueryFirstOrDefaultAsync<int?>(
+            return await connection.QueryFirstOrDefaultAsync<int?>(
                 "SELECT categoria_inv_id FROM cat_categorias_inventario WHERE nombre = @Nombre LIMIT 1",
                 new { Nombre = nombre }, transaction);
-
-            if (!id.HasValue)
-            {
-                id = await connection.QueryFirstOrDefaultAsync<int?>(
-                    "SELECT categoria_inv_id FROM cat_categorias_inventario ORDER BY categoria_inv_id LIMIT 1",
-                    transaction: transaction);
-            }
-
-            return id ?? 0;
         }
 
         private static async Task SincronizarInventarioAsync(
@@ -243,6 +234,38 @@ namespace Backend_Sub33.Services
             }
         }
 
+        // Devuelve el nombre del activo que ya usa el código (Inventario o Adquisiciones)
+        // para bloquear códigos de barras duplicados, o null si está libre.
+        private static async Task<string?> BuscarCodigoDuplicadoAsync(
+            System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+            string? codigo, int donacionIdExcluir)
+        {
+            if (string.IsNullOrWhiteSpace(codigo)) return null;
+
+            const string sql = @"
+                SELECT nombre FROM (
+                    SELECT i.nombre AS nombre
+                    FROM inventario_items i
+                    WHERE i.codigo_barras IS NOT NULL
+                      AND LOWER(TRIM(i.codigo_barras)) = LOWER(TRIM(@Codigo))
+                      AND COALESCE(i.estado, 'Activo') <> 'Baja'
+                      AND (i.donacion_id IS NULL OR i.donacion_id <> @Id)
+                    UNION ALL
+                    SELECT COALESCE(NULLIF(TRIM(d.descripcion), ''), 'adquisición') AS nombre
+                    FROM donaciones d
+                    WHERE d.eliminado_en IS NULL
+                      AND d.donacion_id <> @Id
+                      AND (
+                            LOWER(TRIM(COALESCE(d.codigo_barras, ''))) = LOWER(TRIM(@Codigo))
+                         OR LOWER(TRIM(d.no_recibo)) = LOWER(TRIM(@Codigo))
+                      )
+                ) t
+                LIMIT 1";
+
+            return await connection.QueryFirstOrDefaultAsync<string?>(
+                sql, new { Codigo = codigo.Trim(), Id = donacionIdExcluir }, transaction);
+        }
+
         public async Task<ServiceResult<DonacionListResponseDto>> GetPaginadoAsync(DonacionFiltrosDto filtros)
         {
             try
@@ -375,32 +398,59 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.BadRequest("El donante es obligatorio.");
                 }
 
-                var noRecibo = string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim();
+                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+                var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
+                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+
+                // Central: la referencia es el código de barras escaneado (nunca se
+                // genera un REC- aleatorio). Civil: se usa el número de recibo.
+                var codigoCentral = origenRecepcion == "Central"
+                    ? materiales.Select(m => m.CodigoBarras?.Trim()).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))
+                    : null;
+
+                if (origenRecepcion == "Central" && string.IsNullOrWhiteSpace(codigoCentral) && string.IsNullOrWhiteSpace(dto.NoRecibo))
+                {
+                    return ServiceResult<DonacionDto>.BadRequest("El código de barras es obligatorio para adquisiciones de Central.");
+                }
+
+                var noRecibo = origenRecepcion == "Central"
+                    ? (string.IsNullOrWhiteSpace(dto.NoRecibo) ? codigoCentral! : dto.NoRecibo.Trim())
+                    : (string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim());
+
+                if (origenRecepcion == "Central")
+                {
+                    var duplicado = await BuscarCodigoDuplicadoAsync(connection, transaction, codigoCentral, 0);
+                    if (!string.IsNullOrWhiteSpace(duplicado))
+                    {
+                        return ServiceResult<DonacionDto>.Conflict(
+                            $"Este código de barras ya está registrado en el activo '{duplicado}'. No se permiten códigos duplicados.");
+                    }
+                }
 
                 var reciboDuplicado = await connection.ExecuteScalarAsync<bool>(
                     "SELECT EXISTS(SELECT 1 FROM donaciones WHERE no_recibo = @NoRecibo)",
                     new { NoRecibo = noRecibo }, transaction);
                 if (reciboDuplicado)
                 {
-                    return ServiceResult<DonacionDto>.Conflict("El número de recibo ya existe.");
+                    return ServiceResult<DonacionDto>.Conflict(origenRecepcion == "Central"
+                        ? "Este código de barras ya está registrado en Adquisiciones. No se permiten códigos duplicados."
+                        : "El número de recibo ya existe.");
                 }
 
-                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
-                var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
-                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
                 var montoMateriales = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
                 var montoTotal = origenRecepcion == "Civil"
                     ? Math.Max(0, dto.Monto)
                     : montoMateriales;
 
                 var donacionId = await connection.QuerySingleAsync<int>(@"
-                    INSERT INTO donaciones (fecha, no_recibo, donante, dpi_nit, telefono, tipo, categoria, descripcion, monto, estado, metodo_pago, no_comprobante, subestacion, origen_recepcion, created_at, updated_at)
-                    VALUES (COALESCE(@Fecha, CURRENT_DATE), @NoRecibo, @Donante, @DpiNit, @Telefono, 'Material', @Categoria, @Descripcion, @Monto, @Estado, NULL, NULL, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    INSERT INTO donaciones (fecha, no_recibo, codigo_barras, donante, dpi_nit, telefono, tipo, categoria, descripcion, monto, estado, metodo_pago, no_comprobante, subestacion, origen_recepcion, created_at, updated_at)
+                    VALUES (COALESCE(@Fecha, CURRENT_DATE), @NoRecibo, @CodigoBarras, @Donante, @DpiNit, @Telefono, 'Material', @Categoria, @Descripcion, @Monto, @Estado, NULL, NULL, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     RETURNING donacion_id;",
                     new
                     {
                         Fecha = dto.Fecha,
                         NoRecibo = noRecibo,
+                        CodigoBarras = codigoCentral,
                         Donante = donante,
                         DpiNit = dto.DpiNit,
                         Telefono = dto.Telefono,
@@ -480,23 +530,47 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.BadRequest("El donante es obligatorio.");
                 }
 
-                var noRecibo = string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim();
+                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+                var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
+                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+
+                var codigoCentral = origenRecepcion == "Central"
+                    ? materiales.Select(m => m.CodigoBarras?.Trim()).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))
+                    : null;
+
+                if (origenRecepcion == "Central" && string.IsNullOrWhiteSpace(codigoCentral) && string.IsNullOrWhiteSpace(dto.NoRecibo))
+                {
+                    return ServiceResult<DonacionDto>.BadRequest("El código de barras es obligatorio para adquisiciones de Central.");
+                }
+
+                var noRecibo = origenRecepcion == "Central"
+                    ? (string.IsNullOrWhiteSpace(dto.NoRecibo) ? codigoCentral! : dto.NoRecibo.Trim())
+                    : (string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim());
+
+                if (origenRecepcion == "Central")
+                {
+                    var duplicado = await BuscarCodigoDuplicadoAsync(connection, transaction, codigoCentral, id);
+                    if (!string.IsNullOrWhiteSpace(duplicado))
+                    {
+                        return ServiceResult<DonacionDto>.Conflict(
+                            $"Este código de barras ya está registrado en el activo '{duplicado}'. No se permiten códigos duplicados.");
+                    }
+                }
 
                 var reciboDuplicado = await connection.ExecuteScalarAsync<bool>(
                     "SELECT EXISTS(SELECT 1 FROM donaciones WHERE no_recibo = @NoRecibo AND donacion_id <> @Id)",
                     new { NoRecibo = noRecibo, Id = id }, transaction);
                 if (reciboDuplicado)
                 {
-                    return ServiceResult<DonacionDto>.Conflict("El número de recibo ya existe.");
+                    return ServiceResult<DonacionDto>.Conflict(origenRecepcion == "Central"
+                        ? "Este código de barras ya está registrado en Adquisiciones. No se permiten códigos duplicados."
+                        : "El número de recibo ya existe.");
                 }
 
                 var anterior = await connection.QueryFirstOrDefaultAsync(
                     "SELECT no_recibo FROM donaciones WHERE donacion_id = @Id", new { Id = id }, transaction);
                 await RevertirInventarioAsync(connection, transaction, id, (string?)anterior?.no_recibo);
 
-                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
-                var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
-                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
                 var montoMateriales = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
                 var montoTotal = origenRecepcion == "Civil"
                     ? Math.Max(0, dto.Monto)
@@ -506,6 +580,7 @@ namespace Backend_Sub33.Services
                     UPDATE donaciones SET
                         fecha = COALESCE(@Fecha, fecha),
                         no_recibo = @NoRecibo,
+                        codigo_barras = @CodigoBarras,
                         donante = @Donante,
                         dpi_nit = @DpiNit,
                         telefono = @Telefono,
@@ -525,6 +600,7 @@ namespace Backend_Sub33.Services
                         Id = id,
                         Fecha = dto.Fecha,
                         NoRecibo = noRecibo,
+                        CodigoBarras = codigoCentral,
                         Donante = donante,
                         DpiNit = dto.DpiNit,
                         Telefono = dto.Telefono,

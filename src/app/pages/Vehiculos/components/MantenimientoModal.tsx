@@ -196,6 +196,17 @@ export function MantenimientoModal({
   const puedeElegirUnidad = isAdmin && !mantenimiento;
   const submitLock = useSubmitLock();
   const baselineRef = useRef<FormState>(EMPTY);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  function showError(message: string) {
+    setError(message);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        errorRef.current?.focus({ preventScroll: true });
+      });
+    });
+  }
   const draftKey = mantenimiento
     ? `mantenimiento.edit.${mantenimiento.mantenimientoId}`
     : "mantenimiento.create";
@@ -307,27 +318,27 @@ export function MantenimientoModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.fechaIngreso) {
-      setError("La fecha de registro es obligatoria.");
+      showError("La fecha de registro es obligatoria.");
       return;
     }
     if (puedeElegirUnidad && !vehiculoActual) {
-      setError("Selecciona la unidad a la que se le registrará el mantenimiento.");
+      showError("Selecciona la unidad a la que se le registrará el mantenimiento.");
       return;
     }
     if (!esRapido && !form.tipoAceite.trim()) {
-      setError("El tipo de aceite es obligatorio.");
+      showError("El tipo de aceite es obligatorio.");
       return;
     }
     if (!form.kilometraje.trim()) {
-      setError("El kilometraje actual es obligatorio.");
+      showError("El kilometraje actual es obligatorio.");
       return;
     }
     if (!esRapido && !form.kilometrajeProximoServicio.trim()) {
-      setError("El kilometraje próximo de servicio es obligatorio.");
+      showError("El kilometraje próximo de servicio es obligatorio.");
       return;
     }
     if (esRapido && !form.descripcion.trim()) {
-      setError("El detalle del trabajo realizado es obligatorio.");
+      showError("El detalle del trabajo realizado es obligatorio.");
       return;
     }
     setError(null);
@@ -339,7 +350,7 @@ export function MantenimientoModal({
       try {
         tallerId = await resolverTallerId();
       } catch (error) {
-        setError(getErrorMessage(error, "No se pudo guardar el taller. Intenta de nuevo."));
+        showError(getErrorMessage(error, "No se pudo guardar el taller. Intenta de nuevo."));
         return;
       }
 
@@ -401,7 +412,7 @@ export function MantenimientoModal({
       clear();
       onClose();
     } catch (e) {
-      setError(getErrorMessage(e, "No se pudo guardar la hoja de mantenimiento. Revisa los datos e intenta de nuevo."));
+      showError(getErrorMessage(e, "No se pudo guardar la hoja de mantenimiento. Revisa los datos e intenta de nuevo."));
     } finally {
       setSaving(false);
       submitLock.unlock();
@@ -817,7 +828,13 @@ export function MantenimientoModal({
         )}
 
         {error && (
-          <p className="text-xs font-medium" style={{ color: "var(--brand-600)" }}>
+          <p
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            className="rounded-lg border px-3 py-2 text-xs font-medium outline-none"
+            style={{ color: "var(--brand-600)", borderColor: "var(--red)", background: "var(--bg-input)" }}
+          >
             {error}
           </p>
         )}

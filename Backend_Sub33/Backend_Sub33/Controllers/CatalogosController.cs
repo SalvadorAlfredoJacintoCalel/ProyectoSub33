@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.DTOs.Catalogos;
 using Backend_Sub33.Services;
@@ -6,6 +7,7 @@ namespace Backend_Sub33.Controllers;
 
 [ApiController]
 [Route("api/catalogos")]
+[Authorize]
 public class CatalogosController : ApiControllerBase
 {
     private readonly IRangoService _rangoService;

@@ -125,6 +125,7 @@ export function CatalogAutocomplete({
         type="button"
         onClick={() => setOpen((o) => !o)}
         disabled={disabled}
+        aria-invalid={error ? true : undefined}
         className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm outline-none focus-ring-premium disabled:opacity-60"
         style={{
           background: "var(--bg-input)",

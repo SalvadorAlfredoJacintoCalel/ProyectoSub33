@@ -22,6 +22,7 @@ public class InventarioItemDto
     public string? Ubicacion { get; set; }
     public bool EsCentral { get; set; }
     public int? DonacionId { get; set; }
+    public int? VehiculoId { get; set; }
     public string? Origen { get; set; }
     public string? NombreDonante { get; set; }
     public string? NoRecibo { get; set; }

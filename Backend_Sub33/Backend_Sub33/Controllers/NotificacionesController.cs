@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.Services;
 
@@ -5,6 +6,7 @@ namespace Backend_Sub33.Controllers;
 
 [ApiController]
 [Route("api/notificaciones")]
+[Authorize]
 public class NotificacionesController : ApiControllerBase
 {
     private readonly INotificacionService _notificacionService;

@@ -3,6 +3,8 @@ import { Wrench } from "lucide-react";
 import { Modal } from "@/app/components/ui/modal";
 import { Button } from "@/app/components/ui/button";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import {
   getUsuarios,
   getCatalogo,
@@ -20,14 +22,6 @@ interface Props {
   onSubmit: (data: AsignarMantenimiento) => Promise<void>;
 }
 
-const TIPOS_FALLBACK = [
-  "Servicio menor",
-  "Servicio mayor",
-  "Cambio de aceite",
-  "Revisión mecánica",
-  "Taller / Correctivo",
-];
-
 function etiquetaUnidad(v: Vehiculo): string {
   const base = `${v.marca} ${v.modelo}`;
   if (v.noUnidad) return `Unidad ${v.noUnidad} · ${base}`;
@@ -36,9 +30,42 @@ function etiquetaUnidad(v: Vehiculo): string {
   return base;
 }
 
+const TIPO_MANTENIMIENTO_RAPIDO = "Mantenimiento rápido";
+
+function normalizarTipo(valor: string): string {
+  return valor
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function esTipoRapido(valor?: string | null): boolean {
+  return normalizarTipo(valor ?? "").includes("rapido");
+}
+
+function deduplicarTipos(items: CatalogoItem[]): string[] {
+  const vistos = new Set<string>();
+  const resultado: string[] = [];
+
+  for (const item of items) {
+    const nombre = item.nombre?.trim();
+    if (!nombre) continue;
+
+    const clave = normalizarTipo(nombre);
+    if (vistos.has(clave)) continue;
+
+    vistos.add(clave);
+    resultado.push(nombre);
+  }
+
+  return resultado;
+}
+
 export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, tipoInicial, onClose, onSubmit }: Props) {
   const [usuarios, setUsuarios] = useState<UsuarioConfig[]>([]);
-  const [tipos, setTipos] = useState<string[]>(TIPOS_FALLBACK);
+  const [tipos, setTipos] = useState<string[]>([]);
 
   const [vehiculoId, setVehiculoId] = useState("");
   const [pilotoUsuarioId, setPilotoUsuarioId] = useState("");
@@ -53,11 +80,15 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
     if (!open) return;
     setVehiculoId(vehiculoInicial ? String(vehiculoInicial.vehiculoId) : "");
     setPilotoUsuarioId("");
-    setTipo(tipoInicial ?? "");
+    setTipo("");
+    setTipos([]);
     setFechaProgramada("");
     setObservacion("");
     setError(null);
     setErrors({});
+
+    const inicial = tipoInicial?.trim() ?? "";
+    const inicialEsRapido = esTipoRapido(inicial);
 
     getUsuarios()
       .then((lista) => setUsuarios(lista.filter((u) => u.estado)))
@@ -65,10 +96,25 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
 
     getCatalogo("tipos-mantenimiento")
       .then((lista: CatalogoItem[]) => {
-        if (lista.length > 0) setTipos(lista.map((t) => t.nombre));
-        else setTipos(TIPOS_FALLBACK);
+        const catalogo = deduplicarTipos(lista);
+        if (!catalogo.some((t) => esTipoRapido(t))) {
+          catalogo.push(TIPO_MANTENIMIENTO_RAPIDO);
+        }
+        setTipos(catalogo);
+        if (!inicial) return;
+        const encontrado = inicialEsRapido
+          ? catalogo.find((t) => esTipoRapido(t))
+          : catalogo.find((t) => normalizarTipo(t) === normalizarTipo(inicial));
+        if (encontrado) setTipo(encontrado);
       })
-      .catch(() => setTipos(TIPOS_FALLBACK));
+      .catch(() => {
+        if (inicialEsRapido) {
+          setTipos([TIPO_MANTENIMIENTO_RAPIDO]);
+          setTipo(TIPO_MANTENIMIENTO_RAPIDO);
+        } else {
+          setTipos([]);
+        }
+      });
   }, [open, vehiculoInicial, tipoInicial]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -78,9 +124,11 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
     if (!pilotoUsuarioId) nextErrors.pilotoUsuarioId = "Selecciona el usuario que llevará la unidad.";
     if (!tipo.trim()) nextErrors.tipo = "Selecciona el tipo de servicio.";
     if (!fechaProgramada) nextErrors.fechaProgramada = "Indica la fecha programada.";
+    if (!observacion.trim()) nextErrors.observacion = "Agrega instrucciones u observaciones.";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       setError("Completa los campos obligatorios marcados.");
+      focusFirstInvalidFieldSoon();
       return;
     }
     setGuardando(true);
@@ -95,7 +143,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo asignar el servicio.");
+      setError(getErrorMessage(err, "No se pudo asignar el servicio."));
     } finally {
       setGuardando(false);
     }
@@ -130,6 +178,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
           <select
             value={vehiculoId}
             onChange={(e) => { setVehiculoId(e.target.value); setErrors((p) => ({ ...p, vehiculoId: "" })); }}
+            aria-invalid={errors.vehiculoId ? true : undefined}
             className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
             style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.vehiculoId ? "1px solid var(--red)" : "1px solid var(--border)" }}
           >
@@ -150,6 +199,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
           <select
             value={pilotoUsuarioId}
             onChange={(e) => { setPilotoUsuarioId(e.target.value); setErrors((p) => ({ ...p, pilotoUsuarioId: "" })); }}
+            aria-invalid={errors.pilotoUsuarioId ? true : undefined}
             className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
             style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.pilotoUsuarioId ? "1px solid var(--red)" : "1px solid var(--border)" }}
           >
@@ -170,16 +220,11 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
           <select
             value={tipo}
             onChange={(e) => { setTipo(e.target.value); setErrors((p) => ({ ...p, tipo: "" })); }}
+            aria-invalid={errors.tipo ? true : undefined}
             className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
             style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.tipo ? "1px solid var(--red)" : "1px solid var(--border)" }}
           >
             <option value="">Selecciona el tipo</option>
-            {!tipos.includes(tipo) && tipo && (
-              <option value={tipo}>{tipo}</option>
-            )}
-            {!tipos.some((t) => t.toLowerCase() === "mantenimiento rápido") && (
-              <option value="Mantenimiento rápido">Mantenimiento rápido</option>
-            )}
             {tipos.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -196,6 +241,7 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
           <DateFilterInput
             value={fechaProgramada}
             onChange={(v) => { setFechaProgramada(v); setErrors((p) => ({ ...p, fechaProgramada: "" })); }}
+            error={errors.fechaProgramada}
             className="w-full"
           />
           {errors.fechaProgramada && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.fechaProgramada}</p>}
@@ -203,16 +249,18 @@ export function AsignarMantenimientoModal({ open, vehiculos, vehiculoInicial, ti
 
         <div>
           <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Instrucciones / Observaciones
+            Instrucciones / Observaciones <span style={{ color: "var(--red)" }}>*</span>
           </label>
           <textarea
             value={observacion}
-            onChange={(e) => setObservacion(e.target.value)}
+            onChange={(e) => { setObservacion(e.target.value); setErrors((p) => ({ ...p, observacion: "" })); }}
             rows={3}
             placeholder="Ej. Llevar a taller SLT a las 8:00 AM"
+            aria-invalid={errors.observacion ? true : undefined}
             className="w-full resize-none rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.observacion ? "1px solid var(--red)" : "1px solid var(--border)" }}
           />
+          {errors.observacion && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.observacion}</p>}
         </div>
 
         {error && (

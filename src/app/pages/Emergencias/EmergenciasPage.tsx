@@ -4,7 +4,7 @@ import {
   Calendar, CheckCircle2, Plus, Search,
   ChevronLeft, ChevronRight, SlidersHorizontal, ChevronDown,
   X, Printer, Clock, Zap, CalendarX2, Pencil, Power, Loader2,
-  User, Users, Activity,
+  User, Users, Activity, Send,
 } from "lucide-react";
 import imgCvbLogo from "@/imports/DashboardPrincipalDesktop/382ba90f17ab58630c2735b72b71bff037f7ba87.png";
 import { RegisterServicePage } from "@/app/pages/Emergencias/RegisterServicePage";
@@ -19,6 +19,7 @@ import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { useEmergencias } from "@/hooks/useEmergencias";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuth } from "@/context/AuthContext";
@@ -40,6 +41,10 @@ function fechaAsignacionMs(valor?: string | null): number | null {
 
 function estadoAsignacionEmergencia(a: AsignacionEmergencia): "Realizado" | "No lo realizó" | "Pendiente" {
   if (a.completadaEn) return "Realizado";
+  if (a.reactivadaEn) {
+    const fecha = fechaAsignacionMs(a.reactivadaEn);
+    if (fecha === null || Date.now() - fecha <= 24 * 60 * 60 * 1000) return "Pendiente";
+  }
   const fecha = fechaAsignacionMs(a.fechaProgramada ?? a.createdAt);
   if (fecha === null) return "Pendiente";
   const dia = new Date(fecha);
@@ -892,6 +897,7 @@ function AsignarServicioModal({
   const [tipoServicio, setTipoServicio] = useState("Traslado");
   const [descripcion, setDescripcion] = useState("");
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -901,17 +907,27 @@ function AsignarServicioModal({
     setTipoServicio("Traslado");
     setDescripcion("");
     setSaving(false);
+    setErrors({});
   }, [open]);
 
   if (!open) return null;
 
   async function handleSubmit() {
-    if (!vehiculoId || !pilotoPersonalId || !camilleroPersonalId) {
-      toast.warning("Selecciona unidad, piloto y camillero.");
+    const nextErrors: Record<string, string> = {};
+    if (!vehiculoId) nextErrors.vehiculoId = "Selecciona la unidad.";
+    if (!pilotoPersonalId) nextErrors.pilotoPersonalId = "Selecciona el piloto.";
+    if (!camilleroPersonalId) nextErrors.camilleroPersonalId = "Selecciona el camillero.";
+    if (!tipoServicio.trim()) nextErrors.tipoServicio = "Selecciona el tipo de servicio.";
+    if (!descripcion.trim()) nextErrors.descripcion = "Describe la tarea asignada.";
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      focusFirstInvalidFieldSoon();
       return;
     }
     if (pilotoPersonalId === camilleroPersonalId) {
-      toast.warning("El piloto y el camillero deben ser personas distintas.");
+      setErrors({ pilotoPersonalId: "El piloto y el camillero deben ser personas distintas.", camilleroPersonalId: "El piloto y el camillero deben ser personas distintas." });
+      focusFirstInvalidFieldSoon();
       return;
     }
 
@@ -949,9 +965,9 @@ function AsignarServicioModal({
 
         <div className="p-6 flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Unidad activa</span>
+            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Unidad activa <span style={{ color: RED }}>*</span></span>
             <SelectWrapper>
-              <select value={vehiculoId} onChange={(event) => setVehiculoId(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+              <select value={vehiculoId} onChange={(event) => { setVehiculoId(event.target.value); setErrors((p) => ({ ...p, vehiculoId: "" })); }} aria-invalid={errors.vehiculoId ? true : undefined} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: errors.vehiculoId ? RED : "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
                 <option value="">Seleccionar unidad</option>
                 {vehiculos.map((v) => (
                   <option key={v.vehiculoId} value={v.vehiculoId}>
@@ -960,35 +976,38 @@ function AsignarServicioModal({
                 ))}
               </select>
             </SelectWrapper>
+            {errors.vehiculoId && <span className="text-[11px] font-semibold" style={{ color: RED }}>{errors.vehiculoId}</span>}
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Piloto</span>
+              <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Piloto <span style={{ color: RED }}>*</span></span>
               <SelectWrapper>
-                <select value={pilotoPersonalId} onChange={(event) => setPilotoPersonalId(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+                <select value={pilotoPersonalId} onChange={(event) => { setPilotoPersonalId(event.target.value); setErrors((p) => ({ ...p, pilotoPersonalId: "" })); }} aria-invalid={errors.pilotoPersonalId ? true : undefined} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: errors.pilotoPersonalId ? RED : "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
                   <option value="">Seleccionar piloto</option>
                   {personal.filter((p) => p.personalId !== camilleroPersonalId).map((p) => (
                     <option key={p.personalId} value={p.personalId}>{p.nombreCompleto}</option>
                   ))}
                 </select>
               </SelectWrapper>
+              {errors.pilotoPersonalId && <span className="text-[11px] font-semibold" style={{ color: RED }}>{errors.pilotoPersonalId}</span>}
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Camillero</span>
+              <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Camillero <span style={{ color: RED }}>*</span></span>
               <SelectWrapper>
-                <select value={camilleroPersonalId} onChange={(event) => setCamilleroPersonalId(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
+                <select value={camilleroPersonalId} onChange={(event) => { setCamilleroPersonalId(event.target.value); setErrors((p) => ({ ...p, camilleroPersonalId: "" })); }} aria-invalid={errors.camilleroPersonalId ? true : undefined} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: errors.camilleroPersonalId ? RED : "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
                   <option value="">Seleccionar camillero</option>
                   {personal.filter((p) => p.personalId !== pilotoPersonalId).map((p) => (
                     <option key={p.personalId} value={p.personalId}>{p.nombreCompleto}</option>
                   ))}
                 </select>
               </SelectWrapper>
+              {errors.camilleroPersonalId && <span className="text-[11px] font-semibold" style={{ color: RED }}>{errors.camilleroPersonalId}</span>}
             </label>
           </div>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Tipo de servicio</span>
+            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Tipo de servicio <span style={{ color: RED }}>*</span></span>
             <SelectWrapper>
               <select value={tipoServicio} onChange={(event) => setTipoServicio(event.target.value)} className="w-full px-3 py-2.5 pr-8 rounded-lg border text-[13px]" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }}>
                 {["Traslado", "Papelería", "Prevención", "Capacitaciones"].map((tipo) => (
@@ -999,8 +1018,9 @@ function AsignarServicioModal({
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Descripción opcional</span>
-            <textarea value={descripcion} onChange={(event) => setDescripcion(event.target.value)} rows={3} className="w-full px-3 py-2.5 rounded-lg border text-[13px] resize-none" style={{ borderColor: "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }} />
+            <span className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-3)" }}>Descripción <span style={{ color: RED }}>*</span></span>
+            <textarea value={descripcion} onChange={(event) => { setDescripcion(event.target.value); setErrors((p) => ({ ...p, descripcion: "" })); }} rows={3} aria-invalid={errors.descripcion ? true : undefined} className="w-full px-3 py-2.5 rounded-lg border text-[13px] resize-none" style={{ borderColor: errors.descripcion ? RED : "var(--border)", background: "var(--bg-input)", color: "var(--text-1)" }} />
+            {errors.descripcion && <span className="text-[11px] font-semibold" style={{ color: RED }}>{errors.descripcion}</span>}
           </label>
         </div>
 
@@ -1118,6 +1138,16 @@ export function EmergenciasPage() {
       setAsignaciones([]);
     }
   }, []);
+
+  const reenviarAsignacionEmergencia = useCallback(async (id: number) => {
+    try {
+      await emergenciaService.reenviarAsignacion(id);
+      toast.success("Asignación reenviada y notificada al piloto y camillero.");
+      await cargarAsignaciones();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo reenviar la asignación.");
+    }
+  }, [toast, cargarAsignaciones]);
 
   useEffect(() => {
     const pendingKey = consumeDraftOpenRequest("emergencias");
@@ -1659,6 +1689,16 @@ export function EmergenciasPage() {
                         style={{ background: RED }}
                       >
                         Abrir servicio
+                      </button>
+                    )}
+                    {isAdmin && estado !== "Realizado" && (
+                      <button
+                        type="button"
+                        onClick={() => void reenviarAsignacionEmergencia(asignacion.id)}
+                        className="self-start flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-bold"
+                        style={{ background: "var(--neutral-100)", color: "var(--text-2)" }}
+                      >
+                        <Send className="size-3.5" /> Reenviar / Reactivar
                       </button>
                     )}
                   </div>

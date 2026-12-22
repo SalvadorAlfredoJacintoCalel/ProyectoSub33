@@ -36,9 +36,12 @@ import { useAuth } from "@/context/AuthContext";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
+import { ActasPanel } from "./ActasPanel";
+import { ACTAS_HABILITADAS } from "@/constants/features";
 import { usePermisos } from "@/hooks/usePermisos";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import { usePrintList } from "@/app/components/print/usePrintList";
@@ -96,7 +99,7 @@ function MemberInfo({ member }: { member: Miembro }) {
 
 // ── Component ──────────────────────────────────────────────────────────────────
 export function PersonalPage() {
-  const { personal: permisosPersonal, isAdmin, puedeCrear, puedeEditar, puedeImprimir } = usePermisos();
+  const { personal: permisosPersonal, isAdmin, puedeCrear, puedeEditar, puedeImprimir, tiene } = usePermisos();
   const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const entidadIdPersonal = (id: string) => parseInt(id.replace(/-/g, "").slice(0, 7), 16) || 0;
 
@@ -545,11 +548,13 @@ export function PersonalPage() {
 
     if (passwordsMismatch) {
       toast.error("Las contraseñas no coinciden. Verifícalas e inténtalo de nuevo.");
+      focusFirstInvalidFieldSoon();
       return;
     }
 
     if (Object.keys(errs).length > 0) {
       toast.warning("Por favor completa los campos obligatorios (*).");
+      focusFirstInvalidFieldSoon();
       return;
     }
 
@@ -705,30 +710,6 @@ export function PersonalPage() {
           icon: <Info size={15} />,
           content: <MemberInfo member={selectedRecord} />,
         },
-        {
-          id: "historial",
-          label: "Historial",
-          icon: <History size={15} />,
-          content: (
-            <EmptyState
-              icon={History}
-              title="Sin historial"
-              description="El historial de servicio de este miembro aparecerá aquí."
-            />
-          ),
-        },
-        {
-          id: "documentos",
-          label: "Documentos",
-          icon: <FileText size={15} />,
-          content: (
-            <EmptyState
-              icon={FileText}
-              title="Sin documentos"
-              description="Los documentos del miembro aparecerán aquí."
-            />
-          ),
-        },
       ]
     : [];
 
@@ -797,6 +778,73 @@ export function PersonalPage() {
     []
   );
 
+  const [pageTab, setPageTab] = useState<"personal" | "actas">("personal");
+
+  const puedeActas = tiene("personal.actas");
+  const tabActual = ACTAS_HABILITADAS ? pageTab : "personal";
+
+  const tabBar = puedeActas ? (
+    <div
+      className="inline-flex rounded-xl p-1"
+      style={{ background: "var(--bg-input)", border: "1px solid var(--border)" }}
+    >
+      {([
+        ["personal", "Personal"],
+        ["actas", "Actas"],
+      ] as const).map(([key, label]) => {
+        const bloqueada = key === "actas" && !ACTAS_HABILITADAS;
+        const activa = tabActual === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            disabled={bloqueada}
+            aria-disabled={bloqueada || undefined}
+            title={bloqueada ? "Actas administrativas: próximamente" : undefined}
+            onClick={() => {
+              if (!bloqueada) setPageTab(key);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium${bloqueada ? " cursor-not-allowed opacity-60" : ""}`}
+            style={{
+              background: activa ? "var(--bg-card)" : "transparent",
+              color: activa ? "var(--text-1)" : "var(--text-3)",
+              boxShadow: activa ? "var(--shadow)" : "none",
+            }}
+          >
+            {label}
+            {bloqueada && (
+              <span
+                className="rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                style={{ background: "var(--bg-card)", color: "var(--text-3)", border: "1px solid var(--border)" }}
+              >
+                Próximamente
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  if (ACTAS_HABILITADAS && puedeActas && pageTab === "actas") {
+    return (
+      <div className="min-h-screen p-4 sm:p-6" style={{ background: "var(--bg-page)", fontFamily: "Inter, sans-serif" }}>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold" style={{ color: "var(--text-1)" }}>
+              Personal — 33ª Compañía
+            </h1>
+            <p className="mt-0.5 text-sm" style={{ color: "var(--text-3)" }}>
+              Actas administrativas · Bomberos Voluntarios San Lucas Tolimán
+            </p>
+          </div>
+          {tabBar}
+        </div>
+        <ActasPanel />
+      </div>
+    );
+  }
+
   // ── Render ────────────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen p-4 sm:p-6" style={{ background: "var(--bg-page)", fontFamily: "Inter, sans-serif" }}>
@@ -810,6 +858,7 @@ export function PersonalPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {tabBar}
           {puedeImprimir("personal") && (
             <Button variant="outline" onClick={() => void printList.imprimir()}>
               <Printer className="size-4" />

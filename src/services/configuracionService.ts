@@ -45,7 +45,6 @@ export type CatalogoTipo =
   | "tipos-unidad"
   | "roles-servicio"
   | "tipos-mantenimiento"
-  | "tipos-mantenimiento-rapido"
   | "categorias-inventario"
   | "proveedores"
   | "tipos-movimiento"

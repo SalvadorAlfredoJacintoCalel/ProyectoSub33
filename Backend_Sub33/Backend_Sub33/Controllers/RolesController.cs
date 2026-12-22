@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.DTOs.Roles;
 using Backend_Sub33.Services;
@@ -6,6 +7,7 @@ namespace Backend_Sub33.Controllers;
 
 [ApiController]
 [Route("api/roles")]
+[Authorize]
 public class RolesController : ApiControllerBase
 {
     private readonly IRolService _rolService;

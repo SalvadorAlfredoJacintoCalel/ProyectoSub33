@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Backend_Sub33.Attributes;
 using Backend_Sub33.DTOs.Inventario;
@@ -7,6 +8,7 @@ namespace Backend_Sub33.Controllers;
 
 [ApiController]
 [Route("api/inventario")]
+[Authorize]
 public class InventarioController : ApiControllerBase
 {
     private readonly IInventarioService _inventarioService;

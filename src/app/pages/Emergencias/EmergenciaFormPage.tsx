@@ -17,7 +17,7 @@ import { useEmergencias } from "@/hooks/useEmergencias";
 import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import { vehiculosService } from "@/services/vehiculosService";
-import { emergenciaService } from "@/services/emergenciaService";
+import { emergenciaService, type AsignacionEmergencia } from "@/services/emergenciaService";
 import { getInsumos, type InsumoCatalogo } from "@/services/configuracionService";
 import { solicitudEdicionService } from "@/services/solicitudEdicionService";
 import type { PersonalAsignado } from "@/types/emergencia";
@@ -189,6 +189,34 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
   const [personalParaAgregar, setPersonalParaAgregar] = useState("");
   const [resumen, setResumen] = useState("");
   const [fecha, setFecha] = useState(() => guatemalaTodayISO());
+  const [asignacionesPendientes, setAsignacionesPendientes] = useState<AsignacionEmergencia[]>([]);
+
+  useEffect(() => {
+    if (isEdit || initialAssignment?.asignacionId) return;
+    let mounted = true;
+    emergenciaService
+      .getMisAsignaciones()
+      .then((lista) => {
+        if (mounted) setAsignacionesPendientes(lista);
+      })
+      .catch(() => {
+        if (mounted) setAsignacionesPendientes([]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isEdit, initialAssignment]);
+
+  const asignacionPendienteFecha = useMemo(() => {
+    if (isEdit || initialAssignment?.asignacionId) return null;
+    const objetivo = fecha?.slice(0, 10);
+    if (!objetivo) return null;
+    return (
+      asignacionesPendientes.find(
+        (a) => !a.completadaEn && (a.fechaProgramada ?? a.createdAt).slice(0, 10) === objetivo,
+      ) ?? null
+    );
+  }, [asignacionesPendientes, fecha, isEdit, initialAssignment]);
   const [insumos, setInsumos] = useState<{ insumoId: number; cantidad: number }[]>([]);
   const [itemsDisponibles, setItemsDisponibles] = useState<InsumoCatalogo[]>([]);
 
@@ -778,6 +806,12 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
       toast.warning("Solo el creador de la emergencia o un administrador pueden modificarla.");
       return;
     }
+    if (asignacionPendienteFecha) {
+      toast.warning(
+        `Tienes una asignación pendiente para esta fecha (unidad ${asignacionPendienteFecha.unidad}, servicio ${asignacionPendienteFecha.tipoServicio}). Regístrala desde tu asignación en lugar de crear una emergencia libre.`,
+      );
+      return;
+    }
     const newErrors: Record<string, boolean> = {};
     let personalErrorMsg = "";
 
@@ -1111,6 +1145,31 @@ export function EmergenciaFormPage({ mode, serviceId, initialAssignment, onClose
             savedAt={savedAt}
             notice={draftNotice}
           />
+
+          {asignacionPendienteFecha && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 10,
+                padding: "12px 14px",
+                borderRadius: 12,
+                border: "1px solid var(--red)",
+                background: "color-mix(in srgb, var(--red) 12%, transparent)",
+                color: "var(--text-1)",
+                fontSize: 13,
+                lineHeight: 1.5,
+              }}
+            >
+              <AlertTriangle style={{ width: 18, height: 18, color: "var(--red)", flexShrink: 0, marginTop: 1 }} />
+              <div>
+                <strong>Asignación pendiente para esta fecha.</strong> Unidad{" "}
+                <strong>{asignacionPendienteFecha.unidad}</strong>, servicio{" "}
+                <strong>{asignacionPendienteFecha.tipoServicio}</strong>. Registra el servicio desde tu
+                asignación pendiente para poder guardar esta emergencia.
+              </div>
+            </div>
+          )}
 
           {/* 1. Código de Emergencia */}
           <section>

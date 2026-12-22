@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
-import { Wrench } from "lucide-react";
-import { Modal } from "@/app/components/ui/modal";
-import { Button } from "@/app/components/ui/button";
-import { Input } from "@/app/components/ui/input";
-import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
-import { getCatalogo, type CatalogoItem } from "@/services/configuracionService";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { AlertTriangle } from "lucide-react";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import { guatemalaTodayISO } from "@/utils/guatemalaTime";
-import type { Vehiculo, VehiculoMantenimientoCreate } from "@/types/vehiculos";
+import { useAuth } from "@/context/AuthContext";
+import type { AsignacionMantenimiento, Vehiculo, VehiculoMantenimiento, VehiculoMantenimientoCreate } from "@/types/vehiculos";
 
 interface Props {
   open: boolean;
   vehiculo: Vehiculo | null;
+  asignacion?: AsignacionMantenimiento | null;
+  mantenimiento?: VehiculoMantenimiento | null;
   onClose: () => void;
   onSubmit: (data: VehiculoMantenimientoCreate) => Promise<void>;
 }
@@ -23,40 +24,78 @@ function etiquetaUnidad(v: Vehiculo): string {
   return base;
 }
 
-export function MantenimientoRapidoModal({ open, vehiculo, onClose, onSubmit }: Props) {
-  const [subtipos, setSubtipos] = useState<CatalogoItem[]>([]);
-  const [fecha, setFecha] = useState(guatemalaTodayISO());
-  const [subtipo, setSubtipo] = useState("");
-  const [kilometraje, setKilometraje] = useState("");
-  const [taller, setTaller] = useState("");
+function diffDias(a: string, b: string): number {
+  const da = new Date(`${a}T00:00:00`);
+  const db = new Date(`${b}T00:00:00`);
+  if (Number.isNaN(da.getTime()) || Number.isNaN(db.getTime())) return 0;
+  return Math.round((da.getTime() - db.getTime()) / 86400000);
+}
+
+function motivoTardanzaDeObservaciones(observaciones?: string | null): string {
+  if (!observaciones) return "";
+
+  const lineas = observaciones.split(/\r?\n/);
+  for (let i = lineas.length - 1; i >= 0; i -= 1) {
+    const linea = lineas[i].trim();
+    const match = /^atraso\s*\([^)]*\):\s*(.*)$/i.exec(linea);
+    if (match) return match[1].trim();
+  }
+
+  return "";
+}
+
+const campoBase = "w-full min-w-0 rounded-lg border px-3 py-2 text-sm outline-none";
+
+const campoEditable = "bg-[#ffffff] text-[#14284b] focus:ring-2 focus:ring-[#14284b]/15";
+
+const campoLectura = "cursor-not-allowed border-[#d5d9e0] bg-[#f3f5f8] text-[#5d6676]";
+
+export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimiento, onClose, onSubmit }: Props) {
+  const { user } = useAuth();
+  const hoy = guatemalaTodayISO();
+  const [fecha, setFecha] = useState(hoy);
   const [costo, setCosto] = useState("0");
   const [descripcion, setDescripcion] = useState("");
+  const [motivoTardanza, setMotivoTardanza] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const descripcionRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const fechaProgramada = asignacion?.fechaProgramada ? asignacion.fechaProgramada.slice(0, 10) : "";
+  const quienHizo = (mantenimiento?.pilotoVoluntario || user?.name || user?.username || "").trim();
 
   useEffect(() => {
     if (!open) return;
-    setFecha(guatemalaTodayISO());
-    setSubtipo("");
-    setTaller("");
-    setCosto("0");
-    setDescripcion("");
+    const fechaRegistro = mantenimiento?.fechaIngreso?.slice(0, 10) ?? "";
+    setFecha(fechaRegistro || hoy);
+    setCosto(mantenimiento ? String(mantenimiento.costo ?? 0) : "0");
+    setDescripcion(mantenimiento?.descripcion ?? "");
+    setMotivoTardanza(mantenimiento ? motivoTardanzaDeObservaciones(asignacion?.observaciones) : "");
     setErrors({});
-    setKilometraje(vehiculo?.kilometraje != null ? String(vehiculo.kilometraje) : "");
-    getCatalogo("tipos-mantenimiento-rapido")
-      .then((lista) => setSubtipos(lista))
-      .catch(() => setSubtipos([]));
-  }, [open, vehiculo]);
+    const timer = setTimeout(() => descripcionRef.current?.focus(), 80);
+    return () => clearTimeout(timer);
+  }, [open, vehiculo, asignacion, mantenimiento, hoy]);
+
+  const diasAtraso = useMemo(() => {
+    if (!fechaProgramada) return 0;
+    const diasHoy = diffDias(hoy, fechaProgramada);
+    const diasFecha = fecha ? diffDias(fecha, fechaProgramada) : 0;
+    const dias = mantenimiento ? diasFecha : Math.max(diasHoy, diasFecha);
+    return Math.max(0, dias);
+  }, [fechaProgramada, fecha, hoy, mantenimiento]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const next: Record<string, string> = {};
-    if (!vehiculo) next.vehiculo = "No se pudo determinar la unidad.";
-    if (!fecha) next.fecha = "La fecha de realización es obligatoria.";
-    if (!kilometraje.trim()) next.kilometraje = "El kilometraje actual es obligatorio.";
-    if (!descripcion.trim()) next.descripcion = "Describe detalladamente el trabajo realizado.";
+    if (!vehiculo) next.general = "No se pudo determinar la unidad.";
+    if (!fecha || fecha > hoy) next.fecha = "Indica una fecha válida (no futura).";
+    if (!descripcion.trim()) next.descripcion = "La descripción es obligatoria.";
+    if (diasAtraso > 0 && !motivoTardanza.trim()) next.motivoTardanza = "Especifica el motivo de la tardanza.";
     setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0) {
+      focusFirstInvalidFieldSoon();
+      return;
+    }
 
     setGuardando(true);
     try {
@@ -65,96 +104,206 @@ export function MantenimientoRapidoModal({ open, vehiculo, onClose, onSubmit }: 
         tipo: "Mantenimiento rápido",
         fechaIngreso: fecha,
         fechaRetorno: fecha,
-        kilometraje: Number(kilometraje) || null,
+        kilometraje: mantenimiento?.kilometraje ?? vehiculo?.kilometraje ?? null,
         descripcion: descripcion.trim(),
         costo: Number(costo) || 0,
         estado: "Finalizado",
         tipoAceite: null,
         kilometrajeProximoServicio: null,
+        pilotoVoluntario: quienHizo || null,
+        motivoTardanza: diasAtraso > 0 ? motivoTardanza.trim() : null,
+        diasAtraso,
       });
       onClose();
+    } catch (err) {
+      setErrors((p) => ({ ...p, general: getErrorMessage(err, "No se pudo guardar el mantenimiento. Intenta de nuevo.") }));
+      focusFirstInvalidFieldSoon();
     } finally {
       setGuardando(false);
     }
   }
 
   const unitLabel = vehiculo ? etiquetaUnidad(vehiculo) : "—";
+  const bordeEditable = (invalido: string | undefined) => (invalido ? "#b3261e" : "#d5d9e0");
 
   return (
-    <Modal
+    <Dialog.Root
       open={open}
-      onClose={onClose}
-      size="md"
-      title="Mantenimiento rápido"
-      description="Registro ágil de una intervención puntual en la unidad."
-      icon={<Wrench size={22} />}
-      footer={
-        <>
-          <Button type="button" variant="outline" onClick={onClose} disabled={guardando}>
-            Cancelar
-          </Button>
-          <Button type="submit" form="mant-rapido-form" variant="brand" disabled={guardando}>
-            {guardando ? "Guardando…" : "Guardar mantenimiento"}
-          </Button>
-        </>
-      }
+      onOpenChange={(o) => {
+        if (!o && !guardando) onClose();
+      }}
     >
-      <form id="mant-rapido-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <Input label="Unidad / vehículo" value={unitLabel} disabled readOnly />
+      <Dialog.Portal>
+        <Dialog.Overlay
+          className="fixed inset-0 z-[var(--z-modal)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          style={{
+            background:
+              "radial-gradient(circle at center, rgba(211,47,47,0.12), transparent 70%), rgba(0,0,0,0.45)",
+          }}
+        />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed left-1/2 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-full max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border-x border-b border-[#d5d9e0] bg-[#ffffff] shadow-[0_24px_60px_rgba(20,40,75,0.35)] data-[state=open]:animate-morph-enter data-[state=closed]:animate-morph-exit"
+        >
+          <header className="flex shrink-0 items-center justify-between gap-3 border-t-4 border-t-[#b3261e] border-b border-[#d5d9e0] bg-[#ffffff] px-5 py-4">
+            <Dialog.Title className="min-w-0 text-[17px] font-bold leading-tight" style={{ color: "#14284b" }}>
+              Asignación (Mantenimiento Rápido)
+            </Dialog.Title>
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#5d6676] transition-colors hover:bg-[#f3f5f8] hover:text-[#14284b]"
+              >
+                <span aria-hidden="true" className="text-xl leading-none">×</span>
+              </button>
+            </Dialog.Close>
+          </header>
 
-        <div>
-          <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Fecha de realización <span style={{ color: "var(--red)" }}>*</span>
-          </label>
-          <DateFilterInput value={fecha} onChange={(v) => { setFecha(v); setErrors((p) => ({ ...p, fecha: "" })); }} className="w-full" />
-          {errors.fecha && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.fecha}</p>}
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Subtipo / Trabajo rápido
-          </label>
-          <select
-            value={subtipo}
-            onChange={(e) => setSubtipo(e.target.value)}
-            className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+          <form
+            id="mant-rapido-form"
+            onSubmit={handleSubmit}
+            className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto overflow-x-hidden p-5"
           >
-            <option value="">Selecciona el trabajo realizado…</option>
-            {subtipos.map((t) => (
-              <option key={t.id} value={t.nombre}>{t.nombre}</option>
-            ))}
-          </select>
-        </div>
+            {errors.general && (
+              <p
+                role="alert"
+                className="rounded-lg border px-3 py-2 text-xs font-medium"
+                style={{ borderColor: "#b3261e", color: "#b3261e", background: "#fdf2f1" }}
+              >
+                {errors.general}
+              </p>
+            )}
 
-        <div>
-          <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Kilometraje actual <span style={{ color: "var(--red)" }}>*</span>
-          </label>
-          <Input type="number" value={kilometraje} onChange={(e) => { setKilometraje(e.target.value); setErrors((p) => ({ ...p, kilometraje: "" })); }} />
-          {errors.kilometraje && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.kilometraje}</p>}
-        </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "#5d6676" }}>
+                Unidad asignada
+              </label>
+              <input
+                value={unitLabel}
+                readOnly
+                aria-readonly="true"
+                className={`${campoBase} ${campoLectura}`}
+              />
+            </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Taller / Lugar" value={taller} onChange={(e) => setTaller(e.target.value)} placeholder="Opcional" />
-          <Input label="Costo (Q)" type="number" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} />
-        </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "#5d6676" }}>
+                Responsable asignado
+              </label>
+              <input
+                value={quienHizo || "Usuario en sesión"}
+                readOnly
+                aria-readonly="true"
+                className={`${campoBase} ${campoLectura}`}
+              />
+            </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Descripción detallada de lo realizado <span style={{ color: "var(--red)" }}>*</span>
-          </label>
-          <textarea
-            value={descripcion}
-            onChange={(e) => { setDescripcion(e.target.value); setErrors((p) => ({ ...p, descripcion: "" })); }}
-            rows={4}
-            placeholder="Ej. Cambio de llanta delantera derecha y ajuste de presión de las 4 llantas."
-            className="w-full resize-none rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-            style={{ background: "var(--bg-input)", color: "var(--text-1)", border: errors.descripcion ? "1px solid var(--red)" : "1px solid var(--border)" }}
-          />
-          {errors.descripcion && <p className="mt-1 text-xs" style={{ color: "var(--red)" }}>{errors.descripcion}</p>}
-        </div>
-      </form>
-    </Modal>
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "#5d6676" }}>
+                Descripción de Mantenimiento Rápido <span style={{ color: "#b3261e" }}>*</span>
+              </label>
+              <textarea
+                ref={descripcionRef}
+                value={descripcion}
+                onChange={(e) => {
+                  setDescripcion(e.target.value);
+                  setErrors((p) => ({ ...p, descripcion: "" }));
+                }}
+                rows={4}
+                maxLength={500}
+                placeholder="Describe el mantenimiento realizado…"
+                aria-invalid={errors.descripcion ? true : undefined}
+                className={`${campoBase} ${campoEditable} min-h-[96px] resize-y`}
+                style={{ borderColor: bordeEditable(errors.descripcion) }}
+              />
+              {errors.descripcion && (
+                <p className="mt-1 text-xs" style={{ color: "#b3261e" }}>{errors.descripcion}</p>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "#5d6676" }}>
+                Fecha realizada del mantenimiento <span style={{ color: "#b3261e" }}>*</span>
+              </label>
+              <input
+                type="date"
+                value={fecha}
+                max={hoy}
+                onChange={(e) => {
+                  setFecha(e.target.value);
+                  setErrors((p) => ({ ...p, fecha: "" }));
+                }}
+                aria-invalid={errors.fecha ? true : undefined}
+                className={`${campoBase} ${campoEditable}`}
+                style={{ borderColor: bordeEditable(errors.fecha) }}
+              />
+              {fechaProgramada && (
+                <p className="mt-1 text-xs" style={{ color: "#5d6676" }}>
+                  Fecha programada en la orden: {fechaProgramada}
+                </p>
+              )}
+              {errors.fecha && <p className="mt-1 text-xs" style={{ color: "#b3261e" }}>{errors.fecha}</p>}
+            </div>
+
+            {diasAtraso > 0 && (
+              <div className="min-w-0 rounded-lg border p-3 text-xs" style={{ background: "#fff7e6", borderColor: "#d97706" }}>
+                <div className="mb-1 flex items-center gap-1.5 font-semibold" style={{ color: "#b45309" }}>
+                  <AlertTriangle size={14} /> Registro con atraso
+                </div>
+                <p style={{ color: "#334155" }}>
+                  Este registro supera la fecha programada por <strong>{diasAtraso} día(s)</strong>. Especifique el motivo de la
+                  tardanza; esta justificación quedará adjunta en la orden y disponible para evaluación o levantamiento de acta
+                  por la Jefatura de la Subestación 33.
+                </p>
+              </div>
+            )}
+
+            {diasAtraso > 0 && (
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "#5d6676" }}>
+                  Motivo de la tardanza <span style={{ color: "#b3261e" }}>*</span>
+                </label>
+                <textarea
+                  value={motivoTardanza}
+                  onChange={(e) => {
+                    setMotivoTardanza(e.target.value);
+                    setErrors((p) => ({ ...p, motivoTardanza: "" }));
+                  }}
+                  rows={2}
+                  placeholder="Ej. La unidad permaneció en servicio de emergencia; no se liberó en la fecha prevista."
+                  aria-invalid={errors.motivoTardanza ? true : undefined}
+                  className={`${campoBase} ${campoEditable} min-h-[64px] resize-y`}
+                  style={{ borderColor: bordeEditable(errors.motivoTardanza) }}
+                />
+                {errors.motivoTardanza && (
+                  <p className="mt-1 text-xs" style={{ color: "#b3261e" }}>{errors.motivoTardanza}</p>
+                )}
+              </div>
+            )}
+          </form>
+
+          <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-[#d5d9e0] bg-[#f3f5f8] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={guardando}
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#d5d9e0] bg-white px-4 text-sm font-semibold text-[#1c2330] transition-colors hover:bg-[#f8fafc] disabled:opacity-60 sm:w-auto"
+            >
+              Cerrar
+            </button>
+            <button
+              type="submit"
+              form="mant-rapido-form"
+              disabled={guardando}
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#b3261e] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#961f19] disabled:opacity-60 sm:w-auto"
+            >
+              {guardando ? "Guardando…" : "Guardar mantenimiento rápido"}
+            </button>
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

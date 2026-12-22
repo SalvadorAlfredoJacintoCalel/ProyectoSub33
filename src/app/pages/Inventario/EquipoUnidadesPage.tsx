@@ -5,6 +5,7 @@ import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
 import { getErrorMessage } from "@/services/errors/errorMessage";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { useAuth } from "@/context/AuthContext";
@@ -279,6 +280,7 @@ export function EquipoUnidadesPage() {
 
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
+      focusFirstInvalidFieldSoon();
       return;
     }
 

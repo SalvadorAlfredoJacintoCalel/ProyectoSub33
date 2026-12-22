@@ -760,7 +760,12 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
               <InfoField label="Código" value={selectedItem.codigoBarras || "—"} />
               <InfoField label="Descripción del activo" value={selectedItem.nombre} />
               <InfoField label="Origen" value={origenLabel(selectedItem)} />
-              <InfoField label="Categoría" value={selectedItem.categoriaNombre} />
+              {(() => {
+                const cat = selectedItem.categoriaNombre;
+                if (!cat) return null;
+                if (cat === "Vehículos" && !selectedItem.vehiculoId) return null;
+                return <InfoField label="Categoría" value={cat} />;
+              })()}
               <InfoField label="Cantidad" value={`${selectedItem.stockActual} ${selectedItem.unidadMedida}`} />
               <InfoField label="Valor unitario" value={formatMoneda(selectedItem.valorUnitario)} />
               <InfoField label="Valor total" value={formatMoneda(selectedItem.total)} />
@@ -768,18 +773,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
               <InfoField label="Ubicación" value={selectedItem.ubicacion || "SUB_33"} />
             </div>
           ),
-        },
-        {
-          id: "kardex",
-          label: "Kardex",
-          icon: <History size={15} />,
-          content: <ItemKardex itemId={selectedItem.itemId} />,
-        },
-        {
-          id: "ubicaciones",
-          label: "Ubicaciones",
-          icon: <MapPin size={15} />,
-          content: <ItemUbicaciones itemId={selectedItem.itemId} />,
         },
       ]
     : [];
@@ -908,7 +901,7 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
       <Modal
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
-        size="full"
+        size="xl"
         title={selectedItem?.nombre ?? "Detalle de activo"}
         description="Ficha del activo en inventario."
         icon={<Package className="size-6" />}

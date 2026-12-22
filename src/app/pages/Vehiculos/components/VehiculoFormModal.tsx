@@ -17,6 +17,7 @@ import { Input } from "@/app/components/ui/input";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
 import { getErrorMessage } from "@/services/errors/errorMessage";
@@ -107,9 +108,9 @@ function fromVehiculo(v: Vehiculo): FormState {
     valorUnitario: String(v.valorUnitario ?? 0),
     ubicacion: v.ubicacion ?? "",
     donante: v.donante ?? "",
-    dpiNit: "",
-    telefono: "",
-    fechaDonacion: "",
+    dpiNit: v.dpiNit ?? "",
+    telefono: v.telefono ?? "",
+    fechaDonacion: v.fechaDonacion ? v.fechaDonacion.slice(0, 10) : "",
     noReciboDonacion: v.noReciboDonacion ?? "",
   };
 }
@@ -218,7 +219,10 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
     if (!form.modelo.trim()) next.modelo = "El modelo es obligatorio";
     if (esDonado && !form.donante.trim()) next.donante = "Indica el donante del vehículo";
     setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0) {
+      focusFirstInvalidFieldSoon();
+      return;
+    }
 
     if (!submitLock.tryLock()) return;
     setSaving(true);
@@ -230,6 +234,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
         setErrors({
           tipoNombre: error instanceof Error ? error.message : "No se pudo guardar el tipo de vehículo",
         });
+        focusFirstInvalidFieldSoon();
         return;
       }
 

@@ -16,6 +16,7 @@ export interface InventarioItem {
   ubicacion?: string | null;
   esCentral?: boolean;
   donacionId?: number | null;
+  vehiculoId?: number | null;
   origen?: string | null;
   nombreDonante?: string | null;
   noRecibo?: string | null;

@@ -17,6 +17,8 @@ public interface IVehiculoService
     Task<ServiceResult> AsignarMantenimientoAsync(AsignarMantenimientoDto dto);
     Task<ServiceResult<AsignacionMantenimientoDto>> GetAsignacionAsync(int id);
     Task<ServiceResult> AceptarAsignacionAsync(int id);
+    Task<ServiceResult<AsignacionMantenimientoDto>> ReenviarAsignacionAsync(int id);
+    Task<ServiceResult> EliminarAsignacionAsync(int id);
     Task<ServiceResult<List<AsignacionMantenimientoDto>>> GetAsignacionesAsync();
     Task<ServiceResult<VehiculoMantenimientoDto>> CreateMantenimientoAsync(int vehiculoId, VehiculoMantenimientoCreateDto dto);
     Task<ServiceResult<VehiculoMantenimientoDto>> UpdateMantenimientoAsync(int id, VehiculoMantenimientoCreateDto dto);

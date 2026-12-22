@@ -14,6 +14,7 @@ import { useAlert } from "@/app/components/ui/AlertSystem";
 import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { getErrorMessage } from "@/services/errors/errorMessage";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
@@ -912,6 +913,7 @@ function PeriodoModal({
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       toast.error("Complete los campos obligatorios");
+      focusFirstInvalidFieldSoon();
       return;
     }
     setErrors({});
@@ -1223,6 +1225,7 @@ function CuponModal({
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       toast.error("Revisa los campos marcados antes de continuar.");
+      focusFirstInvalidFieldSoon();
       return;
     }
     setErrors({});

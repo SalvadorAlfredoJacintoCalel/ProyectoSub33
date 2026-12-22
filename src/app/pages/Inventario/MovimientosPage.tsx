@@ -5,6 +5,7 @@ import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
 import { getErrorMessage } from "@/services/errors/errorMessage";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { consumeDraftOpenRequest, subscribeOpenDraft } from "@/services/drafts/draftOpenRequest";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
@@ -207,21 +208,25 @@ export function MovimientosPage() {
 
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
+      focusFirstInvalidFieldSoon();
       return;
     }
 
     if (stockResultante !== null && stockResultante < 0) {
       setErrors({ cantidad: "El ajuste dejaría el stock en negativo" });
+      focusFirstInvalidFieldSoon();
       return;
     }
 
     if (!tipoAjuste) {
       setErrors({ tipo: "No se encontró el tipo de movimiento Ajuste. Recarga la página e intenta de nuevo." });
+      focusFirstInvalidFieldSoon();
       return;
     }
 
     if (!items.some((i) => String(i.itemId) === form.itemId)) {
       setErrors({ itemId: "El item seleccionado ya no existe. Recarga la lista y elige otro." });
+      focusFirstInvalidFieldSoon();
       return;
     }
 

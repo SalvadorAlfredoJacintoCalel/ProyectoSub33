@@ -75,6 +75,7 @@ export interface AsignacionMantenimiento {
   modelo?: string | null;
   unidad: string;
   pilotoUsuarioId: string;
+  pilotoPersonalId?: string | null;
   pilotoNombre?: string | null;
   tipoServicio: string;
   fechaProgramada: string;
@@ -85,6 +86,7 @@ export interface AsignacionMantenimiento {
   completadaEn?: string | null;
   estado: EstadoAsignacion;
   createdAt?: string | null;
+  reactivadaEn?: string | null;
   mantenimientoTipo?: string | null;
   mantenimientoFechaIngreso?: string | null;
   mantenimientoFechaRetorno?: string | null;
@@ -142,6 +144,8 @@ export interface VehiculoMantenimientoCreate {
   kilometrajeProximoCambioAceite?: number | null;
   kilometrajeProximoServicio?: number | null;
   fechaSiguienteMantenimiento?: string | null;
+  motivoTardanza?: string | null;
+  diasAtraso?: number | null;
 }
 
 export interface VehiculoCupon {
@@ -196,6 +200,9 @@ export interface Vehiculo {
   origen: OrigenVehiculo;
   donacionId?: number | null;
   donante?: string | null;
+  dpiNit?: string | null;
+  telefono?: string | null;
+  fechaDonacion?: string | null;
   noReciboDonacion?: string | null;
   estado: EstadoRegistro;
   valorUnitario: number;

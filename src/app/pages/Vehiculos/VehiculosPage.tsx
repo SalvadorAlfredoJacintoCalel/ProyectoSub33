@@ -53,6 +53,7 @@ import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { AsignarMantenimientoModal } from "./components/AsignarMantenimientoModal";
 import { MantenimientoPrintModal } from "./components/MantenimientoPrintModal";
 import { AceptarAsignacionModal } from "./components/AceptarAsignacionModal";
+import { MantenimientoRapidoModal } from "./components/MantenimientoRapidoModal";
 import { AsignacionesTab } from "./components/AsignacionesTab";
 import { DetalleAsignacionModal } from "./components/DetalleAsignacionModal";
 import { AsignacionPrintModal } from "./components/AsignacionPrintModal";
@@ -60,6 +61,19 @@ import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { CARD_STYLE, ESTADOS_OPERATIVOS } from "./components/vehiculoHelpers";
 
 type KpiFiltro = "unidades" | "operativas" | "mantenimiento" | "donados" | "bajas" | "valor";
+
+function normalizarTipo(valor?: string | null): string {
+  return (valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function esMantenimientoRapido(...tipos: Array<string | null | undefined>): boolean {
+  return tipos.some((tipo) => normalizarTipo(tipo).includes("rapido"));
+}
 
 export function VehiculosPage() {
   const { alert, toast } = useAlert();
@@ -100,6 +114,10 @@ export function VehiculosPage() {
   const [asignarTipo, setAsignarTipo] = useState<string | null>(null);
   const [mantenimientoTarget, setMantenimientoTarget] = useState<VehiculoMantenimiento | null>(null);
   const [aceptarAsignacionId, setAceptarAsignacionId] = useState<number | null>(null);
+  const [mantRapidoOpen, setMantRapidoOpen] = useState(false);
+  const [mantRapidoVehiculo, setMantRapidoVehiculo] = useState<Vehiculo | null>(null);
+  const [mantRapidoAsignacion, setMantRapidoAsignacion] = useState<AsignacionMantenimiento | null>(null);
+  const [mantRapidoTarget, setMantRapidoTarget] = useState<VehiculoMantenimiento | null>(null);
   const [activeTab, setActiveTab] = useState("flota");
   const [kpiFiltro, setKpiFiltro] = useState<KpiFiltro | null>(null);
   const [printTarget, setPrintTarget] = useState<{ vehiculo: Vehiculo; mantenimiento: VehiculoMantenimiento } | null>(null);
@@ -355,10 +373,17 @@ export function VehiculosPage() {
     setAsignarOpen(true);
   }
 
-  async function registrarDesdeAsignacion(vehiculoId: number) {
+  async function registrarDesdeAsignacion(vehiculoId: number, asignacion?: AsignacionMantenimiento | null) {
     try {
       const v = await vehiculosService.getVehiculoById(vehiculoId);
       setAceptarAsignacionId(null);
+      if (asignacion && esMantenimientoRapido(asignacion.tipoServicio, asignacion.mantenimientoTipo)) {
+        setMantRapidoVehiculo(v);
+        setMantRapidoAsignacion(asignacion);
+        setMantRapidoTarget(null);
+        setMantRapidoOpen(true);
+        return;
+      }
       setMantenimientoVehiculo(v);
       setMantenimientoTarget(null);
       setMantenimientoOpen(true);
@@ -367,11 +392,45 @@ export function VehiculosPage() {
     }
   }
 
-  async function verMantenimientoAsignacion(vehiculoId: number, mantenimientoId: number) {
+  async function guardarMantenimientoRapido(data: VehiculoMantenimientoCreate) {
+    const vehiculoId = data.vehiculoId ?? mantRapidoVehiculo?.vehiculoId;
+    if (!vehiculoId) return;
+    const { vehiculoId: _omit, ...payload } = data;
+    if (mantRapidoTarget) {
+      await actualizarMantenimiento(mantRapidoTarget.mantenimientoId, payload);
+    } else {
+      await crearMantenimiento(vehiculoId, payload);
+    }
+    toast.success(
+      mantRapidoTarget
+        ? "Mantenimiento rápido actualizado"
+        : "Mantenimiento rápido registrado y tarea completada",
+    );
+    setMantRapidoOpen(false);
+    setMantRapidoAsignacion(null);
+    setMantRapidoTarget(null);
+    await cargarStats();
+  }
+
+  async function verMantenimientoAsignacion(asignacion: AsignacionMantenimiento) {
+    if (!asignacion.mantenimientoId) return;
     try {
+      const vehiculoId = asignacion.vehiculoId;
+      const mantenimientoId = asignacion.mantenimientoId;
       const v = await vehiculosService.getVehiculoById(vehiculoId);
       const listado = await cargarMantenimientos(vehiculoId, true);
       const m = listado.find((x) => x.mantenimientoId === mantenimientoId) ?? null;
+      if (!m) {
+        toast.error("No se encontró la hoja de mantenimiento vinculada.");
+        return;
+      }
+      if (esMantenimientoRapido(asignacion.tipoServicio, asignacion.mantenimientoTipo, m.tipo)) {
+        setMantRapidoVehiculo(v);
+        setMantRapidoAsignacion(asignacion);
+        setMantRapidoTarget(m);
+        setMantRapidoOpen(true);
+        return;
+      }
       setMantenimientoVehiculo(v);
       setMantenimientoTarget(m);
       setMantenimientoOpen(true);
@@ -390,8 +449,40 @@ export function VehiculosPage() {
     }
   }
 
+  async function reenviarAsignacionMantenimiento(asignacion: AsignacionMantenimiento) {
+    try {
+      await vehiculosService.reenviarAsignacion(asignacion.asignacionId);
+      toast.success("Asignación reenviada y notificada al piloto.");
+      emitDataChanged("vehiculos", "notificaciones");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo reenviar la asignación.");
+    }
+  }
+
+  async function eliminarAsignacionMantenimiento(asignacion: AsignacionMantenimiento) {
+    const ok = await alert.confirm(
+      "Eliminar asignación",
+      "¿Eliminar permanentemente esta asignación? No se puede deshacer.",
+    );
+    if (!ok) return;
+    try {
+      await vehiculosService.eliminarAsignacion(asignacion.asignacionId);
+      toast.success("Asignación eliminada permanentemente.");
+      emitDataChanged("vehiculos", "notificaciones");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo eliminar la asignación.");
+    }
+  }
+
   function abrirHojaMantenimiento(m: VehiculoMantenimiento) {
     if (!detalle) return;
+    if (esMantenimientoRapido(m.tipo)) {
+      setMantRapidoVehiculo(detalle);
+      setMantRapidoAsignacion(null);
+      setMantRapidoTarget(m);
+      setMantRapidoOpen(true);
+      return;
+    }
     setMantenimientoVehiculo(detalle);
     setMantenimientoTarget(m);
     setMantenimientoOpen(true);
@@ -609,6 +700,13 @@ export function VehiculosPage() {
           }}
           onImprimir={abrirImpresion}
           onEditar={(v, m) => {
+            if (esMantenimientoRapido(m.tipo)) {
+              setMantRapidoVehiculo(v);
+              setMantRapidoAsignacion(null);
+              setMantRapidoTarget(m);
+              setMantRapidoOpen(true);
+              return;
+            }
             setMantenimientoVehiculo(v);
             setMantenimientoTarget(m);
             setMantenimientoOpen(true);
@@ -628,10 +726,10 @@ export function VehiculosPage() {
       icon: <ClipboardList size={16} />,
       content: (
         <AsignacionesTab
-          onVerMantenimiento={(vehiculoId, mantenimientoId) =>
-            void verMantenimientoAsignacion(vehiculoId, mantenimientoId)
-          }
-          onRegistrar={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
+          onVerMantenimiento={(asignacion) => void verMantenimientoAsignacion(asignacion)}
+          onRegistrar={(asignacion) => void registrarDesdeAsignacion(asignacion.vehiculoId, asignacion)}
+          onReenviar={(asignacion) => void reenviarAsignacionMantenimiento(asignacion)}
+          onEliminar={(asignacion) => void eliminarAsignacionMantenimiento(asignacion)}
           onVerDetalle={(a) => setDetalleAsignacion(a)}
           onImprimir={(a) => setPrintAsignacion(a)}
         />
@@ -777,10 +875,23 @@ export function VehiculosPage() {
         open={aceptarAsignacionId != null}
         asignacionId={aceptarAsignacionId}
         onClose={() => setAceptarAsignacionId(null)}
-        onRegistrarMantenimiento={(vehiculoId) => void registrarDesdeAsignacion(vehiculoId)}
+        onRegistrarMantenimiento={(asignacion) => void registrarDesdeAsignacion(asignacion.vehiculoId, asignacion)}
         onAceptada={() => {
           void cargarStats();
         }}
+      />
+
+      <MantenimientoRapidoModal
+        open={mantRapidoOpen}
+        vehiculo={mantRapidoVehiculo}
+        asignacion={mantRapidoAsignacion}
+        mantenimiento={mantRapidoTarget}
+        onClose={() => {
+          setMantRapidoOpen(false);
+          setMantRapidoAsignacion(null);
+          setMantRapidoTarget(null);
+        }}
+        onSubmit={guardarMantenimientoRapido}
       />
 
       <DetalleAsignacionModal asignacion={detalleAsignacion} onClose={() => setDetalleAsignacion(null)} />

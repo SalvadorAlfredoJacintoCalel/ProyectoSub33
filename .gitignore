@@ -5,6 +5,8 @@ dist/
 # ── Salidas de compilación ──
 bin/
 obj/
+**/bin/
+**/obj/
 publish/
 .vs/
 *.user
@@ -29,6 +31,7 @@ Thumbs.db
 # ── Variables de entorno y configuración local (NUNCA subir secretos) ──
 .env
 .env.*
+*.local
 **/appsettings.Development.json
 **/appsettings.Production.json
 **/appsettings.Staging.json
@@ -42,6 +45,10 @@ Thumbs.db
 *.pdf
 *.txt
 CAMBIOS_SISTEMA.md
+AUDITORIA_BD.md
+MAPEO_FRONT_BD.md
+MAPA_SISTEMA.md
+CAMBIOS_BD.md
 
 # ── Scripts auxiliares y respaldos de base de datos (NUNCA subir) ──
 *.sql

@@ -45,7 +45,7 @@ import {
 import { actualizarAccesoSistema } from "../../../services/personalService";
 import { emitDataChanged } from "@/services/refresh/dataRefresh";
 import { getErrorMessage } from "@/services/errors/errorMessage";
-import { focusFirstInvalidField } from "@/app/components/ui/fieldError";
+import { focusFirstInvalidField, focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import { usePermisos } from "@/hooks/usePermisos";
 import { DetalleAuditoriaModal } from "./components/DetalleAuditoriaModal";
@@ -109,7 +109,7 @@ function esRegistroVinculado(error: unknown): boolean {
 
 type UserRole = "admin" | "voluntario" | "secretario";
 type Tab = "estacion" | "catalogos" | "usuarios" | "permisos" | "auditoria";
-type CatalogoVista = CatalogoTipo | "insumos" | "tipos-mantenimiento-rapido";
+type CatalogoVista = CatalogoTipo | "insumos";
 type AlertType = "success" | "warning" | "error";
 
 const PARAMETROS_PREDEFINIDOS: { clave: string; label: string; required: boolean }[] = [
@@ -129,7 +129,6 @@ const CATALOGOS_OPCIONES: { key: CatalogoVista; label: string }[] = [
   { key: "tipos-unidad", label: "Tipos de Unidad" },
   { key: "roles-servicio", label: "Roles de Servicio" },
   { key: "tipos-mantenimiento", label: "Tipos de Mantenimiento" },
-  { key: "tipos-mantenimiento-rapido", label: "Tipos de Mantenimiento Rápido" },
   { key: "gasolineras", label: "Gasolineras" },
   { key: "estados-entrega", label: "Estados de Entrega Hospital" },
 ];
@@ -283,25 +282,41 @@ function CatalogoModal({
   onClose: () => void;
 }) {
   const [valores, setValores] = useState<Record<string, string>>(initial);
+  const [intentado, setIntentado] = useState(false);
+
+  const guardar = () => {
+    const faltante = fields.find((f) => f.required && !(valores[f.name] ?? "").trim());
+    if (faltante) {
+      setIntentado(true);
+      document.getElementById(`catalogo-modal-${faltante.name}`)?.focus();
+      return;
+    }
+    onSave(valores);
+  };
 
   return (
     <Modal width={420} onClose={onClose}>
       <h3 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>{title}</h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {fields.map((f) => (
-          <Field key={f.name} label={f.label} required={f.required}>
-            <input
-              type={f.type}
-              value={valores[f.name] ?? ""}
-              onChange={(e) => setValores((p) => ({ ...p, [f.name]: e.target.value }))}
-              style={inputStyle()}
-            />
-          </Field>
-        ))}
+        {fields.map((f) => {
+          const invalido = intentado && !!f.required && !(valores[f.name] ?? "").trim();
+          return (
+            <Field key={f.name} label={f.label} required={f.required}>
+              <input
+                id={`catalogo-modal-${f.name}`}
+                type={f.type}
+                value={valores[f.name] ?? ""}
+                onChange={(e) => setValores((p) => ({ ...p, [f.name]: e.target.value }))}
+                aria-invalid={invalido || undefined}
+                style={inputStyle(invalido)}
+              />
+            </Field>
+          );
+        })}
       </div>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
             <Button variant="brand-outline" onClick={onClose}>Cancelar</Button>
-            <Button variant="brand" onClick={() => onSave(valores)}>Guardar</Button>
+            <Button variant="brand" onClick={guardar}>Guardar</Button>
       </div>
     </Modal>
   );
@@ -320,6 +335,8 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [nuevaClave, setNuevaClave] = useState("");
   const [nuevoValor, setNuevoValor] = useState("");
   const [firmasError, setFirmasError] = useState<Record<string, boolean>>({});
+  const [parametrosError, setParametrosError] = useState(false);
+  const [nuevoParametroError, setNuevoParametroError] = useState(false);
 
   // ── Tab 2: Catálogos ─────────────────────────────────────────────────────────
   const [catalogoTipo, setCatalogoTipo] = useState<CatalogoVista>("rangos");
@@ -551,16 +568,19 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const handleGuardarParametros = async () => {
     const faltante = PARAMETROS_PREDEFINIDOS.some((p) => p.required && !getValor(p.clave).trim());
     if (faltante) {
+      setParametrosError(true);
       toast.warning("Campos incompletos: Por favor complete los datos obligatorios (*) antes de continuar.");
+      focusFirstInvalidFieldSoon();
       return;
     }
+    setParametrosError(false);
     try {
       await guardarParametros(parametros);
       toast.success("Los cambios se han guardado correctamente.");
       emitDataChanged("seguridad", "dashboard");
       await cargarParametros();
     } catch (error) {
-      toast.error("Error al guardar los parámetros.");
+      toast.error(getErrorMessage(error, "Error al guardar los parámetros."));
     }
   };
 
@@ -585,15 +605,18 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       emitDataChanged("seguridad", "dashboard");
       await cargarParametros();
     } catch (error) {
-      toast.error("Error al guardar las firmas.");
+      toast.error(getErrorMessage(error, "Error al guardar las firmas."));
     }
   };
 
   const handleAgregarParametro = () => {
     if (!nuevaClave.trim() || !nuevoValor.trim()) {
+      setNuevoParametroError(true);
       toast.warning("Campos incompletos: Por favor complete los datos obligatorios (*) antes de continuar.");
+      focusFirstInvalidFieldSoon();
       return;
     }
+    setNuevoParametroError(false);
     const clave = nuevaClave.trim().toUpperCase().replace(/\s+/g, "_");
     setParametros((prev) => {
       const exists = prev.some((p) => p.clave === clave);
@@ -641,6 +664,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     if (!catNombre.trim()) {
       setCatNombreError(true);
       toast.warning("Campos incompletos: Por favor complete los datos obligatorios (*) antes de continuar.");
+      focusFirstInvalidFieldSoon();
       return;
     }
     try {
@@ -654,7 +678,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       emitDataChanged("seguridad", "personal", "emergencias", "vehiculos", "inventario");
       await cargarCatalogo(catalogoTipo);
     } catch (error) {
-      toast.error("Error al guardar el catálogo.");
+      toast.error(getErrorMessage(error, "Error al guardar el catálogo."));
     }
   };
 
@@ -744,6 +768,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     if (!insumoNombre.trim()) {
       setInsumoNombreError(true);
       toast.warning("El nombre del insumo es obligatorio.");
+      focusFirstInvalidFieldSoon();
       return;
     }
     try {
@@ -784,7 +809,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       emitDataChanged("seguridad", "personal", "dashboard");
       toast.success("Los cambios se han guardado correctamente.");
     } catch (error) {
-      toast.error("Error al cambiar el estado del usuario.");
+      toast.error(getErrorMessage(error, "Error al cambiar el estado del usuario."));
     }
   };
 
@@ -800,7 +825,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       emitDataChanged("seguridad", "personal", "dashboard");
       toast.success("Los cambios se han guardado correctamente.");
     } catch (error) {
-      toast.error("Error al cambiar el rol del usuario.");
+      toast.error(getErrorMessage(error, "Error al cambiar el rol del usuario."));
     }
   };
 
@@ -812,7 +837,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       );
       toast.success("Usuario desbloqueado correctamente.");
     } catch (error) {
-      toast.error("Error al desbloquear el usuario.");
+      toast.error(getErrorMessage(error, "Error al desbloquear el usuario."));
     }
   };
 
@@ -821,6 +846,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     const username = nuevoUsername.trim();
     if (!username) {
       toast.warning("Ingrese el nuevo nombre de usuario.");
+      document.getElementById("seg-username-input")?.focus();
       return;
     }
     if (!modalUsername.personalId) {
@@ -838,8 +864,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       setModalUsername(null);
       setNuevoUsername("");
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Error al cambiar el usuario";
-      toast.error(msg);
+      toast.error(getErrorMessage(error, "Error al cambiar el usuario"));
     }
   };
 
@@ -847,6 +872,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     if (!modalPassword) return;
     if (nuevaPassword.length < 8) {
       toast.warning("La contraseña debe tener al menos 8 caracteres.");
+      document.getElementById("seg-password-input")?.focus();
       return;
     }
     if (!modalPassword.personalId) {
@@ -861,8 +887,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
       setModalPassword(null);
       setNuevaPassword("");
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Error al cambiar la contraseña";
-      toast.error(msg);
+      toast.error(getErrorMessage(error, "Error al cambiar la contraseña"));
     }
   };
 
@@ -996,7 +1021,8 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                           type="text"
                           value={getValor(p.clave)}
                           onChange={(e) => setValor(p.clave, e.target.value)}
-                          style={inputStyle()}
+                          aria-invalid={parametrosError && p.required && !getValor(p.clave).trim() ? true : undefined}
+                          style={inputStyle(parametrosError && p.required && !getValor(p.clave).trim())}
                         />
                       </Field>
                     </div>
@@ -1441,10 +1467,24 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           <h3 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>Agregar Parámetro</h3>
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <Field label="Clave" required>
-              <input type="text" value={nuevaClave} onChange={(e) => setNuevaClave(e.target.value)} style={inputStyle()} />
+              <input
+                id="nuevo-param-clave"
+                type="text"
+                value={nuevaClave}
+                onChange={(e) => { setNuevaClave(e.target.value); setNuevoParametroError(false); }}
+                aria-invalid={nuevoParametroError && !nuevaClave.trim() ? true : undefined}
+                style={inputStyle(nuevoParametroError && !nuevaClave.trim())}
+              />
             </Field>
             <Field label="Valor" required>
-              <input type="text" value={nuevoValor} onChange={(e) => setNuevoValor(e.target.value)} style={inputStyle()} />
+              <input
+                id="nuevo-param-valor"
+                type="text"
+                value={nuevoValor}
+                onChange={(e) => { setNuevoValor(e.target.value); setNuevoParametroError(false); }}
+                aria-invalid={nuevoParametroError && !nuevoValor.trim() ? true : undefined}
+                style={inputStyle(nuevoParametroError && !nuevoValor.trim())}
+              />
             </Field>
           </div>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
@@ -1466,6 +1506,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                 type="text"
                 value={catNombre}
                 onChange={(e) => { setCatNombre(e.target.value); setCatNombreError(false); }}
+                aria-invalid={catNombreError || undefined}
                 style={inputStyle(catNombreError)}
               />
             </Field>
@@ -1565,6 +1606,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
                 type="text"
                 value={insumoNombre}
                 onChange={(e) => { setInsumoNombre(e.target.value); setInsumoNombreError(false); }}
+                aria-invalid={insumoNombreError || undefined}
                 style={inputStyle(insumoNombreError)}
                 className={insumoNombreError ? "field-error-shake" : undefined}
               />
@@ -1617,6 +1659,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           </p>
           <Field label="Nuevo Usuario" required>
             <input
+              id="seg-username-input"
               type="text"
               value={nuevoUsername}
               onChange={(e) => setNuevoUsername(e.target.value)}
@@ -1640,6 +1683,7 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
           </p>
           <Field label="Nueva Contraseña" required>
             <input
+              id="seg-password-input"
               type="password"
               value={nuevaPassword}
               onChange={(e) => setNuevaPassword(e.target.value)}

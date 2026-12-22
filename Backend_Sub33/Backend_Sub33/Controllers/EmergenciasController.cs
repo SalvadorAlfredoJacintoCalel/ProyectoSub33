@@ -15,6 +15,7 @@ namespace Backend_Sub33.Controllers
 {
     [ApiController]
     [Route("api/emergencias")]
+    [Authorize]
     public class EmergenciasController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -279,6 +280,27 @@ namespace Backend_Sub33.Controllers
         [HttpGet("asignaciones/mias")]
         public async Task<IActionResult> MisAsignaciones()
             => Ok(await _emergenciaService.ListarMisAsignacionesAsync(_currentUser.UsuarioId));
+
+        [Authorize]
+        [HttpPost("asignaciones/{id:int}/reenviar")]
+        public async Task<IActionResult> ReenviarAsignacion(int id)
+        {
+            if (!EsAdministrador()) return Forbid();
+            try
+            {
+                await _emergenciaService.ReenviarAsignacionAsync(id);
+                return Ok(new { exito = true, mensaje = "Asignación reenviada y notificada al piloto y camillero." });
+            }
+            catch (ReglaNegocioException ex)
+            {
+                return BadRequest(new { exito = false, codigo = ex.Codigo, mensaje = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[ERROR REENVIAR ASIGNACION EMERGENCIA]: {ex}");
+                return StatusCode(500, new { exito = false, mensaje = "No se pudo reenviar la asignación." });
+            }
+        }
 
         private bool EsAdministrador()
         {

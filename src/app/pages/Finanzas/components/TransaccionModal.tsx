@@ -6,6 +6,8 @@ import { Input } from "@/app/components/ui/input";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
 import { NumberInput } from "@/app/components/ui/NumberInput";
 import { useAlert } from "@/app/components/ui/AlertSystem";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
+import { getErrorMessage } from "@/services/errors/errorMessage";
 import type { Transaccion, TipoTransaccion } from "@/types/finanzas";
 
 interface FormState {
@@ -79,10 +81,15 @@ export function TransaccionModal({ open, onClose, transaccion, saving = false, o
     setErrors(e);
     if (Object.keys(e).length > 0) {
       toast.warning("Por favor complete los datos obligatorios (*) antes de continuar.");
+      focusFirstInvalidFieldSoon();
       return;
     }
 
-    await onSave(form);
+    try {
+      await onSave(form);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo guardar la transacción. Intenta de nuevo."));
+    }
   }
 
   return (

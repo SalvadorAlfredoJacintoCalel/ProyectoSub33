@@ -47,8 +47,9 @@ namespace Backend_Sub33.Services
                    i.fecha_baja,
                    i.ubicacion,
                    COALESCE(i.es_central, false) AS es_central,
-                   i.donacion_id,
-                   i.origen,
+                    i.donacion_id,
+                    i.vehiculo_id,
+                    i.origen,
                    i.nombre_donante,
                    i.no_recibo,
                    COALESCE(i.subestacion, '33') AS subestacion,
@@ -167,6 +168,34 @@ namespace Backend_Sub33.Services
             }
         }
 
+        // Devuelve el nombre del activo que ya usa el código (Inventario o Adquisiciones)
+        // para bloquear códigos de barras duplicados, o null si está libre.
+        private static async Task<string?> BuscarCodigoDuplicadoAsync(
+            System.Data.Common.DbConnection connection, string? codigo, int itemIdExcluir)
+        {
+            if (string.IsNullOrWhiteSpace(codigo)) return null;
+
+            const string sql = @"
+                SELECT nombre FROM (
+                    SELECT nombre FROM inventario_items
+                    WHERE codigo_barras IS NOT NULL
+                      AND LOWER(TRIM(codigo_barras)) = LOWER(TRIM(@Codigo))
+                      AND COALESCE(estado, 'Activo') <> 'Baja'
+                      AND item_id <> @Id
+                    UNION ALL
+                    SELECT COALESCE(NULLIF(TRIM(descripcion), ''), 'adquisición') AS nombre
+                    FROM donaciones
+                    WHERE eliminado_en IS NULL
+                      AND (
+                            LOWER(TRIM(COALESCE(codigo_barras, ''))) = LOWER(TRIM(@Codigo))
+                         OR LOWER(TRIM(no_recibo)) = LOWER(TRIM(@Codigo))
+                      )
+                ) t
+                LIMIT 1";
+            return await connection.QueryFirstOrDefaultAsync<string?>(
+                sql, new { Codigo = codigo.Trim(), Id = itemIdExcluir });
+        }
+
         public async Task<ServiceResult<InventarioItemDto>> CreateItemAsync(InventarioItemCreateDto dto)
         {
             try
@@ -179,26 +208,30 @@ namespace Backend_Sub33.Services
 
                 using var connection = AbrirConexion();
 
-                if (dto.CategoriaInvId <= 0)
-                {
-                    var defaultCat = await connection.QueryFirstOrDefaultAsync<int?>(
-                        "SELECT categoria_inv_id FROM cat_categorias_inventario WHERE nombre = 'Otros Insumos' LIMIT 1");
-                    defaultCat ??= await connection.QueryFirstOrDefaultAsync<int?>(
-                        "SELECT categoria_inv_id FROM cat_categorias_inventario ORDER BY categoria_inv_id LIMIT 1");
-                    dto.CategoriaInvId = defaultCat ?? 0;
-                }
+                // Si no se selecciona categoria, se deja NULL (no se asigna ninguna por defecto).
+                int? categoriaInvId = dto.CategoriaInvId > 0 ? dto.CategoriaInvId : null;
 
-                var categoriaExiste = await connection.ExecuteScalarAsync<bool>(
-                    "SELECT EXISTS(SELECT 1 FROM cat_categorias_inventario WHERE categoria_inv_id = @Id)",
-                    new { Id = dto.CategoriaInvId });
-                if (!categoriaExiste)
+                if (categoriaInvId.HasValue)
                 {
-                    return ServiceResult<InventarioItemDto>.BadRequest("La categoría seleccionada no existe.");
+                    var categoriaExiste = await connection.ExecuteScalarAsync<bool>(
+                        "SELECT EXISTS(SELECT 1 FROM cat_categorias_inventario WHERE categoria_inv_id = @Id)",
+                        new { Id = categoriaInvId.Value });
+                    if (!categoriaExiste)
+                    {
+                        return ServiceResult<InventarioItemDto>.BadRequest("La categoría seleccionada no existe.");
+                    }
                 }
 
                 if (dto.StockActual < 0 || dto.StockMinimo < 0)
                 {
                     return ServiceResult<InventarioItemDto>.BadRequest("El stock no puede ser negativo.");
+                }
+
+                var codigoDuplicado = await BuscarCodigoDuplicadoAsync(connection, dto.CodigoBarras, 0);
+                if (!string.IsNullOrWhiteSpace(codigoDuplicado))
+                {
+                    return ServiceResult<InventarioItemDto>.Conflict(
+                        $"Este código de barras ya está registrado en el activo '{codigoDuplicado}'. No se permiten códigos duplicados.");
                 }
 
                 var itemId = await connection.QuerySingleAsync<int>(@"
@@ -207,7 +240,7 @@ namespace Backend_Sub33.Services
                     RETURNING item_id;",
                     new
                     {
-                        CategoriaInvId = dto.CategoriaInvId,
+                        CategoriaInvId = categoriaInvId,
                         ProveedorId = dto.ProveedorId,
                         CodigoBarras = string.IsNullOrWhiteSpace(dto.CodigoBarras) ? null : dto.CodigoBarras.Trim(),
                         Nombre = nombre,
@@ -278,6 +311,13 @@ namespace Backend_Sub33.Services
                 if (dto.StockMinimo < 0)
                 {
                     return ServiceResult<InventarioItemDto>.BadRequest("El stock mínimo no puede ser negativo.");
+                }
+
+                var codigoDuplicado = await BuscarCodigoDuplicadoAsync(connection, dto.CodigoBarras, id);
+                if (!string.IsNullOrWhiteSpace(codigoDuplicado))
+                {
+                    return ServiceResult<InventarioItemDto>.Conflict(
+                        $"Este código de barras ya está registrado en el activo '{codigoDuplicado}'. No se permiten códigos duplicados.");
                 }
 
                 await connection.ExecuteAsync(@"

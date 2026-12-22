@@ -38,6 +38,7 @@ export interface AsignacionEmergencia {
   createdAt: string;
   fechaProgramada?: string | null;
   completadaEn?: string | null;
+  reactivadaEn?: string | null;
 }
 
 export interface AsignacionEmergenciaCreate {
@@ -170,6 +171,10 @@ export const emergenciaService = {
 
   getMisAsignaciones: async (): Promise<AsignacionEmergencia[]> => {
     return apiClient.get<AsignacionEmergencia[]>(`${API_BASE}/asignaciones/mias`);
+  },
+
+  reenviarAsignacion: async (id: number): Promise<void> => {
+    return apiClient.post<void>(`${API_BASE}/asignaciones/${id}/reenviar`, {});
   },
 };
 

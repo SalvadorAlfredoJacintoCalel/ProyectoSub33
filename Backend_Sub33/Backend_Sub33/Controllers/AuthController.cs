@@ -250,17 +250,24 @@ public class AuthController : ControllerBase
               WHERE ur.usuario_id = @UsuarioId;",
             new { UsuarioId = usuarioId })).ToList();
 
-        var permisos = (await connection.QueryAsync<string>(
-            @"SELECT DISTINCT p.codigo FROM (
-                  SELECT rp.permiso_id FROM rol_permisos rp
-                  JOIN usuario_roles ur ON ur.rol_id = rp.rol_id
-                  WHERE ur.usuario_id = @UsuarioId
-                  UNION
-                  SELECT up.permiso_id FROM usuario_permisos up
-                  WHERE up.usuario_id = @UsuarioId
-              ) t
-              JOIN permisos p ON p.permiso_id = t.permiso_id;",
-            new { UsuarioId = usuarioId })).ToList();
+        // Fuente unica de verdad: para usuarios no-Admin los permisos provienen
+        // EXCLUSIVAMENTE de usuario_permisos (sin herencia desde rol_permisos).
+        // Admin/Administrador conserva acceso total.
+        List<string> permisos;
+        if (await EsAdminAsync(connection, usuarioId))
+        {
+            permisos = (await connection.QueryAsync<string>(
+                @"SELECT p.codigo FROM permisos p ORDER BY p.codigo;")).ToList();
+        }
+        else
+        {
+            permisos = (await connection.QueryAsync<string>(
+                @"SELECT DISTINCT p.codigo
+                  FROM usuario_permisos up
+                  JOIN permisos p ON p.permiso_id = up.permiso_id
+                  WHERE up.usuario_id = @UsuarioId;",
+                new { UsuarioId = usuarioId })).ToList();
+        }
 
         return (roles, permisos);
     }

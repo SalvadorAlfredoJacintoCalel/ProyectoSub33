@@ -40,6 +40,7 @@ namespace Backend_Sub33.Services
         public DateTime CreatedAt { get; set; }
         public DateTime? FechaProgramada { get; set; }
         public DateTime? CompletadaEn { get; set; }
+        public DateTime? ReactivadaEn { get; set; }
     }
 
     public interface IEmergenciaService
@@ -53,6 +54,7 @@ namespace Backend_Sub33.Services
         Task<AsignacionEmergenciaDto> CrearAsignacionAsync(AsignacionEmergenciaCreateDto dto, Guid adminId);
         Task<List<AsignacionEmergenciaDto>> ListarAsignacionesAsync();
         Task<List<AsignacionEmergenciaDto>> ListarMisAsignacionesAsync(Guid usuarioId);
+        Task ReenviarAsignacionAsync(int id);
     }
 
     public class EmergenciaService : IEmergenciaService
@@ -127,6 +129,7 @@ namespace Backend_Sub33.Services
             public DateTime CreatedAt { get; set; }
             public DateTime? FechaProgramada { get; set; }
             public DateTime? CompletadaEn { get; set; }
+            public DateTime? ReactivadaEn { get; set; }
         }
 
         private static AsignacionEmergenciaDto ToAsignacionDto(AsignacionEmergenciaRow row) => new()
@@ -147,6 +150,7 @@ namespace Backend_Sub33.Services
             CreatedAt = row.CreatedAt,
             FechaProgramada = row.FechaProgramada,
             CompletadaEn = row.CompletadaEn,
+            ReactivadaEn = row.ReactivadaEn,
         };
 
         private static string ResolverNombreVehiculo(VehiculoEmergenciaRow vehiculo)
@@ -640,6 +644,42 @@ namespace Backend_Sub33.Services
             {
                 throw new ReglaNegocioException(
                     "KM_OBLIGATORIO", "El kilometraje recorrido es obligatorio (mayor a 0).");
+            }
+
+            // Bloqueo de evasión de asignaciones: si el usuario tiene una asignación
+            // de servicio pendiente para la fecha del formulario y registra una
+            // emergencia libre (sin asignacionId), se impide el guardado para que
+            // registre su servicio desde su asignación pendiente.
+            if (!dto.AsignacionId.HasValue && !_currentUser.EsAdmin)
+            {
+                var usuarioId = _currentUser.UsuarioId;
+                if (usuarioId != Guid.Empty)
+                {
+                    var fechaServicio = (dto.Fecha ?? GuatemalaTime.Today).Date;
+                    var asignacionPendiente = await connection.QueryFirstOrDefaultAsync<string?>(
+                        @"SELECT CONCAT(
+                              COALESCE(NULLIF(TRIM(v.no_unidad), ''), NULLIF(TRIM(v.codigo), ''), TRIM(CONCAT_WS(' ', v.marca, v.modelo))),
+                              '|', a.tipo_servicio)
+                          FROM asignaciones_emergencias a
+                          JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+                          WHERE (a.piloto_usuario_id = @UsuarioId OR a.camillero_usuario_id = @UsuarioId)
+                            AND a.fecha_realizacion IS NULL
+                            AND COALESCE(a.fecha_programada, a.created_at::date) = @Fecha::date
+                          ORDER BY a.created_at ASC
+                          LIMIT 1",
+                        new { UsuarioId = usuarioId, Fecha = fechaServicio });
+
+                    if (!string.IsNullOrWhiteSpace(asignacionPendiente))
+                    {
+                        var partes = asignacionPendiente.Split('|');
+                        var unidadPendiente = partes.Length > 0 ? partes[0] : "";
+                        var tipoPendiente = partes.Length > 1 ? partes[1] : "";
+                        throw new ReglaNegocioException(
+                            "ASIGNACION_PENDIENTE",
+                            $"Tienes una asignación pendiente para esta fecha (unidad {unidadPendiente}, servicio {tipoPendiente}). " +
+                            "Registra el servicio desde tu asignación pendiente en lugar de crear una emergencia libre.");
+                    }
+                }
             }
 
             using var transaction = connection.BeginTransaction();
@@ -1244,7 +1284,8 @@ namespace Backend_Sub33.Services
                          a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
                          a.created_at AS CreatedAt,
                          COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
-                         a.fecha_realizacion AS CompletadaEn
+                         a.fecha_realizacion AS CompletadaEn,
+                         a.reactivada_en AS ReactivadaEn
                   FROM asignaciones_emergencias a
                   JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
                   JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
@@ -1274,7 +1315,8 @@ namespace Backend_Sub33.Services
                          a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
                          a.created_at AS CreatedAt,
                          COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
-                         a.fecha_realizacion AS CompletadaEn
+                         a.fecha_realizacion AS CompletadaEn,
+                         a.reactivada_en AS ReactivadaEn
                   FROM asignaciones_emergencias a
                   JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
                   JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
@@ -1303,7 +1345,8 @@ namespace Backend_Sub33.Services
                          a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
                          a.created_at AS CreatedAt,
                          COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
-                         a.fecha_realizacion AS CompletadaEn
+                         a.fecha_realizacion AS CompletadaEn,
+                         a.reactivada_en AS ReactivadaEn
                   FROM asignaciones_emergencias a
                   JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
                   JOIN usuarios pu ON pu.usuario_id = a.piloto_usuario_id
@@ -1314,6 +1357,57 @@ namespace Backend_Sub33.Services
                   ORDER BY a.created_at DESC
                   LIMIT 50", new { UsuarioId = usuarioId });
             return rows.Select(ToAsignacionDto).ToList();
+        }
+
+        public async Task ReenviarAsignacionAsync(int id)
+        {
+            using var connection = AbrirConexion();
+
+            var asignacion = await connection.QueryFirstOrDefaultAsync<AsignacionEmergenciaRow>(
+                @"SELECT a.id AS Id, a.vehiculo_id AS VehiculoId,
+                         COALESCE(NULLIF(TRIM(v.no_unidad), ''), NULLIF(TRIM(v.codigo), ''), TRIM(CONCAT_WS(' ', v.marca, v.modelo))) AS Unidad,
+                         a.piloto_usuario_id AS PilotoUsuarioId,
+                         a.camillero_usuario_id AS CamilleroUsuarioId,
+                         a.tipo_servicio AS TipoServicio, a.descripcion AS Descripcion,
+                         COALESCE(a.fecha_programada, a.created_at::date) AS FechaProgramada,
+                         a.fecha_realizacion AS CompletadaEn
+                  FROM asignaciones_emergencias a
+                  JOIN vehiculos v ON v.vehiculo_id = a.vehiculo_id
+                  WHERE a.id = @Id", new { Id = id });
+
+            if (asignacion == null)
+            {
+                throw new ReglaNegocioException("ASIGNACION_NO_EXISTE", "La asignación ya no existe.");
+            }
+
+            using var transaction = connection.BeginTransaction();
+            try
+            {
+                await connection.ExecuteAsync(
+                    @"UPDATE asignaciones_emergencias
+                         SET reactivada_en = CURRENT_TIMESTAMP
+                       WHERE id = @Id", new { Id = id }, transaction);
+
+                var descripcion = string.IsNullOrWhiteSpace(asignacion.Descripcion) ? null : asignacion.Descripcion.Trim();
+                foreach (var (usuario, rol) in new[] { (asignacion.PilotoUsuarioId, "Piloto"), (asignacion.CamilleroUsuarioId, "Camillero") })
+                {
+                    var mensaje = $"Se te reenvió el rol de {rol} para un servicio de {asignacion.TipoServicio} con la unidad {asignacion.Unidad}.";
+                    if (descripcion != null)
+                        mensaje += $" Descripción: {descripcion}";
+
+                    await NotificacionWriter.InsertarAsync(
+                        connection, transaction, usuario,
+                        "servicio_asignado", "Servicio asignado",
+                        mensaje, "emergencias", id, $"servicio-asignado:{id}:{usuario}");
+                }
+
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
         }
 
         public async Task<string> ObtenerSiguienteIncidenteAsync()

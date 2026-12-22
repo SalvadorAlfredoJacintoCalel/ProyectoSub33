@@ -58,6 +58,9 @@ public class VehiculoDto
     public string Origen { get; set; } = "Compra Propia";
     public int? DonacionId { get; set; }
     public string? Donante { get; set; }
+    public string? DpiNit { get; set; }
+    public string? Telefono { get; set; }
+    public DateTime? FechaDonacion { get; set; }
     public string? NoReciboDonacion { get; set; }
     public string Estado { get; set; } = "Activo";
     public decimal ValorUnitario { get; set; }
@@ -211,6 +214,8 @@ public class VehiculoMantenimientoCreateDto
     public int? KilometrajeProximoCambioAceite { get; set; }
     public int? KilometrajeProximoServicio { get; set; }
     public DateTime? FechaSiguienteMantenimiento { get; set; }
+    public string? MotivoTardanza { get; set; }
+    public int? DiasAtraso { get; set; }
 }
 
 public class AsignarMantenimientoDto
@@ -396,6 +401,7 @@ public class AsignacionMantenimientoDto
     public string? Modelo { get; set; }
     public string Unidad { get; set; } = "";
     public Guid PilotoUsuarioId { get; set; }
+    public Guid? PilotoPersonalId { get; set; }
     public string? PilotoNombre { get; set; }
     public string TipoServicio { get; set; } = "";
     public DateTime FechaProgramada { get; set; }
@@ -406,6 +412,7 @@ public class AsignacionMantenimientoDto
     public DateTime? CompletadaEn { get; set; }
     public string Estado { get; set; } = "";
     public DateTime? CreatedAt { get; set; }
+    public DateTime? ReactivadaEn { get; set; }
 
     // Datos del mantenimiento realizado (null cuando aún no hay hoja vinculada).
     public string? MantenimientoTipo { get; set; }

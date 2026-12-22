@@ -8,6 +8,7 @@ namespace Backend_Sub33.Controllers;
 
 [ApiController]
 [Route("api/vehiculos")]
+[Authorize]
 public class VehiculosController : ApiControllerBase
 {
     private readonly IVehiculoService _vehiculoService;
@@ -139,6 +140,18 @@ public class VehiculosController : ApiControllerBase
     [HttpPost("asignaciones-mantenimiento/{id:int}/aceptar")]
     public async Task<IActionResult> AceptarAsignacion(int id)
         => Respond(await _vehiculoService.AceptarAsignacionAsync(id), "Tarea aceptada correctamente.");
+
+    [HttpRequirePermission("vehiculos.mantenimientos.crear")]
+    [HttpRequireRole("Administrador")]
+    [HttpPost("asignaciones-mantenimiento/{id:int}/reenviar")]
+    public async Task<IActionResult> ReenviarAsignacion(int id)
+        => Respond(await _vehiculoService.ReenviarAsignacionAsync(id), "Asignación reenviada y notificada al piloto.");
+
+    [HttpRequirePermission("vehiculos.mantenimientos.eliminar")]
+    [HttpRequireRole("Administrador")]
+    [HttpDelete("asignaciones-mantenimiento/{id:int}")]
+    public async Task<IActionResult> EliminarAsignacion(int id)
+        => Respond(await _vehiculoService.EliminarAsignacionAsync(id), "Asignación eliminada permanentemente.");
 
     [HttpRequirePermission("vehiculos.mantenimientos.crear")]
     [HttpRequireRole("Administrador")]
