@@ -399,6 +399,12 @@ namespace Backend_Sub33.Services
                 return ServiceResult<TransaccionDto>.BadRequest("El costo del mantenimiento debe ser mayor a cero.");
             }
 
+            var origenInvalido = await ValidarOrigenActivoAsync("vehiculo_mantenimientos", "mantenimiento_id", mantenimientoId);
+            if (origenInvalido is not null)
+            {
+                return origenInvalido;
+            }
+
             return await CrearAutoAsync("GASTO", "MANTENIMIENTO", mantenimientoId.ToString(),
                 costo, descripcion, responsableId, responsableNombre);
         }
@@ -411,8 +417,39 @@ namespace Backend_Sub33.Services
                 return ServiceResult<TransaccionDto>.BadRequest("El monto de la donación debe ser mayor a cero.");
             }
 
+            var origenInvalido = await ValidarOrigenActivoAsync("donaciones", "donacion_id", donacionId);
+            if (origenInvalido is not null)
+            {
+                return origenInvalido;
+            }
+
             return await CrearAutoAsync("DONACION", "DONACIONES", donacionId.ToString(),
                 monto, descripcion, responsableId, responsableNombre);
+        }
+
+        // Valida que el registro de origen (mantenimiento o donación) exista y no
+        // esté eliminado. Los nombres de tabla/columna provienen únicamente de
+        // constantes internas, nunca de la entrada del cliente.
+        private async Task<ServiceResult<TransaccionDto>?> ValidarOrigenActivoAsync(string tabla, string pk, int id)
+        {
+            try
+            {
+                using var connection = AbrirConexion();
+                var existe = await connection.ExecuteScalarAsync<bool>(
+                    $"SELECT EXISTS(SELECT 1 FROM {tabla} WHERE {pk} = @Id AND eliminado_en IS NULL)",
+                    new { Id = id });
+
+                if (!existe)
+                {
+                    return ServiceResult<TransaccionDto>.NotFound("El registro de origen no existe o fue eliminado.");
+                }
+
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ServiceResult<TransaccionDto>.Internal($"Error al validar el origen de la transacción: {ex.Message}");
+            }
         }
 
         private async Task<ServiceResult<TransaccionDto>> CrearAutoAsync(

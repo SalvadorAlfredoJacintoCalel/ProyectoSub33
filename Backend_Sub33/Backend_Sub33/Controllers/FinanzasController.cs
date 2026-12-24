@@ -99,6 +99,13 @@ public class FinanzasController : ApiControllerBase
     [HttpPost("auto/gasto-mantenimiento")]
     public async Task<IActionResult> AutoGastoMantenimiento([FromBody] AutoGastoMantenimientoDto? dto)
     {
+        if (!_currentUser.EsAdmin
+            && !_currentUser.TienePermiso("finanzas.crear")
+            && !_currentUser.TienePermiso("vehiculos.mantenimientos.crear"))
+        {
+            return Forbid();
+        }
+
         if (dto is null)
         {
             return BadRequest(ApiResponse.Fail("El cuerpo de la solicitud es requerido."));
@@ -118,6 +125,13 @@ public class FinanzasController : ApiControllerBase
     [HttpPost("auto/ingreso-donacion")]
     public async Task<IActionResult> AutoIngresoDonacion([FromBody] AutoIngresoDonacionDto? dto)
     {
+        if (!_currentUser.EsAdmin
+            && !_currentUser.TienePermiso("finanzas.crear")
+            && !_currentUser.TienePermiso("donaciones.registrar"))
+        {
+            return Forbid();
+        }
+
         if (dto is null)
         {
             return BadRequest(ApiResponse.Fail("El cuerpo de la solicitud es requerido."));

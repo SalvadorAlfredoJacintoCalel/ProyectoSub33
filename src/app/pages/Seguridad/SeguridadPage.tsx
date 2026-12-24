@@ -121,7 +121,6 @@ const PARAMETROS_PREDEFINIDOS: { clave: string; label: string; required: boolean
 
 const CATALOGOS_OPCIONES: { key: CatalogoVista; label: string }[] = [
   { key: "rangos", label: "Rangos" },
-  { key: "roles", label: "Roles del Sistema" },
   { key: "tipos-emergencia", label: "Tipos de Servicio" },
   { key: "hospitales", label: "Hospitales" },
   { key: "insumos", label: "Insumos médicos" },

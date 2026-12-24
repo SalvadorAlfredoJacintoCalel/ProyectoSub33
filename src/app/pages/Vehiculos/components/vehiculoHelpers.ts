@@ -32,3 +32,14 @@ export function origenVariant(origen: string): BadgeVariant {
 export function registroVariant(estado: string): BadgeVariant {
   return estado === "Activo" ? "success" : "default";
 }
+
+export function esTipoMantenimientoRapido(...valores: Array<string | null | undefined>): boolean {
+  return valores.some((valor) =>
+    (valor ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase()
+      .includes("rapido"),
+  );
+}

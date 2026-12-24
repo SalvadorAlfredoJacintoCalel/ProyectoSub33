@@ -136,9 +136,9 @@ export const crearRango = async (nombre: string): Promise<RangoItem> => {
 
 export const getRoles = async (): Promise<RolItem[]> => {
   try {
-    // Usar endpoint de configuración que mapea a cat_roles_servicio (3 roles: Admin, Secretario, Voluntario)
+    // Endpoint administrativo de roles (no el catálogo genérico).
     const res = await apiClient.get<{ id: number; nombre: string; descripcion?: string }[]>(
-      "/configuracion/catalogos/roles"
+      "/configuracion/roles"
     );
     const data = res;
     return Array.isArray(data) ? data : [];
@@ -151,7 +151,7 @@ export const getRoles = async (): Promise<RolItem[]> => {
 export const crearRol = async (nombre: string): Promise<RolItem> => {
   try {
     const res = await apiClient.post<{ id: number; nombre: string; descripcion?: string }>(
-      "/configuracion/catalogos/roles",
+      "/configuracion/roles",
       { nombre }
     );
     const data = res;

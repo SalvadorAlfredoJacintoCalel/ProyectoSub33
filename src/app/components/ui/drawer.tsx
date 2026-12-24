@@ -26,6 +26,7 @@ interface DrawerProps {
   size?: DrawerSize;
   side?: "left" | "right";
   title?: string;
+  titleClassName?: string;
   subtitle?: string;
   icon?: React.ReactNode;
   statusBadge?: React.ReactNode;
@@ -40,6 +41,7 @@ export function Drawer({
   size = "lg",
   side = "left",
   title,
+  titleClassName,
   subtitle,
   icon,
   statusBadge,
@@ -173,7 +175,7 @@ export function Drawer({
                   </motion.div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-lg font-extrabold text-[var(--text-1)]">{title}</h2>
+                  <h2 className={cn("text-lg font-extrabold text-[var(--text-1)]", titleClassName ?? "truncate")}>{title}</h2>
                   {subtitle && (
                     <p className="truncate text-xs font-medium text-[var(--text-2)]">{subtitle}</p>
                   )}

@@ -254,7 +254,7 @@ public class VehiculoService : IVehiculoService
                 SELECT m.*, tl.nombre AS taller_nombre
                 FROM vehiculo_mantenimientos m
                 LEFT JOIN cat_talleres tl ON tl.taller_id = m.taller_id
-                WHERE m.vehiculo_id = @Id
+                WHERE m.vehiculo_id = @Id AND m.eliminado_en IS NULL
                 ORDER BY m.fecha_ingreso DESC, m.mantenimiento_id DESC",
                 new { Id = id })).ToList();
 
@@ -459,7 +459,8 @@ public class VehiculoService : IVehiculoService
             var enProceso = await connection.ExecuteScalarAsync<bool>(@"
                 SELECT EXISTS(
                     SELECT 1 FROM vehiculo_mantenimientos
-                    WHERE vehiculo_id = @Id AND estado = 'En proceso')",
+                    WHERE vehiculo_id = @Id AND estado = 'En proceso'
+                      AND eliminado_en IS NULL)",
                 new { Id = id });
 
             if (enProceso && !string.Equals(nuevoEstado, "Mantenimiento", StringComparison.OrdinalIgnoreCase))
@@ -1055,6 +1056,41 @@ public class VehiculoService : IVehiculoService
         }
     }
 
+    public async Task<ServiceResult<VehiculoDto>> FinalizarMantenimientoAsync(int id)
+    {
+        using var connection = AbrirConexion();
+        using var transaction = connection.BeginTransaction();
+
+        try
+        {
+            var vehiculoId = await connection.QueryFirstOrDefaultAsync<int?>(
+                "SELECT vehiculo_id FROM vehiculo_mantenimientos WHERE mantenimiento_id = @Id AND eliminado_en IS NULL",
+                new { Id = id }, transaction);
+            if (!vehiculoId.HasValue)
+            {
+                return ServiceResult<VehiculoDto>.NotFound("Mantenimiento no encontrado.");
+            }
+
+            await connection.ExecuteAsync(@"
+                UPDATE vehiculo_mantenimientos SET
+                    estado = 'Finalizado',
+                    fecha_retorno = COALESCE(fecha_retorno, CURRENT_DATE),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE mantenimiento_id = @Id",
+                new { Id = id }, transaction);
+
+            await RecalcularEstadoOperativoAsync(connection, transaction, vehiculoId.Value);
+            transaction.Commit();
+
+            return await GetByIdAsync(vehiculoId.Value);
+        }
+        catch (Exception ex)
+        {
+            try { transaction.Rollback(); } catch { }
+            return ServiceResult<VehiculoDto>.Internal($"Error al finalizar mantenimiento: {ex.Message}");
+        }
+    }
+
     public async Task<ServiceResult> DeleteMantenimientoAsync(int id)
     {
         using var connection = AbrirConexion();
@@ -1343,7 +1379,8 @@ public class VehiculoService : IVehiculoService
         var enProceso = await connection.ExecuteScalarAsync<bool>(@"
             SELECT EXISTS(
                 SELECT 1 FROM vehiculo_mantenimientos
-                WHERE vehiculo_id = @Id AND estado = 'En proceso')",
+                WHERE vehiculo_id = @Id AND estado = 'En proceso'
+                  AND eliminado_en IS NULL)",
             new { Id = vehiculoId }, transaction);
 
         if (enProceso)

@@ -21,6 +21,7 @@ public class InventarioController : ApiControllerBase
     // ── Items ────────────────────────────────────────────────────────────────
 
     [HttpGet("items")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetItems(
         [FromQuery] string? busqueda = null,
         [FromQuery] int? categoriaInvId = null,
@@ -49,6 +50,7 @@ public class InventarioController : ApiControllerBase
     }
 
     [HttpGet("items/{id:int}")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetItem(int id)
         => Respond(await _inventarioService.GetItemByIdAsync(id));
 
@@ -106,6 +108,7 @@ public class InventarioController : ApiControllerBase
     // ── Movimientos ──────────────────────────────────────────────────────────
 
     [HttpGet("movimientos")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetMovimientos(
         [FromQuery] int? itemId = null,
         [FromQuery] int? tipoMovId = null,
@@ -128,6 +131,7 @@ public class InventarioController : ApiControllerBase
     }
 
     [HttpGet("movimientos/tipos")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetTiposMovimiento([FromQuery] bool soloManuales = true)
         => Respond(await _inventarioService.GetTiposMovimientoAsync(soloManuales));
 
@@ -154,6 +158,7 @@ public class InventarioController : ApiControllerBase
     // ── Equipo-Unidades ──────────────────────────────────────────────────────
 
     [HttpGet("equipo-unidades")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetEquipoUnidades([FromQuery] int? unidadId = null)
         => Respond(await _inventarioService.GetEquipoUnidadesAsync(unidadId));
 
@@ -180,12 +185,14 @@ public class InventarioController : ApiControllerBase
     // ── Resumen ──────────────────────────────────────────────────────────────
 
     [HttpGet("resumen")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetResumen()
         => Respond(await _inventarioService.GetResumenAsync());
 
     // ── Servicio-Insumos ─────────────────────────────────────────────────────
 
     [HttpGet("servicio-insumos")]
+    [HttpRequirePermission("inventario.ver")]
     public async Task<IActionResult> GetServicioInsumos([FromQuery] int? servicioId = null)
         => Respond(await _inventarioService.GetInsumosUtilizadosAsync(servicioId));
 

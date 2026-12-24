@@ -19,6 +19,7 @@ public class DonacionLibroController : ApiControllerBase
     }
 
     [HttpGet("{anio:int}/{mes:int}")]
+    [HttpRequirePermission("donaciones.ver")]
     public async Task<IActionResult> GetLibro(int anio, int mes)
         => Respond(await _libroService.GetLibroAsync(anio, mes));
 

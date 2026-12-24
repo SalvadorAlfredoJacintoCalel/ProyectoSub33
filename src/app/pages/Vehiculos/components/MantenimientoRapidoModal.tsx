@@ -87,9 +87,13 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const next: Record<string, string> = {};
+    const costoTrim = costo.trim();
+    const costoNum = Number(costoTrim);
     if (!vehiculo) next.general = "No se pudo determinar la unidad.";
     if (!fecha || fecha > hoy) next.fecha = "Indica una fecha válida (no futura).";
     if (!descripcion.trim()) next.descripcion = "La descripción es obligatoria.";
+    if (costoTrim === "") next.costo = "El costo es obligatorio.";
+    else if (!Number.isFinite(costoNum) || costoNum < 0) next.costo = "Indica un costo válido (0 o mayor).";
     if (diasAtraso > 0 && !motivoTardanza.trim()) next.motivoTardanza = "Especifica el motivo de la tardanza.";
     setErrors(next);
     if (Object.keys(next).length > 0) {
@@ -106,7 +110,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
         fechaRetorno: fecha,
         kilometraje: mantenimiento?.kilometraje ?? vehiculo?.kilometraje ?? null,
         descripcion: descripcion.trim(),
-        costo: Number(costo) || 0,
+        costo: costoNum,
         estado: "Finalizado",
         tipoAceite: null,
         kilometrajeProximoServicio: null,
@@ -245,6 +249,31 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
                 </p>
               )}
               {errors.fecha && <p className="mt-1 text-xs" style={{ color: "#b3261e" }}>{errors.fecha}</p>}
+            </div>
+
+            <div className="min-w-0">
+              <label className="mb-1 block text-xs font-semibold" style={{ color: "#5d6676" }}>
+                Costo (Q) <span style={{ color: "#b3261e" }}>*</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={costo}
+                onChange={(e) => {
+                  setCosto(e.target.value);
+                  setErrors((p) => ({ ...p, costo: "" }));
+                }}
+                aria-invalid={errors.costo ? true : undefined}
+                placeholder="0.00"
+                className={`${campoBase} ${campoEditable}`}
+                style={{ borderColor: bordeEditable(errors.costo) }}
+              />
+              <p className="mt-1 text-xs" style={{ color: "#5d6676" }}>
+                Ingresa 0 si el mantenimiento no tuvo costo.
+              </p>
+              {errors.costo && <p className="mt-1 text-xs" style={{ color: "#b3261e" }}>{errors.costo}</p>}
             </div>
 
             {diasAtraso > 0 && (

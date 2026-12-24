@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/hooks/useDataChanged";
-import { Pencil, Printer, Trash2, Truck, Wrench, RotateCcw } from "lucide-react";
+import { CheckCircle2, Pencil, Printer, Trash2, Truck, Wrench, RotateCcw } from "lucide-react";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
@@ -10,6 +10,8 @@ import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { formatFechaCorta, formatMoneda } from "@/app/pages/Inventario/components/format";
 import { usePermisos } from "@/hooks/usePermisos";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
+import { DetalleMantenimientoRapidoModal } from "./DetalleMantenimientoRapidoModal";
+import { esTipoMantenimientoRapido } from "./vehiculoHelpers";
 import type { Vehiculo, VehiculoMantenimiento } from "@/types/vehiculos";
 
 interface Props {
@@ -20,6 +22,7 @@ interface Props {
   onEditar?: (vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) => void;
   onEliminar: (vehiculoId: number, mantenimiento: VehiculoMantenimiento) => Promise<void>;
   onReactivar?: (mantenimiento: VehiculoMantenimiento) => Promise<void>;
+  onFinalizar?: (vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) => Promise<void>;
 }
 
 function CampoDetalle({ label, value }: { label: string; value: string }) {
@@ -58,6 +61,7 @@ export function MantenimientoTab({
   onEditar,
   onEliminar,
   onReactivar,
+  onFinalizar,
 }: Props) {
   const { alert, toast } = useAlert();
   const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
@@ -65,6 +69,8 @@ export function MantenimientoTab({
   const [mantenimientos, setMantenimientos] = useState<VehiculoMantenimiento[]>([]);
   const [loading, setLoading] = useState(false);
   const [detalle, setDetalle] = useState<VehiculoMantenimiento | null>(null);
+  const [detalleRapido, setDetalleRapido] = useState<VehiculoMantenimiento | null>(null);
+  const [finalizando, setFinalizando] = useState(false);
   const [mostrarEliminados, setMostrarEliminados] = useState(false);
 
   const vehiculo = vehiculos.find((v) => String(v.vehiculoId) === vehiculoId) ?? null;
@@ -109,6 +115,7 @@ export function MantenimientoTab({
     try {
       await onEliminar(vehiculo.vehiculoId, m);
       setDetalle(null);
+      setDetalleRapido(null);
       await recargarLista();
       await onChanged();
       toast.success("Mantenimiento eliminado");
@@ -122,11 +129,33 @@ export function MantenimientoTab({
     try {
       await onReactivar(m);
       setDetalle(null);
+      setDetalleRapido(null);
       await recargarLista();
       await onChanged();
       toast.success("Mantenimiento reactivado");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo reactivar el mantenimiento");
+    }
+  }
+
+  async function finalizar(m: VehiculoMantenimiento) {
+    if (!vehiculo || !onFinalizar) return;
+    const ok = await alert.confirm(
+      "Finalizar mantenimiento",
+      "La unidad quedará liberada del estado Mantenimiento y disponible para cambiar su estado operativo.",
+    );
+    if (!ok) return;
+    setFinalizando(true);
+    try {
+      await onFinalizar(vehiculo, m);
+      setDetalle(null);
+      setDetalleRapido(null);
+      await recargarLista();
+      toast.success("Mantenimiento finalizado y unidad liberada");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo finalizar el mantenimiento");
+    } finally {
+      setFinalizando(false);
     }
   }
 
@@ -246,7 +275,15 @@ export function MantenimientoTab({
         pageSize={10}
         pageSizeOptions={[5, 10, 20, 50]}
         zebra
-        onRowClick={(m) => setDetalle(m)}
+        onRowClick={(m) => {
+          if (esTipoMantenimientoRapido(m.tipo)) {
+            setDetalle(null);
+            setDetalleRapido(m);
+            return;
+          }
+          setDetalleRapido(null);
+          setDetalle(m);
+        }}
         emptyIcon={vehiculoId ? Wrench : Truck}
         emptyTitle={vehiculoId ? "Sin mantenimientos" : "Selecciona un vehículo"}
         emptyDescription={
@@ -273,6 +310,11 @@ export function MantenimientoTab({
             <Button variant="outline" onClick={() => { if (vehiculo && detalle) onImprimir(vehiculo, detalle); }}>
               <Printer size={15} /> Imprimir
             </Button>
+            {detalle.estado === "En proceso" && onFinalizar && (
+              <Button variant="brand" loading={finalizando} onClick={() => void finalizar(detalle)}>
+                <CheckCircle2 size={15} /> Finalizar
+              </Button>
+            )}
             {isAdmin && onEditar && vehiculo && detalle && (
               <Button variant="brand-outline" onClick={() => onEditar(vehiculo, detalle)}>
                 <Pencil size={15} /> Editar
@@ -315,6 +357,41 @@ export function MantenimientoTab({
           </div>
         )}
       </Drawer>
+
+      <DetalleMantenimientoRapidoModal
+        open={detalleRapido !== null}
+        vehiculo={vehiculo}
+        mantenimiento={detalleRapido}
+        onClose={() => setDetalleRapido(null)}
+        onImprimir={
+          vehiculo && detalleRapido
+            ? () => {
+                onImprimir(vehiculo, detalleRapido);
+                setDetalleRapido(null);
+              }
+            : undefined
+        }
+        onFinalizar={
+          vehiculo && detalleRapido && onFinalizar
+            ? () => void finalizar(detalleRapido)
+            : undefined
+        }
+        finalizando={finalizando}
+        onEditar={
+          isAdmin && onEditar && vehiculo && detalleRapido
+            ? () => {
+                const target = detalleRapido;
+                setDetalleRapido(null);
+                onEditar(vehiculo, target);
+              }
+            : undefined
+        }
+        onEliminar={
+          detalleRapido && permisosVehiculos.mantenimientos
+            ? () => void eliminar(detalleRapido)
+            : undefined
+        }
+      />
     </div>
   );
 }

@@ -89,6 +89,11 @@ public class RolService : IRolService
                     return ServiceResult<RolResponseDto>.BadRequest("El nombre del rol es requerido.");
                 }
 
+                if (EsRolBase(rol.Nombre) && !EsRolBase(nombre))
+                {
+                    return ServiceResult<RolResponseDto>.Conflict("No se puede renombrar el rol base del sistema.");
+                }
+
                 var existe = await _context.Roles
                     .AnyAsync(r => r.Nombre.ToLower() == nombre.ToLower() && r.RolId != id, ct);
                 if (existe)
@@ -125,6 +130,11 @@ public class RolService : IRolService
                 return ServiceResult.NotFound("El rol no existe.");
             }
 
+            if (EsRolBase(rol.Nombre))
+            {
+                return ServiceResult.Conflict("No se puede eliminar el rol base del sistema.");
+            }
+
             _context.Roles.Remove(rol);
             await _context.SaveChangesAsync(ct);
 
@@ -148,4 +158,8 @@ public class RolService : IRolService
         Nombre = rol.Nombre,
         Descripcion = rol.Descripcion
     };
+
+    private static bool EsRolBase(string? nombre) =>
+        string.Equals(nombre, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(nombre, "Administrador", StringComparison.OrdinalIgnoreCase);
 }

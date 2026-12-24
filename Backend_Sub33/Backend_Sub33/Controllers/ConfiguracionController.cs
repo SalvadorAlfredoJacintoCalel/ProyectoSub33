@@ -37,7 +37,6 @@ namespace Backend_Sub33.Controllers
             ["unidades"] = new("cat_unidades", "unidad_id", "codigo_unidad", false),
             ["tipos-unidad"] = new("cat_tipos_unidad", "tipo_unidad_id", "nombre", true),
             ["roles-servicio"] = new("cat_roles_servicio", "rol_servicio_id", "nombre", true),
-            ["roles"] = new("roles", "rol_id", "nombre", true),
             ["tipos-mantenimiento"] = new("cat_tipos_mantenimiento", "tipo_mantenimiento_id", "nombre", true),
             ["categorias-inventario"] = new("cat_categorias_inventario", "categoria_inv_id", "nombre", true),
             ["proveedores"] = new("cat_proveedores", "proveedor_id", "nombre_empresa", false),
@@ -544,6 +543,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPost("catalogos/{tipo}")]
         public async Task<IActionResult> CrearCatalogo(string tipo, [FromBody] CatalogoUpsertDto? dto)
         {
@@ -593,6 +593,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpPut("catalogos/{tipo}/{id:int}")]
         public async Task<IActionResult> ActualizarCatalogo(string tipo, int id, [FromBody] CatalogoUpsertDto? dto)
         {
@@ -646,6 +647,7 @@ namespace Backend_Sub33.Controllers
             }
         }
 
+        [HttpRequireRole("Admin")]
         [HttpDelete("catalogos/{tipo}/{id:int}")]
         public async Task<IActionResult> EliminarCatalogo(string tipo, int id)
         {

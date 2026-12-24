@@ -153,6 +153,14 @@ export const vehiculosService = {
     return res.data;
   },
 
+  finalizarMantenimiento: async (id: number): Promise<Vehiculo> => {
+    const res = await apiClient.post<ApiEnvelope<Vehiculo>>(
+      `${API_BASE}/mantenimientos/${id}/finalizar`,
+      {},
+    );
+    return res.data;
+  },
+
   deleteMantenimiento: async (id: number): Promise<void> => {
     await apiClient.delete<ApiEnvelope<unknown>>(`${API_BASE}/mantenimientos/${id}`);
   },

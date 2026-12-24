@@ -19,6 +19,7 @@ public class VehiculosController : ApiControllerBase
     }
 
     [HttpGet]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetVehiculos(
         [FromQuery] string? busqueda = null,
         [FromQuery] int? tipoId = null,
@@ -43,10 +44,12 @@ public class VehiculosController : ApiControllerBase
     }
 
     [HttpGet("resumen")]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetResumen()
         => Respond(await _vehiculoService.GetResumenAsync());
 
     [HttpGet("alertas")]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetAlertas()
     {
         try
@@ -62,6 +65,7 @@ public class VehiculosController : ApiControllerBase
     }
 
     [HttpGet("{id:int}")]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetVehiculo(int id)
         => Respond(await _vehiculoService.GetByIdAsync(id));
 
@@ -109,7 +113,6 @@ public class VehiculosController : ApiControllerBase
             ? BadRequest("El cuerpo de la solicitud es requerido.")
             : Respond(await _vehiculoService.ChangeEstadoAsync(id, dto.Estado), "Estado actualizado correctamente.");
 
-    [HttpRequirePermission("vehiculos.estado-operativo")]
     [HttpPatch("{id:int}/estado-operativo")]
     public async Task<IActionResult> ChangeEstadoOperativo(int id, [FromBody] VehiculoEstadoOperativoDto? dto)
         => dto is null
@@ -125,15 +128,18 @@ public class VehiculosController : ApiControllerBase
 
     // ── Mantenimientos ───────────────────────────────────────────────────────
     [HttpGet("{id:int}/mantenimientos")]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetMantenimientos(int id, [FromQuery] bool incluirEliminados = false)
         => Respond(await _vehiculoService.GetMantenimientosAsync(id, incluirEliminados));
 
     [Authorize]
     [HttpGet("asignaciones-mantenimiento")]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetAsignaciones()
         => Respond(await _vehiculoService.GetAsignacionesAsync());
 
     [HttpGet("asignaciones-mantenimiento/{id:int}")]
+    [HttpRequirePermission("vehiculos.ver")]
     public async Task<IActionResult> GetAsignacion(int id)
         => Respond(await _vehiculoService.GetAsignacionAsync(id));
 
@@ -211,6 +217,12 @@ public class VehiculosController : ApiControllerBase
             await _vehiculoService.UpdateMantenimientoAsync(id, dto),
             "Mantenimiento actualizado correctamente.");
     }
+
+    [HttpPost("mantenimientos/{id:int}/finalizar")]
+    public async Task<IActionResult> FinalizarMantenimiento(int id)
+        => Respond(
+            await _vehiculoService.FinalizarMantenimientoAsync(id),
+            "Mantenimiento finalizado y unidad liberada correctamente.");
 
     [HttpRequirePermission("vehiculos.mantenimientos.eliminar")]
     [HttpRequireRole("Administrador")]

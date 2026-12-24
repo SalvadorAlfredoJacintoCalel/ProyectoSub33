@@ -43,6 +43,65 @@ const TIPO_LABEL: Record<TipoTransaccion, string> = {
   DONACION: "Adquisición",
 };
 
+const ORIGEN_LABEL: Record<string, string> = {
+  MANTENIMIENTO: "Mantenimiento",
+  DONACION: "Donación",
+  DONACIONES: "Donación",
+  COMPRA: "Compra",
+  COMPRAS: "Compra",
+  SERVICIO: "Servicio",
+  SERVICIOS: "Servicio",
+  CUPON: "Cupón",
+  CUPONES: "Cupón",
+  EMERGENCIA: "Emergencia",
+  EMERGENCIAS: "Emergencia",
+  INVENTARIO: "Inventario",
+  VEHICULO: "Vehículo",
+  VEHICULOS: "Vehículo",
+  MANUAL: "Manual",
+};
+
+function normalizarOrigen(valor?: string | null): string {
+  return (valor ?? "").trim().toUpperCase();
+}
+
+function origenLegible(t: Pick<Transaccion, "moduloOrigen">): string {
+  const modulo = normalizarOrigen(t.moduloOrigen);
+  if (!modulo) return "Manual";
+  return ORIGEN_LABEL[modulo] ?? (t.moduloOrigen ?? "").trim();
+}
+
+function esOrigenAutomatico(t: Pick<Transaccion, "moduloOrigen">): boolean {
+  const modulo = normalizarOrigen(t.moduloOrigen);
+  return Boolean(modulo) && modulo !== "MANUAL";
+}
+
+function contextoMantenimiento(descripcion?: string | null): string {
+  const texto = (descripcion ?? "").trim();
+  if (!texto || /^mantenimiento(?:\s+r[aá]pido)?$/i.test(texto)) return "";
+  const limpio = texto.replace(/^mantenimiento(?:\s+r[aá]pido)?\s*[-–—:]\s*/i, "").trim();
+  const contexto = limpio || texto;
+  const numero = /^(\d+)(\s*[·|-].*)?$/.exec(contexto);
+  if (numero) return `Unidad ${numero[1]}${numero[2] ?? ""}`;
+  return contexto;
+}
+
+function referenciaLegible(t: Transaccion, valor?: string | null): string {
+  const id = (valor ?? t.referencia ?? t.referenciaOrigen ?? "").trim();
+  if (!id) return "—";
+  if (!esOrigenAutomatico(t) || !/^\d+$/.test(id)) return id;
+  const etiqueta = ORIGEN_LABEL[normalizarOrigen(t.moduloOrigen)] ?? normalizarOrigen(t.moduloOrigen);
+  if (normalizarOrigen(t.moduloOrigen) === "MANTENIMIENTO") {
+    const contexto = contextoMantenimiento(t.descripcion);
+    return `${etiqueta} #${id}${contexto ? ` · ${contexto}` : ""}`;
+  }
+  return `${etiqueta} #${id}`;
+}
+
+function referenciaOrigenLegible(t: Transaccion): string {
+  return referenciaLegible(t, t.referenciaOrigen);
+}
+
 const FILTROS_INICIALES: FinanzasFiltrosState = {
   tipo: "",
   fechaDesde: "",
@@ -89,9 +148,9 @@ export function FinanzasPage() {
             { label: "Descripción", value: detailTarget.descripcion },
             { label: "Monto", value: `${detailTarget.tipo === "GASTO" ? "-" : "+"}${fmt(detailTarget.monto)}` },
             { label: "Responsable", value: detailTarget.responsableNombre || "—" },
-            { label: "No. de comprobante / servicio", value: detailTarget.referencia || "—" },
-            { label: "Origen", value: detailTarget.moduloOrigen || "Manual" },
-            { label: "Referencia de origen", value: detailTarget.referenciaOrigen || "—" },
+            { label: "No. de comprobante / servicio", value: referenciaLegible(detailTarget) },
+            { label: "Origen", value: origenLegible(detailTarget) },
+            { label: "Referencia de origen", value: referenciaOrigenLegible(detailTarget) },
             { label: "Creado", value: detailTarget.createdAt ? formatDate(detailTarget.createdAt) : "—" },
           ]
         : [],
@@ -125,8 +184,8 @@ export function FinanzasPage() {
         t.descripcion,
         `${t.tipo === "GASTO" ? "-" : "+"}${fmt(t.monto)}`,
         t.responsableNombre || "—",
-        t.referencia || "—",
-        t.moduloOrigen || "Manual",
+        referenciaLegible(t),
+        origenLegible(t),
       ]),
   });
 
@@ -336,12 +395,26 @@ export function FinanzasPage() {
     {
       key: "referencia",
       header: "No. de comprobante / servicio",
-      cell: (r) => <span style={{ color: "var(--text-2)" }}>{r.referencia || "—"}</span>,
+      cell: (r) => (
+        <span
+          style={{ color: "var(--text-2)" }}
+          title={r.referencia ? `ID de referencia interno: ${r.referencia}` : undefined}
+        >
+          {referenciaLegible(r)}
+        </span>
+      ),
     },
     {
       key: "moduloOrigen",
       header: "Origen",
-      cell: (r) => <span style={{ color: "var(--text-2)" }}>{r.moduloOrigen || "Manual"}</span>,
+      cell: (r) => (
+        <span
+          style={{ color: "var(--text-2)" }}
+          title={r.moduloOrigen ? `Origen interno: ${r.moduloOrigen}` : undefined}
+        >
+          {origenLegible(r)}
+        </span>
+      ),
     },
   ];
 
@@ -414,8 +487,9 @@ export function FinanzasPage() {
         open={detailTarget !== null}
         onClose={() => setDetailTarget(null)}
         side="right"
-        size="md"
+        size="lg"
         title="Detalle de Transacción"
+        titleClassName="whitespace-normal break-words leading-snug"
         icon={<Receipt size={18} />}
         statusBadge={
           detailTarget ? (
@@ -470,16 +544,21 @@ export function FinanzasPage() {
               { label: "Descripción", value: detailTarget.descripcion, span: true },
               { label: "Monto", value: `${detailTarget.tipo === "GASTO" ? "-" : "+"}${fmt(detailTarget.monto)}` },
               { label: "Responsable", value: detailTarget.responsableNombre || "—" },
-              { label: "No. de comprobante / servicio", value: detailTarget.referencia || "—" },
-              { label: "Origen", value: detailTarget.moduloOrigen || "Manual" },
-              { label: "Referencia de origen", value: detailTarget.referenciaOrigen || "—" },
+              { label: "No. de comprobante / servicio", value: referenciaLegible(detailTarget), title: detailTarget.referencia ? `ID de referencia interno: ${detailTarget.referencia}` : undefined },
+              { label: "Origen", value: origenLegible(detailTarget), title: detailTarget.moduloOrigen ? `Origen interno: ${detailTarget.moduloOrigen}` : undefined },
+              { label: "Referencia de origen", value: referenciaOrigenLegible(detailTarget), title: detailTarget.referenciaOrigen ? `ID de referencia de origen: ${detailTarget.referenciaOrigen}` : undefined },
               { label: "Creado", value: detailTarget.createdAt ? formatDate(detailTarget.createdAt) : "—" },
             ].map((f) => (
               <div key={f.label} className={f.span ? "sm:col-span-2" : ""} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-3)" }}>
                   {f.label}
                 </span>
-                <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-1)", wordBreak: "break-word" }}>{f.value}</span>
+                <span
+                  title={f.title}
+                  style={{ fontSize: 14, fontWeight: 500, color: "var(--text-1)", wordBreak: "break-word" }}
+                >
+                  {f.value}
+                </span>
               </div>
             ))}
           </div>

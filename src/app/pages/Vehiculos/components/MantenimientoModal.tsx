@@ -7,6 +7,7 @@ import { DraftBanner } from "@/app/components/ui/DraftBanner";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { useSubmitLock } from "@/hooks/useSubmitLock";
 import { getErrorMessage } from "@/services/errors/errorMessage";
+import { focusFirstInvalidFieldSoon } from "@/app/components/ui/fieldError";
 import { readDraftValue } from "@/services/drafts/draftRegistry";
 import { useAuth } from "@/context/AuthContext";
 import { useAlert } from "@/app/components/ui/AlertSystem";
@@ -137,6 +138,15 @@ function fromMantenimiento(m: VehiculoMantenimiento): FormState {
 const nil = (value: string) => value.trim() || null;
 const normalizarNombre = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
+function esTipoRapido(valor?: string | null): boolean {
+  return (valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .includes("rapido");
+}
+
 function parseHorario(value?: string | null): [string, string] {
   if (!value) return ["", ""];
   const partes = value.split(/[-–—]/).map((p) => p.trim()).filter(Boolean);
@@ -184,6 +194,7 @@ export function MantenimientoModal({
 }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [tiposMantenimiento, setTiposMantenimiento] = useState<CatalogoItem[]>([]);
   const [vehiculoIdSel, setVehiculoIdSel] = useState<number | null>(null);
@@ -225,7 +236,7 @@ export function MantenimientoModal({
   useEffect(() => {
     if (!open) return;
     getCatalogo("tipos-mantenimiento")
-      .then((lista) => setTiposMantenimiento(lista))
+      .then((lista) => setTiposMantenimiento(lista.filter((t) => !esTipoRapido(t.nombre))))
       .catch(() => undefined);
   }, [open]);
 
@@ -247,6 +258,7 @@ export function MantenimientoModal({
     }
     setVehiculoIdSel(vehiculo?.vehiculoId ?? null);
     setError(null);
+    setFieldErrors({});
     finalizeRef.current = false;
     unidadKmRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,6 +275,14 @@ export function MantenimientoModal({
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+
+  const clearFieldError = (key: string) =>
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
 
   async function resolverTallerId(): Promise<number | null> {
     const nombre = form.tallerNombre.trim().replace(/\s+/g, " ");
@@ -301,7 +321,7 @@ export function MantenimientoModal({
     return vehiculo && vehiculo.vehiculoId === vehiculoIdSel ? vehiculo : null;
   }, [puedeElegirUnidad, vehiculo, vehiculos, vehiculoIdSel]);
 
-  const esRapido = form.tipo.trim().toLowerCase() === "mantenimiento rápido";
+  const esRapido = esTipoRapido(form.tipo);
 
   // Prellena el kilometraje actual con el odómetro de la unidad seleccionada al
   // crear la hoja y cada vez que el administrador cambia de unidad. Queda editable.
@@ -317,28 +337,17 @@ export function MantenimientoModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.fechaIngreso) {
-      showError("La fecha de registro es obligatoria.");
-      return;
-    }
-    if (puedeElegirUnidad && !vehiculoActual) {
-      showError("Selecciona la unidad a la que se le registrará el mantenimiento.");
-      return;
-    }
-    if (!esRapido && !form.tipoAceite.trim()) {
-      showError("El tipo de aceite es obligatorio.");
-      return;
-    }
-    if (!form.kilometraje.trim()) {
-      showError("El kilometraje actual es obligatorio.");
-      return;
-    }
-    if (!esRapido && !form.kilometrajeProximoServicio.trim()) {
-      showError("El kilometraje próximo de servicio es obligatorio.");
-      return;
-    }
-    if (esRapido && !form.descripcion.trim()) {
-      showError("El detalle del trabajo realizado es obligatorio.");
+    const fe: Record<string, string> = {};
+    if (!form.fechaIngreso) fe.fechaIngreso = "La fecha de registro es obligatoria.";
+    if (puedeElegirUnidad && !vehiculoActual) fe.vehiculo = "Selecciona la unidad a la que se le registrará el mantenimiento.";
+    if (!esRapido && !form.tipoAceite.trim()) fe.tipoAceite = "El tipo de aceite es obligatorio.";
+    if (!form.kilometraje.trim()) fe.kilometraje = "El kilometraje actual es obligatorio.";
+    if (!esRapido && !form.kilometrajeProximoServicio.trim()) fe.kilometrajeProximoServicio = "El kilometraje próximo de servicio es obligatorio.";
+    if (esRapido && !form.descripcion.trim()) fe.descripcion = "El detalle del trabajo realizado es obligatorio.";
+    setFieldErrors(fe);
+    if (Object.keys(fe).length > 0) {
+      setError("Completa los campos obligatorios marcados.");
+      focusFirstInvalidFieldSoon();
       return;
     }
     setError(null);
@@ -512,15 +521,19 @@ export function MantenimientoModal({
                   </label>
                   <select
                     value={vehiculoIdSel ?? ""}
-                    onChange={(e) => setVehiculoIdSel(e.target.value ? Number(e.target.value) : null)}
+                    onChange={(e) => { setVehiculoIdSel(e.target.value ? Number(e.target.value) : null); clearFieldError("vehiculo"); }}
+                    aria-invalid={fieldErrors.vehiculo ? true : undefined}
                     className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
-                    style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+                    style={{ background: "var(--bg-input)", color: "var(--text-1)", border: fieldErrors.vehiculo ? "1px solid var(--brand-600)" : "1px solid var(--border)" }}
                   >
                     <option value="">Seleccionar unidad...</option>
                     {opcionesVehiculo.map((v) => (
                       <option key={v.vehiculoId} value={v.vehiculoId}>{formatUnidad(v)}</option>
                     ))}
                   </select>
+                  {fieldErrors.vehiculo && (
+                    <p className="mt-1 text-xs font-medium animate-slide-up" style={{ color: "var(--brand-600)" }}>{fieldErrors.vehiculo}</p>
+                  )}
                 </>
               ) : (
                 <Input label="Unidad / vehículo" value={unidad} disabled readOnly />
@@ -530,7 +543,7 @@ export function MantenimientoModal({
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Fecha de registro <span style={{ color: "var(--brand-600)" }}>*</span>
               </label>
-              <DateFilterInput value={form.fechaIngreso} onChange={(v) => set("fechaIngreso", v)} required className="w-full" />
+              <DateFilterInput value={form.fechaIngreso} onChange={(v) => { set("fechaIngreso", v); clearFieldError("fechaIngreso"); }} required error={fieldErrors.fechaIngreso ?? null} className="w-full" />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
@@ -549,11 +562,8 @@ export function MantenimientoModal({
                 style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
               >
                 <option value="">Seleccionar tipo...</option>
-                {!tiposMantenimiento.some((t) => t.nombre === form.tipo) && form.tipo && (
+                {!tiposMantenimiento.some((t) => t.nombre === form.tipo) && form.tipo && !esTipoRapido(form.tipo) && (
                   <option value={form.tipo}>{form.tipo}</option>
-                )}
-                {!tiposMantenimiento.some((t) => t.nombre.toLowerCase() === "mantenimiento rápido") && (
-                  <option value="Mantenimiento rápido">Mantenimiento rápido</option>
                 )}
                 {tiposMantenimiento.map((t) => (
                   <option key={t.id} value={t.nombre}>{t.nombre}</option>
@@ -573,7 +583,7 @@ export function MantenimientoModal({
               <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                 Kilometraje actual <span style={{ color: "var(--brand-600)" }}>*</span>
               </label>
-              <Input type="number" value={form.kilometraje} onChange={(e) => set("kilometraje", e.target.value)} />
+              <Input type="number" value={form.kilometraje} error={fieldErrors.kilometraje} onChange={(e) => { set("kilometraje", e.target.value); clearFieldError("kilometraje"); }} />
             </div>
             <Input
               label="Costo (Q)"
@@ -587,7 +597,7 @@ export function MantenimientoModal({
                 <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                   Kilometraje próximo servicio <span style={{ color: "var(--brand-600)" }}>*</span>
                 </label>
-                <Input type="number" value={form.kilometrajeProximoServicio} onChange={(e) => set("kilometrajeProximoServicio", e.target.value)} />
+                <Input type="number" value={form.kilometrajeProximoServicio} error={fieldErrors.kilometrajeProximoServicio} onChange={(e) => { set("kilometrajeProximoServicio", e.target.value); clearFieldError("kilometrajeProximoServicio"); }} />
               </div>
             )}
             {!esRapido && (
@@ -603,7 +613,7 @@ export function MantenimientoModal({
                 <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-2)" }}>
                   Tipo de aceite <span style={{ color: "var(--brand-600)" }}>*</span>
                 </label>
-                <Input value={form.tipoAceite} onChange={(e) => set("tipoAceite", e.target.value)} placeholder="Ej. 15W-40" />
+                <Input value={form.tipoAceite} error={fieldErrors.tipoAceite} onChange={(e) => { set("tipoAceite", e.target.value); clearFieldError("tipoAceite"); }} placeholder="Ej. 15W-40" />
               </div>
             )}
             <div className="flex items-center gap-2 rounded-lg border px-3 py-2 sm:col-span-2 lg:col-span-4" style={{ borderColor: "var(--border)", background: "var(--bg-subtle)" }}>
@@ -761,9 +771,10 @@ export function MantenimientoModal({
             <TextAreaField
               label="Detalle del trabajo realizado *"
               value={form.descripcion}
-              onChange={(v) => set("descripcion", v)}
+              onChange={(v) => { set("descripcion", v); clearFieldError("descripcion"); }}
               placeholder="Ej. Cambio de llanta delantera derecha"
               rows={4}
+              error={fieldErrors.descripcion}
             />
           </Section>
         ) : (
@@ -891,12 +902,14 @@ function TextAreaField({
   onChange,
   placeholder,
   rows = 2,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   rows?: number;
+  error?: string;
 }) {
   const id = useId();
   return (
@@ -910,13 +923,17 @@ function TextAreaField({
         onChange={(e) => onChange(e.target.value)}
         rows={rows}
         placeholder={placeholder}
-        className="w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium"
+        aria-invalid={error ? true : undefined}
+        className={`w-full rounded-lg px-3 py-2 text-sm outline-none focus-ring-premium${error ? " field-error-shake" : ""}`}
         style={{
           background: "var(--bg-input)",
           color: "var(--text-1)",
-          border: "1px solid var(--border)",
+          border: error ? "1px solid var(--brand-600)" : "1px solid var(--border)",
         }}
       />
+      {error && (
+        <p className="mt-1 text-xs font-medium animate-slide-up" style={{ color: "var(--brand-600)" }}>{error}</p>
+      )}
     </div>
   );
 }

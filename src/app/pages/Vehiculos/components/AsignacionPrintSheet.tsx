@@ -3,6 +3,7 @@ import type { AsignacionMantenimiento } from "@/types/vehiculos";
 import logoIzquierdo from "@/imports/image-1.png";
 import logoDerecho from "@/imports/image-2.png";
 import { buildPageCss, type PrintOrientation, type PrintSize } from "@/app/components/print/printFormat";
+import { esTipoMantenimientoRapido } from "./vehiculoHelpers";
 
 interface Props {
   asignacion: AsignacionMantenimiento;
@@ -89,6 +90,11 @@ export function AsignacionPrintSheet({
 }: Props) {
   const realizado = asignacion.estado === "Realizado";
   const noRealizado = asignacion.estado === "No lo realizó";
+  const esRapido = esTipoMantenimientoRapido(
+    asignacion.tipoServicio,
+    asignacion.mantenimientoTipo,
+    asignacion.mantenimientoEstado,
+  );
 
   return (
     <>
@@ -153,6 +159,27 @@ export function AsignacionPrintSheet({
         </Bloque>
 
         {realizado ? (
+          esRapido ? (
+            <Bloque titulo="2. Registro rápido realizado">
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <tbody>
+                  <Par label="Fecha" value={fecha(asignacion.mantenimientoFechaIngreso)} />
+                  {asignacion.mantenimientoKilometraje != null && (
+                    <Par
+                      label="Kilometraje"
+                      value={`${asignacion.mantenimientoKilometraje.toLocaleString("es-GT")} km`}
+                    />
+                  )}
+                  <Par label="Costo" value={moneda(asignacion.mantenimientoCosto)} />
+                  <Par label="Descripción" value={texto(asignacion.mantenimientoDescripcion)} />
+                  <Par
+                    label="Piloto que registró"
+                    value={texto(asignacion.mantenimientoPilotoVoluntario || asignacion.mantenimientoPilotoPermanente)}
+                  />
+                </tbody>
+              </table>
+            </Bloque>
+          ) : (
           <Bloque titulo="2. Registro de mantenimiento realizado">
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <tbody>
@@ -177,6 +204,7 @@ export function AsignacionPrintSheet({
               </tbody>
             </table>
           </Bloque>
+          )
         ) : (
           <Bloque titulo="2. Estado de la tarea">
             <div style={{ ...celda, minHeight: "40px", border: "2px solid #a6000c" }}>

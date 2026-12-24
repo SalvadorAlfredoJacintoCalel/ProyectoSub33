@@ -962,7 +962,14 @@ function AppContent() {
                               <p style={{ color: C.textSecond }}><span className="font-bold">Estado:</span> {tarea.estado}</p>
                             </div>
                             {tarea.observaciones && <p className="text-[12px]" style={{ color: C.textSecond }}>{tarea.observaciones}</p>}
-                            {(esAsignacionMantenimientoPropia(tarea) || esAdministrador) && puedeVerModulo("vehiculos") ? (
+                            {tarea.estado === "Realizado" ? (
+                              <span
+                                className="self-start px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide"
+                                style={{ background: "#dcfce7", color: "#166534" }}
+                              >
+                                Mantenimiento registrado
+                              </span>
+                            ) : (esAsignacionMantenimientoPropia(tarea) || esAdministrador) && puedeVerModulo("vehiculos") ? (
                               <button
                                 type="button"
                                 onClick={() => {

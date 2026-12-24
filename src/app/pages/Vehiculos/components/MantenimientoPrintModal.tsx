@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { injectPrintPageRule } from "@/app/components/print/printFormat";
-import type { Vehiculo, VehiculoMantenimiento } from "@/types/vehiculos";
+import type { AsignacionMantenimiento, Vehiculo, VehiculoMantenimiento } from "@/types/vehiculos";
 import { MantenimientoPrintSheet } from "./MantenimientoPrintSheet";
 
 interface Props {
@@ -9,9 +9,10 @@ interface Props {
   onClose: () => void;
   vehiculo: Vehiculo | null;
   mantenimiento: VehiculoMantenimiento | null;
+  asignacion?: AsignacionMantenimiento | null;
 }
 
-export function MantenimientoPrintModal({ open, onClose, vehiculo, mantenimiento }: Props) {
+export function MantenimientoPrintModal({ open, onClose, vehiculo, mantenimiento, asignacion = null }: Props) {
   const listo = Boolean(vehiculo && mantenimiento);
 
   useEffect(() => {
@@ -31,6 +32,7 @@ export function MantenimientoPrintModal({ open, onClose, vehiculo, mantenimiento
       <MantenimientoPrintSheet
         vehiculo={vehiculo as Vehiculo}
         mantenimiento={mantenimiento as VehiculoMantenimiento}
+        asignacion={asignacion}
         size="letter"
         orientation="portrait"
       />

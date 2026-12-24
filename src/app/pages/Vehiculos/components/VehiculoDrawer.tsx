@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Ban, Info, Pencil, Plus, Printer, RotateCcw, Ticket, Wrench } from "lucide-react";
+import { Ban, CheckCircle2, Info, Pencil, Plus, Printer, RotateCcw, Ticket, Wrench } from "lucide-react";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { Drawer } from "@/app/components/ui/drawer";
@@ -29,6 +29,7 @@ interface Props {
   onAddMantenimiento: (v: Vehiculo) => void;
   onAsignarMantenimiento?: (v: Vehiculo) => void;
   onEditMantenimiento?: (m: VehiculoMantenimiento) => void;
+  onFinalizarMantenimiento?: (v: Vehiculo, m: VehiculoMantenimiento) => void | Promise<void>;
   onSolicitarEdicion?: (v: Vehiculo) => void;
 }
 
@@ -42,6 +43,7 @@ export function VehiculoDrawer({
   onAddMantenimiento,
   onAsignarMantenimiento,
   onEditMantenimiento,
+  onFinalizarMantenimiento,
   onSolicitarEdicion,
 }: Props) {
   const { vehiculos: permisosVehiculos, isAdmin } = usePermisos();
@@ -178,7 +180,6 @@ export function VehiculoDrawer({
           {ESTADOS_OPERATIVOS.map((estado) => {
             const actual = v.estadoOperativo === estado;
             const bloqueado = mantenimientoEnProceso && estado !== "Mantenimiento";
-            if (!permisosVehiculos.estadoOperativo) return null;
             return (
               <button
                 key={estado}
@@ -273,8 +274,19 @@ export function VehiculoDrawer({
                     <span>Costo: {formatMoneda(m.costo)}</span>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                   <Badge variant={m.estado === "Finalizado" ? "success" : "warning"}>{m.estado}</Badge>
+                  {m.estado === "En proceso" && onFinalizarMantenimiento && (
+                    <Button
+                      size="sm"
+                      variant="brand"
+                      onClick={() => void onFinalizarMantenimiento(v, m)}
+                      title="Finalizar mantenimiento y liberar la unidad"
+                    >
+                      <CheckCircle2 size={14} />
+                      Finalizar
+                    </Button>
+                  )}
                   {isAdmin && onEditMantenimiento && (
                     <button
                       type="button"

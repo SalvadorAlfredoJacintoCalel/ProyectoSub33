@@ -20,6 +20,7 @@ public class DonacionesController : ApiControllerBase
     }
 
     [HttpGet]
+    [HttpRequirePermission("donaciones.ver")]
     public async Task<IActionResult> GetDonaciones(
         [FromQuery] string? busqueda = null,
         [FromQuery] string? tipo = null,
@@ -50,6 +51,7 @@ public class DonacionesController : ApiControllerBase
     }
 
     [HttpGet("{id:int}")]
+    [HttpRequirePermission("donaciones.ver")]
     public async Task<IActionResult> GetDonacion(int id)
         => Respond(await _donacionService.GetByIdAsync(id));
 

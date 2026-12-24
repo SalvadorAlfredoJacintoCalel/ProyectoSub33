@@ -79,6 +79,7 @@ namespace Backend_Sub33.Controllers
         }
 
         [HttpGet]
+        [HttpRequirePermission("emergencias.ver")]
         public async Task<IActionResult> Listar([FromQuery] string? busqueda = null, [FromQuery] string? unidad = null,
             [FromQuery] string? tipo = null, [FromQuery] string? piloto = null,
             [FromQuery] Guid? formuladoPorId = null,
@@ -112,6 +113,7 @@ namespace Backend_Sub33.Controllers
         }
 
         [HttpGet("{id:int}")]
+        [HttpRequirePermission("emergencias.ver")]
         public async Task<IActionResult> ObtenerPorId(int id)
         {
             try
@@ -234,6 +236,7 @@ namespace Backend_Sub33.Controllers
         }
 
         [HttpGet("siguiente-incidente")]
+        [HttpRequirePermission("emergencias.ver")]
         public async Task<IActionResult> ObtenerSiguienteIncidente()
         {
             try

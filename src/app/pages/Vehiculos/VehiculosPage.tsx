@@ -120,7 +120,11 @@ export function VehiculosPage() {
   const [mantRapidoTarget, setMantRapidoTarget] = useState<VehiculoMantenimiento | null>(null);
   const [activeTab, setActiveTab] = useState("flota");
   const [kpiFiltro, setKpiFiltro] = useState<KpiFiltro | null>(null);
-  const [printTarget, setPrintTarget] = useState<{ vehiculo: Vehiculo; mantenimiento: VehiculoMantenimiento } | null>(null);
+  const [printTarget, setPrintTarget] = useState<{
+    vehiculo: Vehiculo;
+    mantenimiento: VehiculoMantenimiento;
+    asignacion?: AsignacionMantenimiento | null;
+  } | null>(null);
   const [detalleAsignacion, setDetalleAsignacion] = useState<AsignacionMantenimiento | null>(null);
   const [printAsignacion, setPrintAsignacion] = useState<AsignacionMantenimiento | null>(null);
 
@@ -418,8 +422,12 @@ export function VehiculosPage() {
       const vehiculoId = asignacion.vehiculoId;
       const mantenimientoId = asignacion.mantenimientoId;
       const v = await vehiculosService.getVehiculoById(vehiculoId);
-      const listado = await cargarMantenimientos(vehiculoId, true);
-      const m = listado.find((x) => x.mantenimientoId === mantenimientoId) ?? null;
+      const listado = await cargarMantenimientos(vehiculoId, false);
+      let m = listado.find((x) => x.mantenimientoId === mantenimientoId) ?? null;
+      if (!m) {
+        const incluyendoEliminados = await cargarMantenimientos(vehiculoId, true);
+        m = incluyendoEliminados.find((x) => x.mantenimientoId === mantenimientoId) ?? null;
+      }
       if (!m) {
         toast.error("No se encontró la hoja de mantenimiento vinculada.");
         return;
@@ -488,8 +496,33 @@ export function VehiculosPage() {
     setMantenimientoOpen(true);
   }
 
-  function abrirImpresion(vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) {
-    setPrintTarget({ vehiculo, mantenimiento });
+  async function abrirImpresion(vehiculo: Vehiculo, mantenimiento: VehiculoMantenimiento) {
+    let asignacion: AsignacionMantenimiento | null = null;
+    if (esMantenimientoRapido(mantenimiento.tipo)) {
+      try {
+        const asignaciones = await vehiculosService.getAsignaciones();
+        asignacion = asignaciones.find((a) => a.mantenimientoId === mantenimiento.mantenimientoId) ?? null;
+      } catch {
+        asignacion = null;
+      }
+    }
+    setPrintTarget({ vehiculo, mantenimiento, asignacion });
+  }
+
+  async function finalizarMantenimiento(_v: Vehiculo, m: VehiculoMantenimiento): Promise<void> {
+    const actualizado = await vehiculosService.finalizarMantenimiento(m.mantenimientoId);
+    setDetalle((prev) => (prev && prev.vehiculoId === actualizado.vehiculoId ? actualizado : prev));
+    await recargar();
+    await cargarStats();
+  }
+
+  async function finalizarMantenimientoDesdeDrawer(v: Vehiculo, m: VehiculoMantenimiento): Promise<void> {
+    try {
+      await finalizarMantenimiento(v, m);
+      toast.success("Mantenimiento finalizado y unidad liberada");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo finalizar el mantenimiento");
+    }
   }
 
   async function guardarMantenimientoDesdeDetalle(data: VehiculoMantenimientoCreate) {
@@ -699,6 +732,7 @@ export function VehiculosPage() {
             await cargarStats();
           }}
           onImprimir={abrirImpresion}
+          onFinalizar={finalizarMantenimiento}
           onEditar={(v, m) => {
             if (esMantenimientoRapido(m.tipo)) {
               setMantRapidoVehiculo(v);
@@ -826,6 +860,7 @@ export function VehiculosPage() {
         onAddMantenimiento={abrirNuevoMantenimiento}
         onAsignarMantenimiento={abrirAsignarMantenimiento}
         onEditMantenimiento={abrirHojaMantenimiento}
+        onFinalizarMantenimiento={finalizarMantenimientoDesdeDrawer}
         onSolicitarEdicion={(v) => {
           if (estadoSolicitudActiva(solicitudesEdicion, "vehiculos", v.vehiculoId) === "Aprobada") {
             setEditTarget(v);
@@ -869,6 +904,7 @@ export function VehiculosPage() {
         onClose={() => setPrintTarget(null)}
         vehiculo={printTarget?.vehiculo ?? null}
         mantenimiento={printTarget?.mantenimiento ?? null}
+        asignacion={printTarget?.asignacion ?? null}
       />
 
       <AceptarAsignacionModal

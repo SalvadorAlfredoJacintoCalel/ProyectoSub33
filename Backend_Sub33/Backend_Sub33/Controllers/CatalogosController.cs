@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Backend_Sub33.Attributes;
 using Backend_Sub33.DTOs.Catalogos;
 using Backend_Sub33.Services;
 
@@ -30,6 +31,7 @@ public class CatalogosController : ApiControllerBase
         return Ok(data);
     }
 
+    [HttpRequireRole("Admin")]
     [HttpPost("rangos")]
     public async Task<IActionResult> CrearRango([FromBody] CreateRangoDto? dto, CancellationToken ct)
     {
@@ -46,6 +48,7 @@ public class CatalogosController : ApiControllerBase
         return Respond(await _rangoService.CreateAsync(dto, ct), "Rango creado correctamente.", StatusCodes.Status201Created);
     }
 
+    [HttpRequireRole("Admin")]
     [HttpPut("rangos/{id:int}")]
     public async Task<IActionResult> ActualizarRango(int id, [FromBody] UpdateRangoDto? dto, CancellationToken ct)
     {
@@ -62,6 +65,7 @@ public class CatalogosController : ApiControllerBase
         return Respond(await _rangoService.UpdateAsync(id, dto, ct), "Rango actualizado correctamente.");
     }
 
+    [HttpRequireRole("Admin")]
     [HttpDelete("rangos/{id:int}")]
     public async Task<IActionResult> EliminarRango(int id, CancellationToken ct)
         => Respond(await _rangoService.DeleteAsync(id, ct), "Rango eliminado correctamente.");
