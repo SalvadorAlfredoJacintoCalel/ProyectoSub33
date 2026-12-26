@@ -43,8 +43,12 @@ import {
   type OrigenRecepcion,
   type RegistroActivoDonacionValue,
 } from "./RegistroActivoDonacionForm";
+import { getParametros, type ParametroSistema } from "@/services/configuracionService";
+import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
+import { InventarioCentralPrintSheet, type InventarioCentralPrintRow } from "@/app/components/print/InventarioCentralPrintSheet";
+import { PrintPeriodSelector, periodoImpresionInicial, rangoImpresion, type PeriodoImpresion } from "@/app/components/print/PrintPeriodSelector";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
-import { usePrintList } from "@/app/components/print/usePrintList";
+import type { PrintListState } from "@/app/components/print/usePrintList";
 import { PrintDetailHost } from "@/app/components/print/PrintDetailHost";
 import { usePrintDetail } from "@/app/components/print/usePrintDetail";
 import type { Donacion, DonacionCreate, DonacionUpdate } from "@/types/donacion";
@@ -73,6 +77,25 @@ function descripcionActivo(d: Donacion): string {
   return materiales || d.descripcion || "—";
 }
 
+function codigoLectorUsb(d: Donacion): string {
+  const codigos = d.materiales
+    ?.map((m) => m.codigoBarras?.trim())
+    .filter((codigo): codigo is string => Boolean(codigo)) ?? [];
+  if (codigos.length > 0) return codigos.join(", ");
+  if (origenDe(d) === "Central") return d.noRecibo?.trim() ?? "";
+  return "";
+}
+
+function referenciaVisible(d: Donacion): string {
+  if (origenDe(d) === "Civil") return d.noRecibo?.trim() || "Sin código";
+  return codigoLectorUsb(d) || "Sin código";
+}
+
+function codigoParaImpresion(d: Donacion): string {
+  if (origenDe(d) === "Civil") return d.noRecibo?.trim() || "—";
+  return codigoLectorUsb(d) || "—";
+}
+
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 function KpiCard({ label, value, color, icon }: { label: string; value: string; color: string; icon: ReactNode }) {
@@ -91,7 +114,7 @@ function KpiCard({ label, value, color, icon }: { label: string; value: string; 
         {icon}
       </div>
       <div>
-        <div style={{ fontSize: 22, fontWeight: 700, fontFamily: "Manrope, sans-serif", color: "var(--neutral-900)" }}>{value}</div>
+        <div className="tabular-nums" style={{ fontSize: 22, fontWeight: 700, fontFamily: "Manrope, sans-serif", color: "var(--neutral-900)" }}>{value}</div>
         <div style={{ fontSize: 13, color: "var(--text-2)", fontFamily: "Inter, sans-serif", marginTop: 2 }}>{label}</div>
       </div>
     </div>
@@ -123,7 +146,7 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
     buildCampos: () => {
       const campos = [
         { label: "Fecha", value: donacion.fecha ? donacion.fecha.split("T")[0] : "—" },
-        { label: origenDe(donacion) === "Central" ? "Código de barras" : "No. Recibo", value: donacion.noRecibo },
+        { label: origenDe(donacion) === "Central" ? "Código de barras" : "No. Recibo", value: referenciaVisible(donacion) },
         { label: "Donante", value: donacion.donante },
         { label: "Teléfono", value: donacion.telefono ?? "—" },
         { label: "Sub.", value: donacion.subestacion ?? "33" },
@@ -144,7 +167,7 @@ function DetailModal({ donacion, onClose, onEdit, onReactivar }: { donacion: Don
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: "14px 24px" }}>
         <DField label="Fecha" value={donacion.fecha ? donacion.fecha.split("T")[0] : "—"} />
-        <DField label={origenDe(donacion) === "Central" ? "Código de barras" : "No. Recibo"} value={donacion.noRecibo} />
+        <DField label={origenDe(donacion) === "Central" ? "Código de barras" : "No. Recibo"} value={referenciaVisible(donacion)} />
         <DField label="Donante" value={donacion.donante} />
         <DField label="Teléfono" value={donacion.telefono ?? "—"} />
         <DField label="Sub." value={donacion.subestacion ?? "33"} />
@@ -356,6 +379,7 @@ function DonacionModal({
 export function DonacionesPage() {
   const { donaciones, paginacion, loading, loadDonaciones, createDonacion, updateDonacion, deleteDonacion } = useDonaciones();
   const { alert, toast } = useAlert();
+  const { user } = useAuth();
   const { donaciones: permisosDonaciones, isAdmin, puedeImprimir } = usePermisos();
   const { solicitudes: solicitudesEdicion } = useSolicitudesEdicion();
   const submitLock = useSubmitLock();
@@ -375,6 +399,18 @@ export function DonacionesPage() {
   const [viewTarget, setViewTarget] = useState<Donacion | null>(null);
   const [solicitudTarget, setSolicitudTarget] = useState<Donacion | null>(null);
   const [saving, setSaving] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printRows, setPrintRows] = useState<InventarioCentralPrintRow[]>([]);
+  const [printTitulo, setPrintTitulo] = useState("");
+  const [printAnio, setPrintAnio] = useState(new Date().getFullYear());
+  const [printFirmas, setPrintFirmas] = useState<FirmaOficial[]>([]);
+  const [printingCivil, setPrintingCivil] = useState(false);
+  const [civilPrint, setCivilPrint] = useState<PrintListState | null>(null);
+  const [civilFirmas, setCivilFirmas] = useState<FirmaOficial[]>([]);
+  const [periodoImpresion, setPeriodoImpresion] = useState<PeriodoImpresion>(periodoImpresionInicial);
+
+  const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
   const handleOpenDraft = useCallback(
     async (key: string) => {
@@ -419,40 +455,81 @@ export function DonacionesPage() {
     });
   }, [handleOpenDraft]);
 
-  const { user } = useAuth();
-  const impresoPor = (user?.name || user?.username || "Usuario").trim();
+  async function handleImprimirCentral() {
+    if (printing) return;
+    setPrinting(true);
+    try {
+      const rango = rangoImpresion(periodoImpresion);
+      const [res, params] = await Promise.all([
+        donacionService.getDonaciones({
+          pagina: 1,
+          tamanio: 1000,
+          busqueda: search || undefined,
+          origen: "Central",
+          desde: rango.desde,
+          hasta: rango.hasta,
+          incluirEliminados: mostrarEliminados || undefined,
+        }),
+        getParametros().catch((): ParametroSistema[] => []),
+      ]);
+      const anio = rango.anio;
+      setPrintRows(
+        res.items.map((d) => ({
+          subestacion: d.subestacion?.trim() || "33",
+          codigo: codigoParaImpresion(d),
+          descripcion: descripcionActivo(d),
+          valor: Number(d.monto) || 0,
+        }))
+      );
+      setPrintTitulo(
+        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${rango.titulo}`
+      );
+      setPrintAnio(anio);
+      setPrintFirmas(buildFirmasOficiales(params, anio));
+      setPrintOpen(true);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo preparar la impresión central."));
+    } finally {
+      setPrinting(false);
+    }
+  }
 
-  const printList = usePrintList<Donacion>({
-    titulo: "Reporte de Adquisiciones",
-    impresoPor,
-    filtros: [
-      search && `Búsqueda: "${search}"`,
-      origenFilter && `Origen: ${origenFilter}`,
-      desde && `Desde: ${desde}`,
-      hasta && `Hasta: ${hasta}`,
-    ].filter(Boolean).join(" · ") || undefined,
-    fetchAll: async () => {
-      const res = await donacionService.getDonaciones({
-        pagina: 1,
-        tamanio: 1000,
-        busqueda: search || undefined,
-        origen: origenFilter || undefined,
-        desde: desde || undefined,
-        hasta: hasta || undefined,
+  async function handleImprimirCivil() {
+    if (printingCivil) return;
+    setPrintingCivil(true);
+    try {
+      const rango = rangoImpresion(periodoImpresion);
+      const [res, params] = await Promise.all([
+        donacionService.getDonaciones({
+          pagina: 1,
+          tamanio: 1000,
+          busqueda: search || undefined,
+          origen: "Civil",
+          desde: rango.desde,
+          hasta: rango.hasta,
+          incluirEliminados: mostrarEliminados || undefined,
+        }),
+        getParametros().catch((): ParametroSistema[] => []),
+      ]);
+      const anio = rango.anio;
+      setCivilFirmas(buildFirmasOficiales(params, anio));
+      setCivilPrint({
+        columnas: ["Fecha", "No. Recibo", "Donante", "Activo", "Valor"],
+        filas: res.items.map((d) => [
+          d.fecha ? d.fecha.split("T")[0] : "—",
+          d.noRecibo?.trim() || "—",
+          d.donante || "—",
+          descripcionActivo(d),
+          formatQ(d.monto),
+        ]),
+        total: res.items.length,
       });
-      return res.items;
-    },
-    columnas: () => ["Fecha", "Referencia", "Donante", "Activo", "Origen", "Valor"],
-    filas: (items) =>
-      items.map((d) => [
-        d.fecha ? d.fecha.split("T")[0] : "—",
-        d.noRecibo,
-        d.donante,
-        descripcionActivo(d),
-        origenDe(d),
-        formatQ(d.monto),
-      ]),
-  });
+    } catch (err) {
+      toast.error(getErrorMessage(err, "No se pudo preparar la impresión civil."));
+    } finally {
+      setPrintingCivil(false);
+    }
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -624,28 +701,54 @@ export function DonacionesPage() {
     {
       key: "fecha",
       header: "Fecha",
-      cell: (d) => <span>{d.fecha ? d.fecha.split("T")[0] : "—"}</span>,
+      cell: (d) => {
+        const fecha = d.fecha ? d.fecha.split("T")[0] : "—";
+        return <span className="tabular-nums" title={fecha}>{fecha}</span>;
+      },
     },
     {
       key: "noRecibo",
       header: "Referencia",
-      cell: (d) => <span className="font-semibold" style={{ color: "var(--text-1)" }}>{d.noRecibo}</span>,
+      className: "max-w-[180px]",
+      cell: (d) => {
+        const codigo = referenciaVisible(d);
+        return (
+          <span
+            className="block max-w-[170px] truncate font-mono text-xs font-semibold tabular-nums"
+            title={codigo}
+            style={{ color: "var(--text-1)" }}
+          >
+            {codigo}
+          </span>
+        );
+      },
     },
     {
       key: "donante",
       header: "Donante",
       className: "max-w-[200px]",
-      cell: (d) => <span className="font-medium" style={{ color: "var(--text-1)" }}>{d.donante}</span>,
+      cell: (d) => (
+        <span
+          className="block max-w-[200px] truncate font-medium"
+          title={d.donante}
+          style={{ color: "var(--text-1)" }}
+        >
+          {d.donante}
+        </span>
+      ),
     },
     {
       key: "activo",
       header: "Activo",
       className: "max-w-[240px]",
-      cell: (d) => (
-        <span className="block max-w-[220px] truncate" style={{ color: "var(--text-1)" }}>
-          {descripcionActivo(d)}
-        </span>
-      ),
+      cell: (d) => {
+        const activo = descripcionActivo(d);
+        return (
+          <span className="block max-w-[220px] truncate" title={activo} style={{ color: "var(--text-1)" }}>
+            {activo}
+          </span>
+        );
+      },
     },
     {
       key: "origen",
@@ -657,7 +760,14 @@ export function DonacionesPage() {
       header: "Valor",
       headerClassName: "text-right",
       className: "text-right",
-      cell: (d) => <span className="font-semibold" style={{ color: "var(--text-1)" }}>{formatQ(d.monto)}</span>,
+      cell: (d) => {
+        const valor = formatQ(d.monto);
+        return (
+          <span className="font-semibold tabular-nums" title={valor} style={{ color: "var(--text-1)" }}>
+            {valor}
+          </span>
+        );
+      },
     },
     {
       key: "acciones",
@@ -765,9 +875,19 @@ export function DonacionesPage() {
             </button>
           </div>
           {vista === "registros" && puedeImprimir("donaciones") && (
-            <Button variant="outline" onClick={() => void printList.imprimir()}>
-              <Printer size={16} /> Imprimir
-            </Button>
+            <>
+              <PrintPeriodSelector
+                value={periodoImpresion}
+                onChange={setPeriodoImpresion}
+                disabled={printing || printingCivil}
+              />
+              <Button variant="outline" onClick={() => void handleImprimirCentral()} disabled={printing}>
+                <Printer size={16} /> {printing ? "Preparando..." : "Imprimir Central"}
+              </Button>
+              <Button variant="outline" onClick={() => void handleImprimirCivil()} disabled={printingCivil}>
+                <Printer size={16} /> {printingCivil ? "Preparando..." : "Imprimir Civil"}
+              </Button>
+            </>
           )}
           {vista === "registros" && permisosDonaciones.registrar && (
             <>
@@ -818,45 +938,42 @@ export function DonacionesPage() {
             emptyTitle="No se encontraron adquisiciones"
             emptyDescription="No hay adquisiciones que coincidan con los filtros actuales."
             toolbar={
-              <div className="flex w-full flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative w-full max-w-[340px]">
-                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
-                    <input
-                      className="w-full rounded-lg border py-2 pl-9 pr-3 text-sm outline-none"
-                      style={{ borderColor: "var(--neutral-200)", color: "var(--text-1)", background: "var(--bg-input)", fontFamily: "Inter, sans-serif" }}
-                      placeholder="Buscar por donante, recibo o descripción…"
-                      value={search}
-                      onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                    />
-                  </div>
-                  <select
-                    value={origenFilter}
-                    onChange={(e) => { setOrigenFilter(e.target.value as OrigenFiltro); setPage(1); }}
-                    className="rounded-lg border px-3 py-2 text-sm outline-none"
-                    style={{ borderColor: "var(--neutral-200)", color: "var(--text-1)", background: "var(--bg-input)" }}
-                    title="Origen"
-                  >
-                    <option value="">Todos</option>
-                    <option value="Central">Central</option>
-                    <option value="Civil">Civil</option>
-                  </select>
-                  <div className="flex items-center gap-2">
-                    <DateFilterInput
-                      value={desde}
-                      onChange={(v) => { setDesde(v); setPage(1); }}
-                      title="Desde"
-                    />
-                    <span style={{ color: "var(--text-3)" }}>—</span>
-                    <DateFilterInput
-                      value={hasta}
-                      onChange={(v) => { setHasta(v); setPage(1); }}
-                      title="Hasta"
-                      align="right"
-                    />
-                  </div>
+              <div className="flex w-full flex-wrap items-center gap-3">
+                <div className="relative w-full max-w-[340px]">
+                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
+                  <input
+                    className="w-full rounded-lg border py-2 pl-9 pr-3 text-sm outline-none"
+                    style={{ borderColor: "var(--neutral-200)", color: "var(--text-1)", background: "var(--bg-input)", fontFamily: "Inter, sans-serif" }}
+                    placeholder="Buscar por donante, recibo o descripción…"
+                    value={search}
+                    onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                  />
                 </div>
-
+                <select
+                  value={origenFilter}
+                  onChange={(e) => { setOrigenFilter(e.target.value as OrigenFiltro); setPage(1); }}
+                  className="rounded-lg border px-3 py-2 text-sm outline-none"
+                  style={{ borderColor: "var(--neutral-200)", color: "var(--text-1)", background: "var(--bg-input)" }}
+                  title="Origen"
+                >
+                  <option value="">Todos</option>
+                  <option value="Central">Central</option>
+                  <option value="Civil">Civil</option>
+                </select>
+                <div className="flex items-center gap-2">
+                  <DateFilterInput
+                    value={desde}
+                    onChange={(v) => { setDesde(v); setPage(1); }}
+                    title="Desde"
+                  />
+                  <span style={{ color: "var(--text-3)" }}>—</span>
+                  <DateFilterInput
+                    value={hasta}
+                    onChange={(v) => { setHasta(v); setPage(1); }}
+                    title="Hasta"
+                    align="right"
+                  />
+                </div>
                 <FiltroEliminados
                   visible={isAdmin}
                   checked={mostrarEliminados}
@@ -906,11 +1023,29 @@ export function DonacionesPage() {
         onClose={() => setSolicitudTarget(null)}
       />
 
+      <InventarioCentralPrintSheet
+        open={printOpen}
+        rows={printRows}
+        firmas={printFirmas}
+        titulo={printTitulo}
+        anio={printAnio}
+        onClose={() => setPrintOpen(false)}
+      />
+
       <PrintSheetHost
-        titulo={printList.titulo}
-        impresoPor={printList.impresoPor}
-        filtros={printList.filtros}
-        state={printList.state}
+        titulo="Reporte de Adquisiciones Civil"
+        impresoPor={impresoPor}
+        filtros={[
+          "Origen: Civil",
+          `Periodo: ${rangoImpresion(periodoImpresion).titulo}`,
+          search && `Búsqueda: "${search}"`,
+          mostrarEliminados && "Papelera (eliminadas)",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        firmas={civilFirmas}
+        state={civilPrint}
+        onClose={() => setCivilPrint(null)}
       />
     </div>
   );

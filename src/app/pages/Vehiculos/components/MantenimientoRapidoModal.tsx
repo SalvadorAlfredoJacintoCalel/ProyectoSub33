@@ -14,6 +14,7 @@ interface Props {
   mantenimiento?: VehiculoMantenimiento | null;
   onClose: () => void;
   onSubmit: (data: VehiculoMantenimientoCreate) => Promise<void>;
+  readOnly?: boolean;
 }
 
 function etiquetaUnidad(v: Vehiculo): string {
@@ -50,9 +51,10 @@ const campoEditable = "bg-[#ffffff] text-[#14284b] focus:ring-2 focus:ring-[#142
 
 const campoLectura = "cursor-not-allowed border-[#d5d9e0] bg-[#f3f5f8] text-[#5d6676]";
 
-export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimiento, onClose, onSubmit }: Props) {
+export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimiento, onClose, onSubmit, readOnly = false }: Props) {
   const { user } = useAuth();
   const hoy = guatemalaTodayISO();
+  const soloLectura = readOnly === true;
   const [fecha, setFecha] = useState(hoy);
   const [costo, setCosto] = useState("0");
   const [descripcion, setDescripcion] = useState("");
@@ -72,9 +74,10 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
     setDescripcion(mantenimiento?.descripcion ?? "");
     setMotivoTardanza(mantenimiento ? motivoTardanzaDeObservaciones(asignacion?.observaciones) : "");
     setErrors({});
+    if (soloLectura) return;
     const timer = setTimeout(() => descripcionRef.current?.focus(), 80);
     return () => clearTimeout(timer);
-  }, [open, vehiculo, asignacion, mantenimiento, hoy]);
+  }, [open, vehiculo, asignacion, mantenimiento, hoy, soloLectura]);
 
   const diasAtraso = useMemo(() => {
     if (!fechaProgramada) return 0;
@@ -86,6 +89,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (soloLectura) return;
     const next: Record<string, string> = {};
     const costoTrim = costo.trim();
     const costoNum = Number(costoTrim);
@@ -151,7 +155,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
         >
           <header className="flex shrink-0 items-center justify-between gap-3 border-t-4 border-t-[#b3261e] border-b border-[#d5d9e0] bg-[#ffffff] px-5 py-4">
             <Dialog.Title className="min-w-0 text-[17px] font-bold leading-tight" style={{ color: "#14284b" }}>
-              Asignación (Mantenimiento Rápido)
+              {soloLectura ? "Detalle de Asignación (Mantenimiento Rápido)" : "Asignación (Mantenimiento Rápido)"}
             </Dialog.Title>
             <Dialog.Close asChild>
               <button
@@ -217,9 +221,10 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
                 }}
                 rows={4}
                 maxLength={500}
+                disabled={soloLectura}
                 placeholder="Describe el mantenimiento realizado…"
                 aria-invalid={errors.descripcion ? true : undefined}
-                className={`${campoBase} ${campoEditable} min-h-[96px] resize-y`}
+                className={`${campoBase} ${soloLectura ? campoLectura : campoEditable} min-h-[96px] resize-y`}
                 style={{ borderColor: bordeEditable(errors.descripcion) }}
               />
               {errors.descripcion && (
@@ -235,12 +240,13 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
                 type="date"
                 value={fecha}
                 max={hoy}
+                disabled={soloLectura}
                 onChange={(e) => {
                   setFecha(e.target.value);
                   setErrors((p) => ({ ...p, fecha: "" }));
                 }}
                 aria-invalid={errors.fecha ? true : undefined}
-                className={`${campoBase} ${campoEditable}`}
+                className={`${campoBase} ${soloLectura ? campoLectura : campoEditable}`}
                 style={{ borderColor: bordeEditable(errors.fecha) }}
               />
               {fechaProgramada && (
@@ -261,13 +267,14 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
                 step="0.01"
                 inputMode="decimal"
                 value={costo}
+                disabled={soloLectura}
                 onChange={(e) => {
                   setCosto(e.target.value);
                   setErrors((p) => ({ ...p, costo: "" }));
                 }}
                 aria-invalid={errors.costo ? true : undefined}
                 placeholder="0.00"
-                className={`${campoBase} ${campoEditable}`}
+                className={`${campoBase} ${soloLectura ? campoLectura : campoEditable}`}
                 style={{ borderColor: bordeEditable(errors.costo) }}
               />
               <p className="mt-1 text-xs" style={{ color: "#5d6676" }}>
@@ -296,6 +303,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
                 </label>
                 <textarea
                   value={motivoTardanza}
+                  disabled={soloLectura}
                   onChange={(e) => {
                     setMotivoTardanza(e.target.value);
                     setErrors((p) => ({ ...p, motivoTardanza: "" }));
@@ -303,7 +311,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
                   rows={2}
                   placeholder="Ej. La unidad permaneció en servicio de emergencia; no se liberó en la fecha prevista."
                   aria-invalid={errors.motivoTardanza ? true : undefined}
-                  className={`${campoBase} ${campoEditable} min-h-[64px] resize-y`}
+                  className={`${campoBase} ${soloLectura ? campoLectura : campoEditable} min-h-[64px] resize-y`}
                   style={{ borderColor: bordeEditable(errors.motivoTardanza) }}
                 />
                 {errors.motivoTardanza && (
@@ -322,14 +330,16 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
             >
               Cerrar
             </button>
-            <button
-              type="submit"
-              form="mant-rapido-form"
-              disabled={guardando}
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#b3261e] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#961f19] disabled:opacity-60 sm:w-auto"
-            >
-              {guardando ? "Guardando…" : "Guardar mantenimiento rápido"}
-            </button>
+            {!soloLectura && (
+              <button
+                type="submit"
+                form="mant-rapido-form"
+                disabled={guardando}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#b3261e] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#961f19] disabled:opacity-60 sm:w-auto"
+              >
+                {guardando ? "Guardando…" : "Guardar mantenimiento rápido"}
+              </button>
+            )}
           </footer>
         </Dialog.Content>
       </Dialog.Portal>

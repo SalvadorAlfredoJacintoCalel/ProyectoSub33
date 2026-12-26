@@ -16,7 +16,7 @@ import { type PrintOrientation } from "@/app/components/print/printFormat";
 import { PrintFlow } from "@/app/components/print/PrintFlow";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import { getPersonal } from "@/services/personalService";
-import { getParametros } from "@/services/configuracionService";
+import { getParametros, type ParametroSistema } from "@/services/configuracionService";
 import { emergenciaService } from "@/services/emergenciaService";
 import type { EmergenciaListItem, TipoEmergencia } from "@/types/emergencia";
 import { inventarioService } from "@/services/inventarioService";
@@ -44,13 +44,6 @@ interface ImagenPdf {
 }
 
 const MESES_ABREV = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
-
-const FIRMAS_PDF = [
-  { nombre: "Oficial Osman Churunel", cargo: "DIRECTOR DE 33 COMPAÑÍA" },
-  { nombre: "Oficial Edgar Orlando Choguaj Juracan", cargo: "JEFE DE 33 COMPAÑÍA" },
-  { nombre: "Oficial Luis Alberto Yach Queche", cargo: "SECRETARIO DE 33 COMPAÑÍA" },
-  { nombre: "Oficial Romulo Domingo Barreeno Rosales", cargo: "TESORERO DE 33 COMPAÑÍA" },
-];
 
 async function cargarImagenPdf(src: string): Promise<ImagenPdf | null> {
   return new Promise((resolve) => {
@@ -207,7 +200,7 @@ export function ReportesPage() {
 
   const [emergenciasRaw, setEmergenciasRaw] = useState<EmergenciaListItem[]>([]);
   const [tiposServicio, setTiposServicio] = useState<TipoEmergencia[]>([]);
-  const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
+  const [firmasParams, setFirmasParams] = useState<ParametroSistema[]>([]);
   const [pdfGenerando, setPdfGenerando] = useState(false);
 
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
@@ -216,10 +209,10 @@ export function ReportesPage() {
     let mounted = true;
     getParametros()
       .then((params) => {
-        if (mounted) setFirmas(buildFirmasOficiales(params));
+        if (mounted) setFirmasParams(params);
       })
       .catch(() => {
-        if (mounted) setFirmas(buildFirmasOficiales([]));
+        if (mounted) setFirmasParams([]);
       });
     return () => { mounted = false; };
   }, []);
@@ -381,6 +374,11 @@ export function ReportesPage() {
     return y0 === y1 ? y0 : `${y0}–${y1}`;
   }, [meses]);
 
+  const firmas = useMemo<FirmaOficial[]>(
+    () => buildFirmasOficiales(firmasParams, anio),
+    [firmasParams, anio]
+  );
+
   const tiposOrdenados = useMemo(() => {
     const base: TipoEmergencia[] = tiposServicio.length
       ? tiposServicio
@@ -443,7 +441,6 @@ export function ReportesPage() {
         size="letter"
         orientation={orientation}
         showTotalRegistros={false}
-        footerText="Subestación 33, San Lucas Tolimán - Sololá"
       />
     );
   };
@@ -565,7 +562,7 @@ export function ReportesPage() {
 
       doc.setTextColor(0, 0, 0);
       const anchoFirma = contentW / 3;
-      const dibujarFirma = (firma: (typeof FIRMAS_PDF)[number], centroX: number, top: number) => {
+      const dibujarFirma = (firma: FirmaOficial, centroX: number, top: number) => {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(7.5);
         doc.text("F) _______________________", centroX, top, { align: "center" });
@@ -577,10 +574,10 @@ export function ReportesPage() {
       };
 
       const firmaTop = y + 16;
-      FIRMAS_PDF.slice(0, 3).forEach((firma, i) => {
+      firmas.slice(0, 3).forEach((firma, i) => {
         dibujarFirma(firma, margenX + anchoFirma * (i + 0.5), firmaTop);
       });
-      dibujarFirma(FIRMAS_PDF[3], pageW / 2, firmaTop + 18);
+      if (firmas[3]) dibujarFirma(firmas[3], pageW / 2, firmaTop + 18);
 
       doc.save(nombreArchivo);
     } catch (err) {

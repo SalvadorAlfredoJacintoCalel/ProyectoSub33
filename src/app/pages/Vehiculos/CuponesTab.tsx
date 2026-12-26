@@ -254,7 +254,7 @@ export function CuponesTab() {
 
   async function cargarFirmasActuales(): Promise<FirmaOficial[]> {
     try {
-      return buildFirmasOficiales(await getParametros());
+      return buildFirmasOficiales(await getParametros(), anio);
     } catch {
       return [];
     }

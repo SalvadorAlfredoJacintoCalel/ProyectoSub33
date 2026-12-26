@@ -76,7 +76,7 @@ const EMPTY: FormState = {
   condicionLlantas: "",
   volanteDireccion: "",
   estadoOperativo: "Operativa",
-  origen: "Compra Propia",
+  origen: "Donado",
   valorUnitario: "0",
   ubicacion: "",
   donante: "",
@@ -104,7 +104,7 @@ function fromVehiculo(v: Vehiculo): FormState {
     condicionLlantas: v.condicionLlantas ?? "",
     volanteDireccion: v.volanteDireccion ?? "",
     estadoOperativo: v.estadoOperativo,
-    origen: v.origen,
+    origen: "Donado",
     valorUnitario: String(v.valorUnitario ?? 0),
     ubicacion: v.ubicacion ?? "",
     donante: v.donante ?? "",
@@ -474,16 +474,9 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
             Valor y origen
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <SelectField
-              label="Origen"
-              placeholder="Selecciona origen"
-              value={form.origen}
-              onChange={(v) => set("origen", v as OrigenVehiculo)}
-              options={[
-                { value: "Compra Propia", label: "Compra Propia" },
-                { value: "Donado", label: "Donado" },
-              ]}
-            />
+            <Field label="Origen">
+              <Input value="Donado" disabled />
+            </Field>
             <Field label="Valor unitario (Q)">
               <Input
                 type="number"

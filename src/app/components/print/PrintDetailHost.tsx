@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { PrintDetailSheet } from "./PrintDetailSheet";
 import { injectPrintPageRule } from "./printFormat";
@@ -12,14 +12,21 @@ interface PrintDetailHostProps {
 }
 
 export function PrintDetailHost({ titulo, impresoPor, state, onClose }: PrintDetailHostProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!state) return;
     injectPrintPageRule("letter", "portrait");
-    const timer = setTimeout(() => {
-      window.print();
-      if (onClose) onClose();
-    }, 150);
-    return () => clearTimeout(timer);
+    const handleAfterPrint = () => {
+      onCloseRef.current?.();
+    };
+    window.addEventListener("afterprint", handleAfterPrint);
+    const timer = setTimeout(() => window.print(), 150);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
   }, [state]);
 
   if (!state) return null;

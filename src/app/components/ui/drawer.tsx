@@ -53,15 +53,31 @@ export function Drawer({
   const panelRef = React.useRef<HTMLDivElement>(null);
   const restoreRef = React.useRef<HTMLElement | null>(null);
   const startXRef = React.useRef<number | null>(null);
+  const wasOpenRef = React.useRef(false);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  React.useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !panelRef.current?.contains(active)) {
+        restoreRef.current = active;
+      }
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
   React.useEffect(() => {
     if (!open) return;
-    restoreRef.current = document.activeElement as HTMLElement;
-    const focusTimer = window.setTimeout(() => panelRef.current?.focus(), 60);
+    const focusTimer = window.setTimeout(() => {
+      if (!panelRef.current?.contains(document.activeElement)) {
+        panelRef.current?.focus();
+      }
+    }, 60);
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
@@ -85,10 +101,15 @@ export function Drawer({
       window.clearTimeout(focusTimer);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   React.useEffect(() => {
-    if (!open) restoreRef.current?.focus?.();
+    if (open) return;
+    const el = restoreRef.current;
+    restoreRef.current = null;
+    if (el && document.contains(el) && el !== document.activeElement) {
+      el.focus();
+    }
   }, [open]);
 
   React.useEffect(() => {

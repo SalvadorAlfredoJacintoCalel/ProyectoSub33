@@ -2,17 +2,30 @@
 .print-sheet,
 .print-area { display: none; }
 
+@page { margin: 0; }
+
 @media print {
+  @page { margin: 0; }
+
   html, body, #print-area {
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 100vh !important;
+    min-height: 0 !important;
     height: auto !important;
+    max-height: none !important;
     overflow: visible !important;
     background: #fff !important;
     margin: 0 !important;
     padding: 0 !important;
     box-sizing: border-box;
+  }
+
+  /* Ningún ancestro de la hoja puede recortarla ni colapsar su altura */
+  body :has(.print-sheet),
+  body :has(.print-area) {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 
   * {
@@ -26,9 +39,19 @@
   .print-sheet,
   .print-area {
     display: block !important;
+    visibility: visible !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
     overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-sheet:not(.ic-print-sheet):not(:has(> [style*="padding"])):not(:has(> table.excel-table)) {
+    padding: 10mm 12mm !important;
+    box-sizing: border-box !important;
   }
 
   /* Hoja fluida: ocupa el ancho útil de la página sin desbordar ni recortarse */

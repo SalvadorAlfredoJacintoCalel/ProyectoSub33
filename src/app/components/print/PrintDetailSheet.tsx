@@ -102,10 +102,6 @@ export function PrintDetailSheet({
             ))}
           </tbody>
         </table>
-
-        <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "6px", fontSize: "11px", color: "#444" }}>
-          Subestación 33, San Lucas Tolimán - Sololá
-        </footer>
       </div>
     </>
   );

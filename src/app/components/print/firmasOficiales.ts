@@ -27,11 +27,35 @@ export const FIRMAS_OFICIALES: FirmaDirectivaDef[] = [
 /** Claves usadas por el bloque de firmas (para excluirlas de "Otros parámetros"). */
 export const FIRMA_CLAVES = FIRMAS_OFICIALES.flatMap((f) => [f.clave, f.regClave]);
 
-export function buildFirmasOficiales(parametros: ParametroSistema[] | null | undefined): FirmaOficial[] {
+export function resolverAnioFirmas(anio?: number | string | null): string {
+  if (typeof anio === "number" && Number.isFinite(anio)) return String(anio);
+  const match = String(anio ?? "").match(/\d{4}/);
+  return match?.[0] ?? String(new Date().getFullYear());
+}
+
+export function claveFirmaAnual(claveBase: string, campo: "NOMBRE" | "CARGO", anio: number | string): string {
+  return `${claveBase}_${resolverAnioFirmas(anio)}_${campo}`;
+}
+
+export function esClaveFirmaOficial(clave: string): boolean {
+  return FIRMAS_OFICIALES.some(
+    (f) =>
+      clave === f.clave
+      || clave === f.regClave
+      || clave.startsWith(`${f.clave}_`)
+      || clave.startsWith(`${f.regClave}_`)
+  );
+}
+
+export function buildFirmasOficiales(
+  parametros: ParametroSistema[] | null | undefined,
+  anio?: number | string | null
+): FirmaOficial[] {
   const list = Array.isArray(parametros) ? parametros : [];
   const get = (clave: string) => list.find((p) => p.clave === clave)?.valor?.trim() ?? "";
+  const anioFirma = resolverAnioFirmas(anio);
   return FIRMAS_OFICIALES.map((f) => ({
-    cargo: f.cargo,
-    nombre: get(f.clave) || f.defaultNombre,
+    cargo: get(claveFirmaAnual(f.clave, "CARGO", anioFirma)) || f.cargo,
+    nombre: get(claveFirmaAnual(f.clave, "NOMBRE", anioFirma)) || get(f.clave) || f.defaultNombre,
   }));
 }

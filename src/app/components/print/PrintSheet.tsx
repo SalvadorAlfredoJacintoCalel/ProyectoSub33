@@ -16,7 +16,6 @@ export interface PrintSheetProps {
   orientation?: PrintOrientation;
   firmas?: FirmaOficial[];
   showTotalRegistros?: boolean;
-  footerText?: string;
 }
 
 const celda = (style?: CSSProperties): CSSProperties => ({
@@ -58,7 +57,6 @@ export function PrintSheet({
   size = "letter",
   orientation = "landscape",
   firmas,
-  footerText,
 }: PrintSheetProps) {
   const cellPadding = "6px 7px";
 
@@ -127,10 +125,6 @@ export function PrintSheet({
             <FirmaDirectivaBlock firmas={firmas} />
           </div>
         )}
-
-        <footer style={{ marginTop: "12px", borderTop: "1px solid #999", paddingTop: "6px", fontSize: "11px", color: "#444" }}>
-          {footerText ?? "Subestación 33, San Lucas Tolimán - Sololá"}
-        </footer>
       </div>
     </>
   );

@@ -180,6 +180,8 @@ interface Props {
   vehiculos?: Vehiculo[];
   onSubmit: (data: VehiculoMantenimientoCreate) => Promise<VehiculoMantenimiento | void>;
   onTallerCreado?: () => void;
+  readOnly?: boolean;
+  onFinalizar?: (mantenimientoId: number) => Promise<void>;
 }
 
 export function MantenimientoModal({
@@ -191,6 +193,8 @@ export function MantenimientoModal({
   vehiculos = [],
   onSubmit,
   onTallerCreado,
+  readOnly = false,
+  onFinalizar,
 }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY);
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +208,7 @@ export function MantenimientoModal({
   const { toast } = useAlert();
   const { user, role } = useAuth();
   const isAdmin = role === "admin";
-  const puedeElegirUnidad = isAdmin && !mantenimiento;
+  const puedeElegirUnidad = isAdmin && !mantenimiento && !readOnly;
   const submitLock = useSubmitLock();
   const baselineRef = useRef<FormState>(EMPTY);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -245,7 +249,10 @@ export function MantenimientoModal({
     if (mantenimiento) {
       const base = fromMantenimiento(mantenimiento);
       baselineRef.current = base;
-      setForm(readDraftValue<FormState>(`mantenimiento.edit.${mantenimiento.mantenimientoId}`) ?? base);
+      setForm(readOnly ? base : readDraftValue<FormState>(`mantenimiento.edit.${mantenimiento.mantenimientoId}`) ?? base);
+    } else if (readOnly) {
+      baselineRef.current = EMPTY;
+      setForm(EMPTY);
     } else {
       const guardado = readDraftValue<FormState>("mantenimiento.create") ?? EMPTY;
       const nombrePiloto = (user?.name ?? user?.username ?? "").trim();
@@ -262,16 +269,16 @@ export function MantenimientoModal({
     finalizeRef.current = false;
     unidadKmRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mantenimiento]);
+  }, [open, mantenimiento, readOnly]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || readOnly) return;
     if (!dirty) {
       clear();
       return;
     }
     save(form);
-  }, [form, dirty, open, save, clear]);
+  }, [form, dirty, open, save, clear, readOnly]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -337,6 +344,7 @@ export function MantenimientoModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (readOnly) return;
     const fe: Record<string, string> = {};
     if (!form.fechaIngreso) fe.fechaIngreso = "La fecha de registro es obligatoria.";
     if (puedeElegirUnidad && !vehiculoActual) fe.vehiculo = "Selecciona la unidad a la que se le registrará el mantenimiento.";
@@ -353,7 +361,8 @@ export function MantenimientoModal({
     setError(null);
     if (!submitLock.tryLock()) return;
     setSaving(true);
-    const finalizando = finalizeRef.current;
+    const finalizando = Boolean(mantenimiento) && (mantenimiento?.estado === "En proceso" || finalizeRef.current);
+    const finalizarPorEndpoint = finalizando && Boolean(mantenimiento && onFinalizar);
     try {
       let tallerId: number | null = null;
       try {
@@ -380,7 +389,11 @@ export function MantenimientoModal({
         fechaSiguienteMantenimiento: form.fechaSiguienteMantenimiento || null,
         descripcion: nil(form.descripcion),
         costo: Number(form.costo) || 0,
-        estado: finalizando ? "Finalizado" : (mantenimiento?.estado ?? "En proceso"),
+        estado: finalizarPorEndpoint
+          ? (mantenimiento?.estado ?? "En proceso")
+          : finalizando
+            ? "Finalizado"
+            : (mantenimiento?.estado ?? "En proceso"),
         pedalesClutch: nil(form.pedalesClutch),
         pedalesFrenos: nil(form.pedalesFrenos),
         pedalesAcelerador: nil(form.pedalesAcelerador),
@@ -418,6 +431,9 @@ export function MantenimientoModal({
           toast.warning("El gasto de mantenimiento no pudo registrarse en Finanzas.");
         }
       }
+      if (finalizarPorEndpoint && mantenimiento && onFinalizar) {
+        await onFinalizar(mantenimiento.mantenimientoId);
+      }
       clear();
       onClose();
     } catch (e) {
@@ -430,7 +446,7 @@ export function MantenimientoModal({
   }
 
   function handleCancel() {
-    clear();
+    if (!readOnly) clear();
     onClose();
   }
 
@@ -450,15 +466,23 @@ export function MantenimientoModal({
       open={open}
       onClose={handleCancel}
       size="full"
-      title={mantenimiento ? "Editar hoja de mantenimiento" : "Hoja de control y reporte de mantenimiento"}
+      title={
+        mantenimiento
+          ? readOnly
+            ? "Hoja de mantenimiento (solo lectura)"
+            : "Editar hoja de mantenimiento"
+          : "Hoja de control y reporte de mantenimiento"
+      }
       description={
         vehiculoActual
           ? `${unidad}. ${
-              mantenimiento?.estado === "En proceso"
-                ? "Hoja en proceso: guarda el ingreso y completa los resultados cuando el taller los entregue."
-                : mantenimiento
-                  ? "Hoja finalizada. Puedes corregir los datos o imprimirla."
-                  : "Registra el ingreso ahora; podrás completar los resultados y finalizar después."
+              readOnly
+                ? "Consulta en modo solo lectura. Los campos están bloqueados para evitar cambios accidentales."
+                : mantenimiento?.estado === "En proceso"
+                  ? "Hoja en proceso: completa los resultados y usa Finalizar mantenimiento para cerrarla y liberar la unidad."
+                  : mantenimiento
+                    ? "Hoja finalizada. Puedes corregir los datos o imprimirla."
+                    : "Registra el ingreso ahora; podrás completar los resultados y finalizar después."
             }`
           : undefined
       }
@@ -470,24 +494,22 @@ export function MantenimientoModal({
             onClick={handleCancel}
             className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
           >
-            Cancelar
+            {readOnly ? "Cerrar" : "Cancelar"}
           </Button>
-          <Button
-            type="submit"
-            form={formId}
-            loading={saving}
-            onClick={() => {
-              finalizeRef.current = false;
-            }}
-            className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
-          >
-            {mantenimiento
-              ? mantenimiento.estado === "En proceso"
-                ? "Guardar avance"
-                : "Guardar cambios"
-              : "Guardar ingreso"}
-          </Button>
-          {mantenimiento?.estado === "En proceso" && (
+          {!readOnly && !mantenimiento && (
+            <Button
+              type="submit"
+              form={formId}
+              loading={saving}
+              onClick={() => {
+                finalizeRef.current = false;
+              }}
+              className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
+            >
+              Guardar ingreso
+            </Button>
+          )}
+          {!readOnly && mantenimiento?.estado === "En proceso" && (
             <Button
               variant="brand"
               type="submit"
@@ -501,11 +523,25 @@ export function MantenimientoModal({
               Finalizar mantenimiento
             </Button>
           )}
+          {!readOnly && mantenimiento?.estado === "Finalizado" && (
+            <Button
+              type="submit"
+              form={formId}
+              loading={saving}
+              onClick={() => {
+                finalizeRef.current = false;
+              }}
+              className="min-h-[44px] w-full px-5 py-2.5 text-sm font-semibold sm:w-auto"
+            >
+              Guardar cambios
+            </Button>
+          )}
         </div>
       }
     >
-      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-5">
-        <DraftBanner draft={draft} online={online} onDiscard={clear} />
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-5" aria-readonly={readOnly || undefined}>
+        {!readOnly && <DraftBanner draft={draft} online={online} onDiscard={clear} />}
+        <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
 
         <Section
           number="1"
@@ -849,6 +885,7 @@ export function MantenimientoModal({
             {error}
           </p>
         )}
+        </fieldset>
       </form>
     </Modal>
   );

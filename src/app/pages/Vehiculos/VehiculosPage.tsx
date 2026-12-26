@@ -109,6 +109,7 @@ export function VehiculosPage() {
   const [solicitudVehiculo, setSolicitudVehiculo] = useState<Vehiculo | null>(null);
   const [mantenimientoOpen, setMantenimientoOpen] = useState(false);
   const [mantenimientoVehiculo, setMantenimientoVehiculo] = useState<Vehiculo | null>(null);
+  const [mantenimientoSoloLectura, setMantenimientoSoloLectura] = useState(false);
   const [asignarOpen, setAsignarOpen] = useState(false);
   const [asignarVehiculo, setAsignarVehiculo] = useState<Vehiculo | null>(null);
   const [asignarTipo, setAsignarTipo] = useState<string | null>(null);
@@ -118,6 +119,7 @@ export function VehiculosPage() {
   const [mantRapidoVehiculo, setMantRapidoVehiculo] = useState<Vehiculo | null>(null);
   const [mantRapidoAsignacion, setMantRapidoAsignacion] = useState<AsignacionMantenimiento | null>(null);
   const [mantRapidoTarget, setMantRapidoTarget] = useState<VehiculoMantenimiento | null>(null);
+  const [mantRapidoSoloLectura, setMantRapidoSoloLectura] = useState(false);
   const [activeTab, setActiveTab] = useState("flota");
   const [kpiFiltro, setKpiFiltro] = useState<KpiFiltro | null>(null);
   const [printTarget, setPrintTarget] = useState<{
@@ -362,6 +364,7 @@ export function VehiculosPage() {
   function abrirNuevoMantenimiento(v: Vehiculo) {
     setMantenimientoVehiculo(v);
     setMantenimientoTarget(null);
+    setMantenimientoSoloLectura(false);
     setMantenimientoOpen(true);
   }
 
@@ -385,11 +388,13 @@ export function VehiculosPage() {
         setMantRapidoVehiculo(v);
         setMantRapidoAsignacion(asignacion);
         setMantRapidoTarget(null);
+        setMantRapidoSoloLectura(false);
         setMantRapidoOpen(true);
         return;
       }
       setMantenimientoVehiculo(v);
       setMantenimientoTarget(null);
+      setMantenimientoSoloLectura(false);
       setMantenimientoOpen(true);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo abrir la unidad");
@@ -436,11 +441,13 @@ export function VehiculosPage() {
         setMantRapidoVehiculo(v);
         setMantRapidoAsignacion(asignacion);
         setMantRapidoTarget(m);
+        setMantRapidoSoloLectura(true);
         setMantRapidoOpen(true);
         return;
       }
       setMantenimientoVehiculo(v);
       setMantenimientoTarget(m);
+      setMantenimientoSoloLectura(true);
       setMantenimientoOpen(true);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo abrir el mantenimiento");
@@ -488,11 +495,13 @@ export function VehiculosPage() {
       setMantRapidoVehiculo(detalle);
       setMantRapidoAsignacion(null);
       setMantRapidoTarget(m);
+      setMantRapidoSoloLectura(false);
       setMantRapidoOpen(true);
       return;
     }
     setMantenimientoVehiculo(detalle);
     setMantenimientoTarget(m);
+    setMantenimientoSoloLectura(false);
     setMantenimientoOpen(true);
   }
 
@@ -509,11 +518,26 @@ export function VehiculosPage() {
     setPrintTarget({ vehiculo, mantenimiento, asignacion });
   }
 
-  async function finalizarMantenimiento(_v: Vehiculo, m: VehiculoMantenimiento): Promise<void> {
-    const actualizado = await vehiculosService.finalizarMantenimiento(m.mantenimientoId);
+  async function finalizarMantenimientoPorId(mantenimientoId: number): Promise<void> {
+    const actualizado = await vehiculosService.finalizarMantenimiento(mantenimientoId);
     setDetalle((prev) => (prev && prev.vehiculoId === actualizado.vehiculoId ? actualizado : prev));
+    setMantenimientoVehiculo((prev) => (prev && prev.vehiculoId === actualizado.vehiculoId ? actualizado : prev));
+    setMantenimientoTarget((prev) => {
+      if (!prev || prev.mantenimientoId !== mantenimientoId) return prev;
+      return (
+        actualizado.mantenimientos?.find((m) => m.mantenimientoId === mantenimientoId) ?? {
+          ...prev,
+          estado: "Finalizado",
+        }
+      );
+    });
     await recargar();
     await cargarStats();
+    emitDataChanged("vehiculos", "emergencias", "dashboard");
+  }
+
+  async function finalizarMantenimiento(_v: Vehiculo, m: VehiculoMantenimiento): Promise<void> {
+    await finalizarMantenimientoPorId(m.mantenimientoId);
   }
 
   async function finalizarMantenimientoDesdeDrawer(v: Vehiculo, m: VehiculoMantenimiento): Promise<void> {
@@ -525,6 +549,16 @@ export function VehiculosPage() {
     }
   }
 
+  async function finalizarMantenimientoDesdeModal(mantenimientoId: number): Promise<void> {
+    try {
+      await finalizarMantenimientoPorId(mantenimientoId);
+      toast.success("Mantenimiento finalizado y unidad liberada");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo finalizar el mantenimiento");
+      throw e;
+    }
+  }
+
   async function guardarMantenimientoDesdeDetalle(data: VehiculoMantenimientoCreate) {
     const { vehiculoId, ...payload } = data;
     const vehiculoDestino = vehiculoId ?? mantenimientoVehiculo?.vehiculoId;
@@ -533,13 +567,19 @@ export function VehiculosPage() {
       const guardado = mantenimientoTarget
         ? await actualizarMantenimiento(mantenimientoTarget.mantenimientoId, payload)
         : await crearMantenimiento(vehiculoDestino, payload);
-      toast.success(
-        data.estado === "Finalizado"
-          ? "Mantenimiento finalizado"
-          : mantenimientoTarget
-            ? "Hoja de mantenimiento actualizada"
-            : "Ingreso de mantenimiento registrado",
+      if (guardado) setMantenimientoTarget(guardado);
+      const esPasoPrevioFinalizacion = Boolean(
+        mantenimientoTarget && mantenimientoTarget.estado === "En proceso" && data.estado === "En proceso",
       );
+      if (!esPasoPrevioFinalizacion) {
+        toast.success(
+          data.estado === "Finalizado"
+            ? "Mantenimiento finalizado"
+            : mantenimientoTarget
+              ? "Hoja de mantenimiento actualizada"
+              : "Ingreso de mantenimiento registrado",
+        );
+      }
       const actualizado = await vehiculosService.getVehiculoById(vehiculoDestino);
       setDetalle(actualizado);
       setMantenimientoVehiculo(actualizado);
@@ -738,11 +778,13 @@ export function VehiculosPage() {
               setMantRapidoVehiculo(v);
               setMantRapidoAsignacion(null);
               setMantRapidoTarget(m);
+              setMantRapidoSoloLectura(false);
               setMantRapidoOpen(true);
               return;
             }
             setMantenimientoVehiculo(v);
             setMantenimientoTarget(m);
+            setMantenimientoSoloLectura(false);
             setMantenimientoOpen(true);
           }}
           onEliminar={async (_vehiculoId, m) => {
@@ -890,6 +932,7 @@ export function VehiculosPage() {
         onClose={() => {
           setMantenimientoOpen(false);
           setMantenimientoTarget(null);
+          setMantenimientoSoloLectura(false);
         }}
         vehiculo={mantenimientoVehiculo}
         mantenimiento={mantenimientoTarget}
@@ -897,6 +940,8 @@ export function VehiculosPage() {
         vehiculos={stats.length > 0 ? stats : vehiculos}
         onSubmit={guardarMantenimientoDesdeDetalle}
         onTallerCreado={() => void recargarTalleres()}
+        readOnly={mantenimientoSoloLectura}
+        onFinalizar={finalizarMantenimientoDesdeModal}
       />
 
       <MantenimientoPrintModal
@@ -922,10 +967,12 @@ export function VehiculosPage() {
         vehiculo={mantRapidoVehiculo}
         asignacion={mantRapidoAsignacion}
         mantenimiento={mantRapidoTarget}
+        readOnly={mantRapidoSoloLectura}
         onClose={() => {
           setMantRapidoOpen(false);
           setMantRapidoAsignacion(null);
           setMantRapidoTarget(null);
+          setMantRapidoSoloLectura(false);
         }}
         onSubmit={guardarMantenimientoRapido}
       />

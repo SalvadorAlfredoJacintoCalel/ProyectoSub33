@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { PrintSheet } from "./PrintSheet";
 import { injectPrintPageRule } from "./printFormat";
@@ -15,14 +15,21 @@ interface PrintSheetHostProps {
 }
 
 export function PrintSheetHost({ titulo, impresoPor, filtros, firmas, state, onClose }: PrintSheetHostProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!state) return;
     injectPrintPageRule("letter", "landscape");
-    const timer = setTimeout(() => {
-      window.print();
-      if (onClose) onClose();
-    }, 150);
-    return () => clearTimeout(timer);
+    const handleAfterPrint = () => {
+      onCloseRef.current?.();
+    };
+    window.addEventListener("afterprint", handleAfterPrint);
+    const timer = setTimeout(() => window.print(), 150);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
   }, [state]);
 
   if (!state) return null;

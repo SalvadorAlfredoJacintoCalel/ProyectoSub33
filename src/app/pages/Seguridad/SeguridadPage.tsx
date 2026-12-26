@@ -33,7 +33,12 @@ import {
   type CatalogoItem,
   type InsumoCatalogo,
 } from "../../../services/configuracionService";
-import { FIRMAS_OFICIALES, FIRMA_CLAVES } from "@/app/components/print/firmasOficiales";
+import {
+  FIRMAS_OFICIALES,
+  claveFirmaAnual,
+  esClaveFirmaOficial,
+  resolverAnioFirmas,
+} from "@/app/components/print/firmasOficiales";
 import {
   listarPermisosPorUsuario,
   asignarPermisosUsuario,
@@ -334,6 +339,8 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   const [nuevaClave, setNuevaClave] = useState("");
   const [nuevoValor, setNuevoValor] = useState("");
   const [firmasError, setFirmasError] = useState<Record<string, boolean>>({});
+  const [anioFirmas, setAnioFirmas] = useState(String(new Date().getFullYear()));
+  const [firmasAnioError, setFirmasAnioError] = useState(false);
   const [parametrosError, setParametrosError] = useState(false);
   const [nuevoParametroError, setNuevoParametroError] = useState(false);
 
@@ -560,8 +567,10 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
     });
   };
 
+  const anioFirmaActivo = resolverAnioFirmas(anioFirmas);
+
   const parametrosExtra = parametros.filter(
-    (p) => !PARAMETROS_PREDEFINIDOS.some((pre) => pre.clave === p.clave) && !FIRMA_CLAVES.includes(p.clave)
+    (p) => !PARAMETROS_PREDEFINIDOS.some((pre) => pre.clave === p.clave) && !esClaveFirmaOficial(p.clave)
   );
 
   const handleGuardarParametros = async () => {
@@ -584,6 +593,15 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
   };
 
   const handleGuardarFirmas = async () => {
+    const anioValido = /^\d{4}$/.test(anioFirmas.trim())
+      && Number(anioFirmas) >= 2000
+      && Number(anioFirmas) <= 2100;
+    if (!anioValido) {
+      setFirmasAnioError(true);
+      toast.warning("Indique un año válido para las firmas (2000–2100).");
+      return;
+    }
+    setFirmasAnioError(false);
     const limpios = parametros.map((p) => ({ ...p, valor: (p.valor ?? "").trim() }));
     const faltantes: Record<string, boolean> = {};
     FIRMAS_OFICIALES.forEach((f) => {
@@ -1170,7 +1188,64 @@ export function SeguridadPage({ userRole }: { userRole: UserRole }) {
 
             <div style={{ marginTop: 28, borderTop: "1px solid var(--border)", paddingTop: 20 }}>
               <p style={{ fontSize: 15, fontWeight: 800, color: "var(--text-1)", margin: "0 0 4px" }}>Directiva / Firmas Oficiales</p>
-              <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>Cargos de la directiva para las impresiones de Servicios, Cupones e Inventario (se actualizan cada 12 meses).</p>
+              <p style={{ fontSize: 12, color: "var(--text-3)", margin: "0 0 16px" }}>
+                Cargos y nombres de la directiva para las impresiones. Cada año puede tener sus propias firmas; si un campo anual queda vacío se usa el nombre configurado actualmente.
+              </p>
+              <div style={{ maxWidth: 180, marginBottom: 16 }}>
+                <Field label="Año de firmas">
+                  <input
+                    type="number"
+                    min={2000}
+                    max={2100}
+                    value={anioFirmas}
+                    onChange={(e) => {
+                      setAnioFirmas(e.target.value);
+                      setFirmasAnioError(false);
+                    }}
+                    placeholder={String(new Date().getFullYear())}
+                    style={inputStyle(firmasAnioError)}
+                    className={firmasAnioError ? "field-error-shake" : undefined}
+                    aria-invalid={firmasAnioError || undefined}
+                  />
+                </Field>
+              </div>
+              <p style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)", margin: "0 0 10px" }}>
+                Firma del año {anioFirmaActivo}
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {FIRMAS_OFICIALES.map((f) => {
+                  const claveCargo = claveFirmaAnual(f.clave, "CARGO", anioFirmaActivo);
+                  const claveNombre = claveFirmaAnual(f.clave, "NOMBRE", anioFirmaActivo);
+                  return (
+                    <div key={f.clave} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <Field label={`${f.cargo} · Cargo`}>
+                        <input
+                          type="text"
+                          aria-label={`Cargo ${f.cargo} ${anioFirmaActivo}`}
+                          value={getValor(claveCargo)}
+                          onChange={(e) => setValor(claveCargo, e.target.value)}
+                          placeholder={f.cargo}
+                          style={inputStyle()}
+                        />
+                      </Field>
+                      <Field label={`${f.cargo} · Nombre`}>
+                        <input
+                          type="text"
+                          aria-label={`Nombre ${f.cargo} ${anioFirmaActivo}`}
+                          value={getValor(claveNombre)}
+                          onChange={(e) => setValor(claveNombre, e.target.value)}
+                          placeholder={getValor(f.clave) || f.defaultNombre}
+                          style={inputStyle()}
+                        />
+                      </Field>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)", margin: "22px 0 10px" }}>
+                Nombres base (respaldo para años sin configuración)
+              </p>
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 {FIRMAS_OFICIALES.map((f) => (
                   <Field key={f.clave} label={f.cargo}>

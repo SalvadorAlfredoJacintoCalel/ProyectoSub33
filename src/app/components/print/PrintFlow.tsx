@@ -28,11 +28,13 @@ export function PrintFlow({
   useEffect(() => {
     if (!printing) return;
     injectPrintPageRule("letter", orientation);
-    const timer = setTimeout(() => {
-      window.print();
-      setPrinting(false);
-    }, 150);
-    return () => clearTimeout(timer);
+    const handleAfterPrint = () => setPrinting(false);
+    window.addEventListener("afterprint", handleAfterPrint);
+    const timer = setTimeout(() => window.print(), 150);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
   }, [printing, orientation]);
 
   return (

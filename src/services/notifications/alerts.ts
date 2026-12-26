@@ -2,6 +2,7 @@ import { listDraftsForUser } from "@/services/drafts/draftRegistry";
 import { vehiculosService } from "@/services/vehiculosService";
 import { notificacionesService } from "@/services/notificacionesService";
 import { apiClient } from "@/services/api/client";
+import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 
 export type AlertKind =
   | "draft"
@@ -104,6 +105,16 @@ function claveEdicion(modulo: string | null | undefined, entidadId: number | nul
 const DISMISSED_PREFIX = "sub33.notif.dismissed.";
 const LASTSEEN_PREFIX = "sub33.notif.lastseen.";
 const COOLDOWN_PREFIX = "sub33.notif.cooldown.";
+const AVISOS_WINDOW_PREFIX = "sub33.avisos.ventana.";
+
+export type VentanaAvisosPeriodo = "AM" | "PM";
+
+export interface VentanaAvisosActual {
+  clave: string;
+  fecha: string;
+  periodo: VentanaAvisosPeriodo;
+  etiqueta: string;
+}
 
 export const NOTIFY_COOLDOWN_MS = 8 * 60 * 60 * 1000;
 
@@ -173,6 +184,65 @@ export function markNotified(username: string | null | undefined, now = Date.now
   if (!hasStorage()) return;
   try {
     localStorage.setItem(scopeKey(COOLDOWN_PREFIX, username), String(now));
+  } catch {
+    /* noop */
+  }
+}
+
+const avisosVentanaMemoria = new Map<string, string>();
+
+function horaGuatemala(now: Date): number {
+  try {
+    const hora = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Guatemala",
+      hour: "2-digit",
+      hour12: false,
+    }).format(now);
+    return Number(hora) % 24;
+  } catch {
+    return now.getHours();
+  }
+}
+
+/** Ventana diaria de avisos según la hora de Guatemala (AM: 00:00–11:59, PM: 12:00–23:59). */
+export function getVentanaAvisosActual(now: Date = new Date()): VentanaAvisosActual {
+  const fecha = guatemalaTodayISO(now);
+  const periodo: VentanaAvisosPeriodo = horaGuatemala(now) < 12 ? "AM" : "PM";
+  return {
+    clave: `${fecha}:${periodo}`,
+    fecha,
+    periodo,
+    etiqueta: periodo === "AM" ? "Mañana" : "Tarde",
+  };
+}
+
+function leerVentanaAvisos(username: string | null | undefined): string {
+  const key = scopeKey(AVISOS_WINDOW_PREFIX, username);
+  if (!hasStorage()) return avisosVentanaMemoria.get(key) ?? "";
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return avisosVentanaMemoria.get(key) ?? "";
+  }
+}
+
+export function avisosYaMostradosEnVentana(
+  username: string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  return leerVentanaAvisos(username) === getVentanaAvisosActual(now).clave;
+}
+
+export function marcarVentanaAvisosMostrada(
+  username: string | null | undefined,
+  now: Date = new Date()
+): void {
+  const key = scopeKey(AVISOS_WINDOW_PREFIX, username);
+  const valor = getVentanaAvisosActual(now).clave;
+  avisosVentanaMemoria.set(key, valor);
+  if (!hasStorage()) return;
+  try {
+    localStorage.setItem(key, valor);
   } catch {
     /* noop */
   }

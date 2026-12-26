@@ -73,11 +73,13 @@ export function MantenimientoTab({
   const [finalizando, setFinalizando] = useState(false);
   const [mostrarEliminados, setMostrarEliminados] = useState(false);
 
-  const vehiculo = vehiculos.find((v) => String(v.vehiculoId) === vehiculoId) ?? null;
+  const listaVehiculos = Array.isArray(vehiculos) ? vehiculos.filter(Boolean) : [];
+  const vehiculo = listaVehiculos.find((v) => String(v.vehiculoId) === vehiculoId) ?? null;
 
   useEffect(() => {
-    if (!vehiculoId && vehiculos.length > 0) {
-      setVehiculoId(String(vehiculos[0].vehiculoId));
+    const primero = Array.isArray(vehiculos) ? vehiculos.find(Boolean) : null;
+    if (!vehiculoId && primero) {
+      setVehiculoId(String(primero.vehiculoId));
     }
   }, [vehiculoId, vehiculos]);
 
@@ -88,7 +90,8 @@ export function MantenimientoTab({
     }
     setLoading(true);
     try {
-      setMantenimientos(await cargarMantenimientos(Number(vehiculoId), mostrarEliminados));
+      const lista = await cargarMantenimientos(Number(vehiculoId), mostrarEliminados);
+      setMantenimientos(Array.isArray(lista) ? lista.filter(Boolean) : []);
     } catch {
       // Conservar los mantenimientos previos ante fallos de red.
     } finally {
@@ -104,9 +107,9 @@ export function MantenimientoTab({
     void recargarLista();
   });
 
-  const totalCosto = mantenimientos.reduce((s, m) => s + Number(m.costo || 0), 0);
+  const totalCosto = mantenimientos.reduce((s, m) => s + Number(m?.costo || 0), 0);
   const ultimo = mantenimientos[0] ?? null;
-  const enProceso = mantenimientos.filter((m) => m.estado === "En proceso").length;
+  const enProceso = mantenimientos.filter((m) => m?.estado === "En proceso").length;
 
   async function eliminar(m: VehiculoMantenimiento) {
     if (!vehiculo) return;
@@ -138,8 +141,8 @@ export function MantenimientoTab({
     }
   }
 
-  async function finalizar(m: VehiculoMantenimiento) {
-    if (!vehiculo || !onFinalizar) return;
+  async function finalizar(m: VehiculoMantenimiento | null) {
+    if (!vehiculo || !m || !onFinalizar) return;
     const ok = await alert.confirm(
       "Finalizar mantenimiento",
       "La unidad quedará liberada del estado Mantenimiento y disponible para cambiar su estado operativo.",
@@ -246,7 +249,7 @@ export function MantenimientoTab({
             placeholder="Selecciona vehículo"
             value={vehiculoId}
             onChange={setVehiculoId}
-            options={vehiculos.map((v) => ({
+            options={listaVehiculos.map((v) => ({
               value: String(v.vehiculoId),
               label: `${v.codigo ? `#${v.codigo} · ` : ""}${v.marca} ${v.modelo}${v.noUnidad ? ` · Unidad ${v.noUnidad}` : ""}`,
             }))}
@@ -276,6 +279,7 @@ export function MantenimientoTab({
         pageSizeOptions={[5, 10, 20, 50]}
         zebra
         onRowClick={(m) => {
+          if (!m) return;
           if (esTipoMantenimientoRapido(m.tipo)) {
             setDetalle(null);
             setDetalleRapido(m);
@@ -310,8 +314,8 @@ export function MantenimientoTab({
             <Button variant="outline" onClick={() => { if (vehiculo && detalle) onImprimir(vehiculo, detalle); }}>
               <Printer size={15} /> Imprimir
             </Button>
-            {detalle.estado === "En proceso" && onFinalizar && (
-              <Button variant="brand" loading={finalizando} onClick={() => void finalizar(detalle)}>
+            {detalle?.estado === "En proceso" && onFinalizar && (
+              <Button variant="brand" loading={finalizando} onClick={() => detalle && void finalizar(detalle)}>
                 <CheckCircle2 size={15} /> Finalizar
               </Button>
             )}
