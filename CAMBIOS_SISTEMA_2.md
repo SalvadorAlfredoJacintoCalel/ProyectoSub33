@@ -129,3 +129,187 @@ Se verificó contra `init.sql` (`usuario_permisos` y catálogo `permisos`) que l
 - `npm run typecheck` → OK (0 errores).
 - `npm run test` → **63/63**.
 - Archivos en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-24 - Corrección quirúrgica: finalización de mantenimientos, detalle completo y Ver hoja en solo lectura
+
+### Alcance
+Se corrigió únicamente el frontend de Vehículos. **No** se modificó la base de datos, el flujo de Mantenimiento rápido, Finanzas ni la seguridad de Fase 1.
+
+### Punto 1 - Finalizar mantenimiento y liberar la unidad
+- `MantenimientoModal.tsx`: nuevo prop `onFinalizar` (`:184`); al finalizar un mantenimiento `En proceso`, `handleSubmit` guarda la hoja completa y luego llama al endpoint existente mediante `onFinalizar` (`:364-365`, `:434-436`) en lugar de limitarse a enviar `estado: "Finalizado"` por el `PUT`.
+- `VehiculosPage.tsx`: `finalizarMantenimientoPorId` (`:517-533`) usa `vehiculosService.finalizarMantenimiento` (`POST /api/vehiculos/mantenimientos/{id}/finalizar`), actualiza el detalle/unidad/target, recarga listado y estadísticas y emite cambios. Se conecta al drawer (`:900`) y al modal (`:939`).
+- `MantenimientoTab.tsx` y `VehiculoDrawer.tsx` conservan el botón `Finalizar` para mantenimientos `En proceso` y usan el mismo flujo del padre; la unidad se libera al finalizar incluso cuando estaba bloqueada.
+
+### Punto 2 - Hoja completa de una vez, sin «Guardar avance»
+- `MantenimientoModal.tsx`: se eliminó el botón `Guardar avance`; el footer (`:489-540`) muestra `Cerrar` en solo lectura, `Cancelar` + `Guardar ingreso` en creación nueva, `Cancelar` + `Finalizar mantenimiento` cuando está `En proceso`, y `Cancelar` + `Guardar cambios` cuando ya está `Finalizado`.
+- `VehiculosPage.tsx`: `guardarMantenimientoDesdeDetalle` (`:558-588`) actualiza el target y evita el toast prematuro cuando el guardado es el paso previo a la finalización por endpoint.
+
+### Punto 3 - «Ver hoja» en solo lectura y «Ver detalle» completo
+- `VehiculosPage.tsx`: estado `mantenimientoSoloLectura` (`:112`), activado desde `verMantenimientoAsignacion` para `Ver hoja` de mantenimientos completos (`:447`) y pasado como `readOnly` al modal (`:938`); se limpia al abrir/cerrar/editar otras hojas.
+- `MantenimientoModal.tsx`: en `readOnly` se ignora el borrador, no se guarda borrador, `handleSubmit` no envía, el formulario queda dentro de `<fieldset disabled={readOnly}>` (`:544-888`), se oculta `DraftBanner` y no se muestran acciones de guardar/finalizar; título y descripción indican solo lectura (`:467-488`, `:497`).
+- `DetalleAsignacionModal.tsx`: carga el `VehiculoMantenimiento` completo por `mantenimientoId` (`:86-120`) y muestra todos los campos agrupados por sistemas en `DetalleCompletoMantenimiento` (`:188-189`, `:264-341`): datos del servicio, pedales/controles, fluidos/motor, accesorios de emergencia, inspección estética/carrocería, bitácora y control de personal. La rama de mantenimiento rápido se conserva intacta y hay fallback con los datos de la asignación mientras carga.
+
+### Verificación
+- `npm run typecheck` → OK (0 errores).
+- `npm run build` → OK.
+- `npm run test` → **63/63** (10 archivos).
+- Sin cambios de backend en esta tarea (no aplica `dotnet build`).
+- Archivos modificados en UTF-8 sin BOM: `VehiculosPage.tsx`, `MantenimientoModal.tsx`, `DetalleAsignacionModal.tsx`. Sin `git commit` ni `git push`.
+
+## 2026-12-24 - Adquisiciones (referencia, impresión oficial y firmas anuales) y notificaciones AM/PM
+
+### Alcance
+Cambios exclusivamente de frontend. **No** se modificó el esquema ni las tablas de la base de datos, `.csproj`, `global.json`, ni el flujo `finalizar`/`estado-operativo` de Vehículos. Las notificaciones sincronizan con los endpoints existentes (`GET /api/notificaciones`, `PATCH /api/notificaciones/{id}/leida`, `PATCH /api/notificaciones/leidas`).
+
+### Adquisiciones
+- `DonacionesPage.tsx`: helpers `codigoLectorUsb` (`:77`), `referenciaVisible` (`:86`) y `codigoParaImpresion` (`:91`). Civil conserva el recibo/libro; Central muestra el código del lector USB (material o `noRecibo` de respaldo) con fallback `Sin código`.
+- Tabla (`:688-762`): Referencia muestra el código en monoespaciado, truncado con tooltip del valor completo y `tabular-nums`; Donante y Activo incluyen tooltip completo; Fecha y Valor usan `tabular-nums`; los valores KPI también usan `tabular-nums` (`:149`).
+- Filtros (`:901-960`): `FiltroEliminados` se integró en la misma fila flex de búsqueda, origen y fechas; se eliminó la fila separada y no se agregaron columnas.
+- Impresión (`:483-515`, `:1003-1010`): reemplaza la hoja genérica por `InventarioCentralPrintSheet`, conservando encabezado amarillo, columnas `Sub.`, `Codigo`, `Descripcion del activo`, `Valor`, fila `Total de Inventario (AÑO)` y bloque de firmas. Título `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. [MES AÑO]` calculado con `periodoAdquisiciones` (`:107`) y año con `anioAdquisiciones` (`:117`). Respeta búsqueda, origen, fechas, papelera y permisos de impresión.
+- `AvisosImportantesModal`: los avisos de adquisiciones se navegan con módulo normalizado `donaciones`/`Adquisiciones`.
+
+### Firmas anuales reutilizables
+- `firmasOficiales.ts`: `resolverAnioFirmas` (`:30`), `claveFirmaAnual` (`:36`), `esClaveFirmaOficial` (`:40`) y `buildFirmasOficiales(parametros, anio)` (`:50`). Claves anuales `{CLAVE}_{AÑO}_CARGO` y `{CLAVE}_{AÑO}_NOMBRE` en `parametros_sistema`; si faltan, usa cargo por defecto y nombre legacy configurado o default. Las claves anuales se excluyen de “Otros parámetros”.
+- `SeguridadPage.tsx`: selector de año (`:1195`), edición de cargo y nombre por cada directivo del año (`:1213-1244`), sección de nombres base de respaldo (`:1247-1272`) y guardado con validación de año (`:595-624`).
+- Impresiones actualizadas para resolver firmas según el año del documento: `InventarioPage.tsx` valorizado (`:1286-1289`, usa año filtrado), `CuponesTab.tsx` (`:257`, usa año/mes), `ReportesPage.tsx` (`:377-380` y PDF `:566-581`, usa año(s) del reporte), y Adquisiciones (`DonacionesPage.tsx:512`).
+
+### Notificaciones (2 ventanas diarias)
+- `alerts.ts`: ventana diaria por usuario con fecha/hora de Guatemala, AM (00:00-11:59) y PM (12:00-23:59): `getVentanaAvisosActual` (`:208`), `avisosYaMostradosEnVentana` (`:229`) y `marcarVentanaAvisosMostrada` (`:236`), persistidas en `localStorage` con clave por usuario (`sub33.avisos.ventana.<usuario>`).
+- `AvisosImportantesModal.tsx`: comprueba la ventana antes de abrir y la marca solo al mostrar avisos (`:159-195`, `:285-288`); temporizador de 30 s para detectar cambio AM/PM con la aplicación abierta (`:162-169`). Los avisos se agrupan por módulo con etiqueta y contador por módulo (`:305-327`, `:425-440`), contador total (`:408-420`) y prioridad (`prioridadNotificacion`, `:90-106`) ordenando grupos y tarjetas por criticidad/alta prioridad, con insignias `Crítica`/`Alta`.
+- La apertura/cierre con “Continuar” no marca notificaciones como leídas. `cerrar` y `revisar` llaman a `marcarNotificacionLeida` (`:343-370`), que usa `notificacionesService.marcarLeida` y emite `notificaciones` para refrescar la campana. Revisar también marca leída antes de navegar.
+
+### Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK.
+- `npm run test` -> **63/63** (10 archivos).
+- Sin cambios de backend; no aplica `dotnet build`.
+- Archivos de la tarea verificados en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-24 - Cierre de impresión A4, origen unificado de Vehículos, Ver hoja rápida en solo lectura, foco y descarte definitivo de avisos
+
+### Alcance
+Cambios exclusivamente de frontend. **No** se modificó el esquema ni las tablas de PostgreSQL, `.csproj`, `global.json`, ni el flujo `finalizar`/`estado-operativo` de Vehículos. Se conservan las **63/63** pruebas.
+
+### Punto 1 - Impresión Central en A4 horizontal
+- `InventarioCentralPrintSheet.tsx:21`: `@page { size: A4 landscape; margin: 0.748in 0.709in; }` (antes Carta vertical). La hoja usa Times New Roman, tabla en 10pt y encabezado amarillo (`:30-34`, `:40-46`); columnas alineadas con la referencia (`Sub.` 9.14%, `Codigo` 11.27%, `Valor` 20.4%). Se respetó el título mensual, la fila `Total de Inventario (AÑO)` y el bloque de firmas; no se copió `SEED`, `localStorage` ni el panel HTML de `inventario-activos-excel (1).md`.
+
+### Punto 2 - Origen unificado de Vehículos a "Donado"
+- `VehiculoFormModal.tsx`: `EMPTY.origen` (`:79`) y `fromVehiculo.origen` (`:107`) fijan `"Donado"`; el selector de origen se sustituye por un campo deshabilitado `Donado` (`:478`). `esDonado` queda siempre cierto, por lo que los datos de adquisición (donante, DPI/NIT, teléfono, fecha y recibo) se muestran y validan siempre; el payload conserva `origen: form.origen`.
+- `vehiculos.ts:8`: el tipo `OrigenVehiculo` conserva `"Compra Propia" | "Donado"` para no romper la lectura de registros históricos; la creación/edición ya no puede emitir `"Compra Propia"`.
+
+### Punto 3 - "Ver hoja" de mantenimiento rápido en solo lectura
+- `MantenimientoRapidoModal.tsx`: nueva prop `readOnly` (`:17`); `soloLectura` (`:57`) deshabilita descripción, fecha, costo y motivo (`:224`, `:243`, `:270`, `:306`), omite el guardado en `handleSubmit` (`:92`) y oculta el botón `Guardar mantenimiento rápido` (`:333`) dejando solo `Cerrar`. El título cambia a `Detalle de Asignación (Mantenimiento Rápido)` (`:158`).
+- `VehiculosPage.tsx`: estado `mantRapidoSoloLectura` (`:122`); `verMantenimientoAsignacion` lo activa en la rama rápida (`:444`) y se desactiva en `registrarDesdeAsignacion` (`:391`), `abrirHojaMantenimiento` (`:498`), `onEditar` (`:781`) y al cerrar (`:975`); se pasa como `readOnly` (`:970`).
+
+### Punto 4 - Foco y restauración del Drawer
+- `drawer.tsx`: `onClose` estabilizado en `onCloseRef` (`:57-58`) para que el efecto no dependa de su identidad; la captura del elemento a restaurar ocurre solo en la transición a abierto (`:61-67`) y no se sobrescribe con el panel; el foco se restaura únicamente si el elemento sigue conectado al documento (`:110`). Se eliminó la dependencia `[open, onClose]` que re-ejecutaba limpieza/captura en cada render.
+
+### Punto 5 - Descarte definitivo e idempotencia de avisos
+- `notificacionesService.ts`: `marcarLeida` deduplica llamadas en vuelo con `leidasEnProceso` (`:6`, `:12-22`), evitando PATCH redundantes a la misma notificación.
+- `AvisosImportantesModal.tsx`: filtra avisos ya descartados al cargar, tanto notificaciones (`:229`) como borradores (`:207`), vía `isDismissed`; agrega `signature` a los avisos (`:215`, `:255`). `cerrar` y `revisar` ahora también llaman `dismissAlert` (`:364`, `:377`) para que el aviso desaparezca definitivamente del modal y de la campana, sin vaciar avisos pendientes.
+
+### Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK.
+- `npm run test` -> **63/63** (10 archivos).
+- Sin cambios de backend; no aplica `dotnet build`.
+- Archivos modificados en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-25 - Impresión unificada de Inventario Central, encabezados/pies de navegador y pie extra
+
+### Alcance
+Cambios exclusivamente de frontend. **No** se modificó el esquema ni las tablas de PostgreSQL, `.csproj`, `global.json` ni el flujo de Vehículos. **No** se tocaron los archivos de Cupones de Vehículos (`CuponesTab.tsx`, `ReporteCuponesPrintModal.tsx`) ni sus pruebas. Sin `git commit` ni `git push`.
+
+### Punto 1 - Inventario usa la hoja Central unificada
+- `src/app/components/print/InventarioCentralPrintSheet.tsx`: nueva ubicación compartida de la hoja Central (Inventario y Adquisiciones Central); se eliminó la versión anterior en `src/app/pages/Inventario/InventarioCentralPrintSheet.tsx`. Conserva solo la tabla oficial: `@page { size: A4 landscape; margin: 0; }` (`:28`), márgenes visuales con `padding: 0.748in 0.709in` (`:30`), `table-layout: fixed` (`:39`), `colgroup` 9.14% / 11.27% / 59.2% / 20.4% (`:42-45`), cabeceras `#ffff00` (`:55-71`), `thead { display: table-header-group; }` (`:53`), `tr { break-inside: avoid; }` (`:54`), `tfoot` cerrado con borde 2px `#000`, sin huecos y total `white-space: nowrap` (`:85-103`, `:188-197`), fila `Total de Inventario (AÑO)` (`:193`) y `FirmaDirectivaBlock` (`:201`). Sin controles, `SEED`, `localStorage` ni textos extra. El `afterprint` limpia la regla inyectada y notifica `onClose` (`:130-146`).
+- `src/app/pages/Inventario/InventarioPage.tsx`: import actualizado en `:43`; ItemsTab dejó de usar `usePrintList` y `PrintSheetHost` (tabla vieja de 7 columnas) y ahora usa `handleImprimir` (`:334-375`), que consulta `inventarioService.getItems` con búsqueda, stock, papelera, origen y fechas vigentes (`:339-348`), arma filas `{ subestacion, codigo, descripcion, valor }` (`:356-363`), título oficial con `nombrePeriodo` (`:364-366`), año del filtro (`:351-355`) y firmas con `buildFirmasOficiales` (`:368`); botón protegido por `puedeImprimir("inventario")` (`:887-891`) y render de `InventarioCentralPrintSheet` (`:1083-1090`). Se conservan filtros, permisos y `useDataChanged("inventario", ...)` (`:107`, `:430`); ValorizadoTab sigue con la misma hoja (`:1444-1451`).
+- `src/app/pages/Donaciones/DonacionesPage.tsx`: import actualizado a `@/app/components/print/InventarioCentralPrintSheet` (`:48`); el render de Central (`:1052-1059`) sigue usando la hoja compartida.
+
+### Punto 2 - `@page` con margen 0 y sin pie extra
+- `src/styles/print.css`: se agregó `@page { margin: 0; }` dentro de `@media print` (`:6`), complementando `buildPageCss` de `src/app/components/print/printFormat.tsx` (`:10`, ya con `@page { size: ...; margin: 0; }`), para que el navegador no dibuje fecha/hora, `Sub33`, `localhost` ni `1/1` en Inventario, Adquisiciones (Central y Civil) y demás impresiones.
+- `src/app/components/print/PrintSheet.tsx`: se eliminó la prop `footerText` (`:8-19`) y el `<footer>` extra `"Subestación 33, San Lucas Tolimán - Sololá"`; el contenido termina en el bloque de firmas (`:123-128`).
+- `src/app/components/print/PrintDetailSheet.tsx`: se eliminó el `<footer>` extra `"Subestación 33, San Lucas Tolimán - Sololá"`; la tabla de campos cierra el contenido (`:104-105`).
+- `src/app/pages/Reportes/ReportesPage.tsx`: se eliminó el prop `footerText="Subestación 33, San Lucas Tolimán - Sololá"` del `<PrintSheet>` (`:434-444`).
+- Sin cambios adicionales en `PrintSheetHost.tsx`, `PrintDetailHost.tsx` ni `PrintFlow.tsx`: se conserva el montaje antes de `window.print()` (temporizador de 150 ms) y la limpieza/cierre en `afterprint` (`PrintSheetHost.tsx:21-33`, `PrintDetailHost.tsx:18-30`, `PrintFlow.tsx:28-38`).
+
+### Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3068 módulos).
+- `npm run test` -> **63/63** (10 archivos; incluye `ReporteCuponesPrintSheet.test.tsx` sin cambios).
+- Sin cambios de backend; no aplica `dotnet build`.
+- Archivos de la tarea verificados en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-25 - Estabilidad de Mantenimiento, márgenes de impresión, selector Anual/Por mes y auditoría
+
+### Alcance
+Cambios exclusivamente de frontend. **No** se modificó el esquema ni las tablas de PostgreSQL, `.csproj`, `global.json` ni el flujo de Vehículos. **No** se tocaron Cupones de Vehículos (`CuponesTab.tsx`, `ReporteCuponesPrintModal.tsx`, sus hojas ni sus pruebas). Sin `git commit` ni `git push`.
+
+### Punto 1 - Crash nulo en `MantenimientoTab.tsx`
+- Causa raíz: el pie del `Drawer` se renderizaba aunque `detalle` fuera `null` y evaluaba `detalle.estado` sin guarda (línea ~313); `tsconfig.json` tiene `"strict": false`, por lo que TypeScript no lo detectó.
+- `src/app/pages/Vehiculos/components/MantenimientoTab.tsx`: la lista de vehículos se normaliza a arreglo con elementos válidos (`:76-77`, `:80`) y el efecto de autoselección usa el primer vehículo válido; `recargarLista` normaliza la respuesta de mantenimientos (`:94`); `totalCosto` y `enProceso` usan encadenamiento opcional (`:110-112`); `finalizar` acepta `VehiculoMantenimiento | null` y retorna temprano si falta vehículo, mantenimiento o callback (`:144-145`); el selector usa `listaVehiculos` (`:252`); `onRowClick` ignora filas nulas (`:282`); el pie usa `detalle?.estado` y guarda el clic (`:317-318`).
+- Revisión de vecinos sin cambios necesarios: `DetalleMantenimientoRapidoModal` ya retorna `null` sin mantenimiento; `formatFechaCorta`/`formatMoneda` y `esTipoMantenimientoRapido` toleran valores nulos.
+
+### Punto 2 - Encabezados/pies de navegador en impresión (sin Cupones)
+- `src/app/components/print/printFormat.tsx:10`: `buildPageCss` emite `@page { size: ...; margin: 0; }` a nivel superior además de dentro de `@media print`, para que la regla se aplique aunque el navegador ignore `@page` anidado.
+- `src/styles/print.css:5,8`: `@page { margin: 0; }` a nivel superior y dentro de `@media print`; `:49` agrega `box-sizing: border-box` a `.print-sheet`/`.print-area`; `:52-55` añade una compensación segura de márgenes internos (`padding: 10mm 12mm`) solo para `.print-sheet` sin clase `.ic-print-sheet`, sin hijo directo con `padding` inline y sin `table.excel-table` directo, evitando doble padding en hojas que ya lo aplican, en Central y en Cupones.
+- Las hojas no-Cupones conservan su padding interno propio (`PrintSheet`, `PrintDetailSheet`, `InventarioCentralPrintSheet` `.ic-print-sheet` 0.748in/0.709in, etc.); no se alteró `CuponesTab.tsx` ni su `@page` de 8 mm.
+- Nota operativa: si Chrome/Edge en Windows sigue mostrando fecha/título/URL o numeración, desactivar **"Encabezados y pies de página"** en el diálogo de impresión; el navegador no permite suprimirlos por CSS en todos los casos.
+
+### Punto 3 - Selector de periodo de impresión (Anual / Por mes)
+- Nuevo `src/app/components/print/PrintPeriodSelector.tsx`: tipos `ModoImpresion` (`:3`) y `PeriodoImpresion` (`:5`), `periodoImpresionInicial()` (`:16`), `rangoImpresion()` (`:21`) que devuelve `desde`/`hasta` (año completo o primer/último día del mes con años bisiestos), `anio` y `titulo` (`Año YYYY` o `Mes YYYY`), y el componente `PrintPeriodSelector` (`:56`) con selects accesibles de modo, mes (solo en `Por mes`) y año (rango actual-5 a actual+1), con prop `disabled`.
+- `src/app/pages/Inventario/InventarioPage.tsx`: import (`:44`); ItemsTab agrega estado de periodo (`:271`), `handleImprimir` consulta `inventarioService.getItems` con `rango.desde`/`rango.hasta` (`:314-352`), conserva búsqueda, stock, origen y papelera, y usa `rango.anio`/`rango.titulo` para firmas y título; selector junto al botón dentro de `puedeImprimir("inventario")` (`:866-872`); render de `InventarioCentralPrintSheet` (`:1067`). ValorizadoTab agrega estado y handler `handleImprimirValorizado` (`:1200`, `:1262-1296`) que prepara la impresión con el periodo elegido, consulta 1000 ítems, arma firmas y abre la hoja; selector y botón con estado `Preparando...` (`:1361-1368`); render con `printRows`/`printTitulo`/`printAnio`/`printFirmas` (`:1452`). Los filtros de pantalla (`desde`/`hasta`, `vdesde`/`vhasta`) y permisos no cambiaron.
+- `src/app/pages/Donaciones/DonacionesPage.tsx`: import (`:49`) y estado de periodo (`:411`); `handleImprimirCentral` (`:458-495`) y `handleImprimirCivil` (`:497-532`) usan `rangoImpresion` para las fechas de consulta, año de firmas y título Central (`Año YYYY` / `Mes YYYY`); selector junto a los botones dentro de `vista === "registros" && puedeImprimir("donaciones")` (`:879-882`); el resumen de filtros de Civil ahora muestra `Origen: Civil`, `Periodo: ...`, búsqueda y papelera (`:1039-1045`). Se retiraron helpers locales de periodo que quedaron sin uso; filtros de pantalla y permisos intactos.
+
+### Punto 4 - Verificación, regresiones y auditoría de seguridad
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3069 módulos).
+- `npm run test` -> **63/63** (10 archivos; incluye `ReporteCuponesPrintSheet.test.tsx` sin cambios).
+- Revisión cruzada sin regresiones detectadas en Inventario (Items/Valorizado), Adquisiciones (Central/Civil), Vehículos (Mantenimiento) y módulos de impresión; Cupones sin tocar.
+- Auditoría de seguridad en archivos tocados/nuevos: sin `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `localStorage`/`sessionStorage` ni secretos/credenciales; los valores de los selectores son constantes controladas y todo texto se renderiza vía JSX escapado; las consultas de impresión usan los mismos servicios y permisos existentes. Sin hallazgos críticos nuevos.
+- Archivos de la tarea verificados en UTF-8 sin BOM (`BOM=False`); sin `git commit` ni `git push`.
+
+## 2026-12-25 - Retiro del selector de periodo y limpieza de márgenes de impresión (Inventario, Adquisiciones y Finanzas)
+
+### Alcance
+Cambios exclusivamente de frontend, sin `git commit` ni `git push`. **No** se tocaron `CuponesTab.tsx`, `ReporteCuponesPrintModal.tsx` ni sus pruebas, ni el flujo de Vehículos. Tampoco se modificó `global.json` (cambio local preexistente). El `@page { margin: 8mm; }` propio de Cupones conserva su comportamiento al no usar `!important` en la regla global de `print.css`.
+
+### Punto 1 - Retiro del selector extra de periodo (Anual / Por mes)
+- `src/app/pages/Inventario/InventarioPage.tsx`: se eliminó el import y los estados `periodoImpresion` de Items y Valorizado, y los `<PrintPeriodSelector>` de ambos botones (`:890`, `:1379`). Se restauraron los helpers locales `capitalizar` (`:61`), `nombrePeriodo` (`:65`) y `anioDesdeFiltros` (`:83`). Items consulta ahora con `desde`/`hasta` de pantalla (`:341-371`), usa `nombrePeriodo(desde, hasta)` en el título (`:368`), año de filtro para firmas y `setPrintAnio` (`:370-371`), y conserva `puedeImprimir("inventario")` (`:890`). Valorizado consulta con `vdesde`/`vhasta` (`:1280-1306`), título con `nombrePeriodo(vdesde, vhasta)` (`:1303`) y firmas del año del filtro (`:1305-1306`). `useDataChanged("inventario", ...)`, permisos, filtros y hojas `InventarioCentralPrintSheet` (`:1086`, `:1465`) intactos.
+- `src/app/pages/Donaciones/DonacionesPage.tsx`: se eliminó el import, el estado `periodoImpresion` y el `<PrintPeriodSelector>` del bloque de botones Central/Civil (`:905-913`). Se restauraron `MESES_PERIODO` (`:98`), `fechaFiltro` (`:103`), `periodoAdquisiciones` (`:109`) y `anioAdquisiciones` (`:126`). `handleImprimirCentral` (`:489-525`) y `handleImprimirCivil` (`:527-560`) consultan con `desde`/`hasta` de pantalla, calculan año con `anioAdquisiciones(desde, hasta)` (`:505`, `:543`) y título Central con `periodoAdquisiciones(desde, hasta)` (`:515`); el resumen de filtros Civil usa el mismo cálculo (`:1064`). Permisos `vista === "registros" && puedeImprimir("donaciones")`, botones, `PrintSheetHost` (`:1059`) y `useDataChanged` intactos.
+- `src/app/components/print/PrintPeriodSelector.tsx`: eliminado; no quedan referencias ni tests que lo importen.
+
+### Punto 2 - Márgenes de impresión y contenedor sin padding
+- `src/styles/print.css`: se mantiene `@page { margin: 0; }` a nivel superior (`:5`) y dentro de `@media print` (`:8`); las hojas `.print-sheet`/`.print-area` ahora fuerzan `padding: 0 !important` (`:39-50`) y se retiró la regla fallback que añadía `padding: 10mm 12mm` al contenedor. El padding interno de cada hoja se conserva: `PrintSheet.tsx:80`, `PrintDetailSheet.tsx:71`, `InventarioCentralPrintSheet.tsx:30` y las hojas de Vehículos/Emergencias/Actas.
+- `src/app/components/print/printFormat.tsx`: `buildPageCss` (`:10`) emite `margin: 0 !important` en `@page` superior y en `@media print`, de modo que `injectPrintPageRule` prevalece sobre reglas `@page` no deseadas; `PrintSheetHost.tsx:23` y `PrintDetailHost.tsx:20` lo aplican antes de imprimir.
+- `src/app/components/print/InventarioCentralPrintSheet.tsx`: `@page { size: A4 landscape; margin: 0 !important; }` (`:28`); el portal ahora separa el contenedor `<div className="print-sheet">` (`:153`) del contenido con padding `<div className="ic-print-sheet">` (`:154`, padding `0.748in 0.709in` en `:30`), conservando tabla y firmas dentro del área imprimible segura.
+- Finanzas se verificó sin cambios de código: `FinanzasPage.tsx` usa `PrintSheetHost` (`:575`) y `PrintDetailHost` (`:582`) con `usePrintList`/`usePrintDetail` (`:140`, `:159`), por lo que recibe la regla `@page` con margen 0 y el padding interno de `PrintSheet`/`PrintDetailSheet`; no tiene CSS ni portal de impresión propio.
+
+### Punto 3 - Verificación, regresiones y auditoría de seguridad
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3068 módulos).
+- `npm run test` -> **63/63** (10 archivos; incluye `ReporteCuponesPrintSheet.test.tsx`, `finanzas.test.ts`, `finanzas.integration.test.ts` y pruebas de Cupones sin cambios).
+- Revisión cruzada sin regresiones detectadas en Inventario (Items/Valorizado), Adquisiciones (Central/Civil), Finanzas, Vehículos y Cupones; `PrintPeriodSelector.tsx` eliminado y sin referencias.
+- Auditoría de seguridad en archivos tocados: sin `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval`, `new Function`, `localStorage`/`sessionStorage`, `document.cookie` ni secretos/credenciales; los textos siguen renderizados vía JSX escapado, las consultas usan los servicios existentes y los permisos `puedeImprimir` se mantienen. Sin hallazgos críticos nuevos.
+- Archivos de la tarea verificados en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-25 - Exportación a Excel de Vehículos › Cupones (botón "Descargar Excel")
+
+### Alcance
+Cambios exclusivamente de frontend en el módulo Vehículos › Cupones, sin `git commit` ni `git push`. **No** se modificó la impresión: `ReporteCuponesPrintModal.tsx`, `ReporteCuponesPrintSheet`, `FirmaDirectivaBlock.tsx`, `firmasOficiales.ts`, `print.css` ni el flujo `imprimirReporte` / `window.print()` quedaron intactos. Tampoco se tocó el servicio (`vehiculosService.getReporteImpresion`) ni los tipos de `@/types/vehiculos`. No se agregaron dependencias nuevas: `exceljs` ya estaba en `package.json` (`:51`).
+
+### Punto 1 - Nuevo exportador de Excel
+- `src/app/pages/Vehiculos/utils/exportarReporteCuponesExcel.ts` (nuevo): `construirLibroCupones` (`:139`) replica el diseño de la hoja impresa con las mismas 15 columnas (`ANCHOS` derivados de `PORCENTAJES` con `FACTOR_ANCHO`), encabezados combinados (DATOS DEL VEHICULO / DATOS DE CUPONES), grises de encabezado/subencabezado, fila "SE RECIBIERON CUPONES", detalle con firmas como imagen, tres filas separadoras, los tres totales y el bloque de firmas de la directiva. Los montos/números se guardan como números reales con formato (`FORMATO_Q`, `0`, `0.00`, `General`); fechas como `dd/mm/aaaa`; `nombreArchivoCupones` (`:285`) genera `Reporte_Cupones_MES_AAAA.xlsx` y `descargarReporteCuponesExcel` (`:291`) escribe el buffer y descarga el `.xlsx`. El import de `exceljs` es dinámico (`import("exceljs")` dentro de `construirLibroCupones`), por lo que la librería solo se descarga al usar el botón (Vite la emite como chunk `exceljs.min-*.js`).
+- Nota de tipos: `pageSetup.paperSize` usa `PAPEL_EXCEL as unknown as PaperSize` (`:273`, `import type { PaperSize }` en `:1`) porque el enum `PaperSize` de `exceljs` no incluye el miembro `Letter = 1` (Carta). Es el único ajuste mínimo de tipos sobre el código de la guía.
+
+### Punto 2 - Integración en `CuponesTab.tsx`
+- Import de `FileSpreadsheet` junto a los demás íconos (`:3`) e import de `descargarReporteCuponesExcel` (`:33`).
+- Estado `descargandoExcel` (`:109`) y función `descargarExcel` (`:299-310`) que consulta `vehiculosService.getReporteImpresion(anio, mes)` y `cargarFirmasActuales()` (los mismos datos que la impresión) y descarga el Excel, con `toast.error` ante fallos.
+- Botón "Descargar Excel" (`:391-393`) justo después del botón Imprimir, con la **misma condición de permiso** (`permisosVehiculos.imprimirCupones`) y el mismo `disabled={filas.length === 0}`; usa `loading={descargandoExcel}`.
+
+### Punto 3 - Verificación, regresiones y auditoría de seguridad
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3073 módulos; incluye chunk `exceljs.min-*.js` de 940 kB por carga dinámica).
+- `npm run test` -> **63/63** (10 archivos; `ReporteCuponesPrintSheet.test.tsx` y `cupones.test.ts` sin cambios y en verde).
+- Impresión sin tocar: `imprimirReporte`, `ReporteCuponesPrintSheet` y `@page` de Cupones siguen funcionando igual; el botón Imprimir conserva su comportamiento.
+- Auditoría de seguridad: el exportador no usa `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `localStorage`/`sessionStorage` ni secretos; los datos del reporte provienen del mismo servicio existente y todo texto se escribe en celdas vía `exceljs` (sin HTML). Sin hallazgos críticos nuevos.
+- Archivos de la tarea verificados en UTF-8 sin BOM; sin `git commit` ni `git push`.

@@ -46,11 +46,7 @@
     max-height: none !important;
     min-height: 0 !important;
     overflow: visible !important;
-    box-sizing: border-box !important;
-  }
-
-  .print-sheet:not(.ic-print-sheet):not(:has(> [style*="padding"])):not(:has(> table.excel-table)) {
-    padding: 10mm 12mm !important;
+    padding: 0 !important;
     box-sizing: border-box !important;
   }
 

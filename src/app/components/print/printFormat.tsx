@@ -7,7 +7,7 @@ export type PrintOrientation = "portrait" | "landscape";
  * paginación). El margen real se aplica como `padding` dentro de cada hoja.
  */
 export function buildPageCss(size: PrintSize, orientation: PrintOrientation): string {
-  return `@page { size: ${size} ${orientation}; margin: 0; } @media print { @page { size: ${size} ${orientation}; margin: 0; } }`;
+  return `@page { size: ${size} ${orientation}; margin: 0 !important; } @media print { @page { size: ${size} ${orientation}; margin: 0 !important; } }`;
 }
 
 const PRINT_RULE_ID = "print-page-rule";

@@ -25,7 +25,7 @@ function formatNumero(n: number): string {
 }
 
 const PRINT_CSS = `
-  @page { size: A4 landscape; margin: 0; }
+  @page { size: A4 landscape; margin: 0 !important; }
   .ic-print-sheet {
     padding: 0.748in 0.709in;
     box-sizing: border-box;
@@ -150,55 +150,57 @@ export function InventarioCentralPrintSheet({
   const total = rows.reduce((acc, r) => acc + (Number(r.valor) || 0), 0);
 
   return createPortal(
-    <div className="print-sheet ic-print-sheet">
-      <table className="ic-table">
-        <colgroup>
-          <col className="c1" />
-          <col className="c2" />
-          <col className="c3" />
-          <col className="c4" />
-        </colgroup>
-        <thead>
-          <tr className="t">
-            <th colSpan={4}>{titulo}</th>
-          </tr>
-          <tr className="h">
-            <th>Sub.</th>
-            <th>Codigo</th>
-            <th className="l">Descripcion del activo</th>
-            <th>Valor</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr className="empty">
-              <td colSpan={4}>Sin activos registrados.</td>
+    <div className="print-sheet">
+      <div className="ic-print-sheet">
+        <table className="ic-table">
+          <colgroup>
+            <col className="c1" />
+            <col className="c2" />
+            <col className="c3" />
+            <col className="c4" />
+          </colgroup>
+          <thead>
+            <tr className="t">
+              <th colSpan={4}>{titulo}</th>
             </tr>
-          ) : (
-            rows.map((r, i) => (
-              <tr key={`${r.codigo}-${i}`}>
-                <td className="sub">{r.subestacion || "33"}</td>
-                <td className="cod">{r.codigo || "—"}</td>
-                <td className="desc">{r.descripcion}</td>
-                <td className="val">{formatQ(r.valor)}</td>
+            <tr className="h">
+              <th>Sub.</th>
+              <th>Codigo</th>
+              <th className="l">Descripcion del activo</th>
+              <th>Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr className="empty">
+                <td colSpan={4}>Sin activos registrados.</td>
               </tr>
-            ))
-          )}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td />
-            <td />
-            <td colSpan={2} className="y">
-              <span>Total de Inventario ({anio})</span>
-              <span className="tn">{formatNumero(total)}</span>
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+            ) : (
+              rows.map((r, i) => (
+                <tr key={`${r.codigo}-${i}`}>
+                  <td className="sub">{r.subestacion || "33"}</td>
+                  <td className="cod">{r.codigo || "—"}</td>
+                  <td className="desc">{r.descripcion}</td>
+                  <td className="val">{formatQ(r.valor)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td />
+              <td />
+              <td colSpan={2} className="y">
+                <span>Total de Inventario ({anio})</span>
+                <span className="tn">{formatNumero(total)}</span>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
 
-      <div className="ic-firmas">
-        <FirmaDirectivaBlock firmas={firmas} />
+        <div className="ic-firmas">
+          <FirmaDirectivaBlock firmas={firmas} />
+        </div>
       </div>
     </div>,
     document.body

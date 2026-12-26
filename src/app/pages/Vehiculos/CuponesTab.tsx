@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, Download, Pencil, Plus, Printer, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, Pencil, Plus, Printer, Settings2, Trash2 } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
@@ -30,6 +30,7 @@ import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
 import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
 import { descargarCsv, formatFechaCorta, formatMoneda, toCsv } from "@/app/pages/Inventario/components/format";
 import { ReporteCuponesPrintSheet } from "@/app/pages/Vehiculos/components/ReporteCuponesPrintModal";
+import { descargarReporteCuponesExcel } from "@/app/pages/Vehiculos/utils/exportarReporteCuponesExcel";
 import { getCatalogo, getParametros, type CatalogoItem } from "@/services/configuracionService";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import type {
@@ -105,6 +106,7 @@ export function CuponesTab() {
   const [showReporte, setShowReporte] = useState(false);
   const [reporte, setReporte] = useState<ReporteCupones | null>(null);
   const [cargandoReporte, setCargandoReporte] = useState(false);
+  const [descargandoExcel, setDescargandoExcel] = useState(false);
   const [imprimirDespues, setImprimirDespues] = useState(false);
   const [firmas, setFirmas] = useState<FirmaOficial[]>([]);
   const [detalleCupon, setDetalleCupon] = useState<VehiculoCupon | null>(null);
@@ -294,6 +296,21 @@ export function CuponesTab() {
     }
   }
 
+  async function descargarExcel() {
+    try {
+      setDescargandoExcel(true);
+      const [data, firmasActuales] = await Promise.all([
+        vehiculosService.getReporteImpresion(anio, mes),
+        cargarFirmasActuales(),
+      ]);
+      await descargarReporteCuponesExcel(data, firmasActuales);
+    } catch (e) {
+      toast.error(getErrorMessage(e, "No se pudo generar el archivo de Excel. Intenta de nuevo."));
+    } finally {
+      setDescargandoExcel(false);
+    }
+  }
+
   useEffect(() => {
     if (!imprimirDespues || !reporte) return;
     const timer = setTimeout(() => {
@@ -368,6 +385,12 @@ export function CuponesTab() {
             <Button variant="outline" onClick={imprimirReporte} loading={cargandoReporte} disabled={filas.length === 0}>
               <Printer size={16} />
               Imprimir
+            </Button>
+          )}
+          {permisosVehiculos.imprimirCupones && (
+            <Button variant="outline" onClick={descargarExcel} loading={descargandoExcel} disabled={filas.length === 0}>
+              <FileSpreadsheet size={16} />
+              Descargar Excel
             </Button>
           )}
           {permisosVehiculos.cupones && (

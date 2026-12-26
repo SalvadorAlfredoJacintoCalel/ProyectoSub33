@@ -46,7 +46,6 @@ import {
 import { getParametros, type ParametroSistema } from "@/services/configuracionService";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import { InventarioCentralPrintSheet, type InventarioCentralPrintRow } from "@/app/components/print/InventarioCentralPrintSheet";
-import { PrintPeriodSelector, periodoImpresionInicial, rangoImpresion, type PeriodoImpresion } from "@/app/components/print/PrintPeriodSelector";
 import { PrintSheetHost } from "@/app/components/print/PrintSheetHost";
 import type { PrintListState } from "@/app/components/print/usePrintList";
 import { PrintDetailHost } from "@/app/components/print/PrintDetailHost";
@@ -94,6 +93,39 @@ function referenciaVisible(d: Donacion): string {
 function codigoParaImpresion(d: Donacion): string {
   if (origenDe(d) === "Civil") return d.noRecibo?.trim() || "—";
   return codigoLectorUsb(d) || "—";
+}
+
+const MESES_PERIODO = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+function fechaFiltro(valor: string): Date | null {
+  if (!valor) return null;
+  const fecha = new Date(`${valor}T00:00:00`);
+  return Number.isNaN(fecha.getTime()) ? null : fecha;
+}
+
+function periodoAdquisiciones(desde: string, hasta: string): string {
+  const d1 = fechaFiltro(desde);
+  const d2 = fechaFiltro(hasta);
+  if (d1 && d2) {
+    const m1 = MESES_PERIODO[d1.getMonth()];
+    const m2 = MESES_PERIODO[d2.getMonth()];
+    const y1 = d1.getFullYear();
+    const y2 = d2.getFullYear();
+    if (m1 === m2 && y1 === y2) return `${m1} ${y1}`;
+    if (y1 === y2) return `${m1} - ${m2} ${y2}`;
+    return `${m1} ${y1} - ${m2} ${y2}`;
+  }
+  if (d1) return `${MESES_PERIODO[d1.getMonth()]} ${d1.getFullYear()}`;
+  if (d2) return `${MESES_PERIODO[d2.getMonth()]} ${d2.getFullYear()}`;
+  return `Año ${new Date().getFullYear()}`;
+}
+
+function anioAdquisiciones(desde: string, hasta: string): number {
+  const fecha = fechaFiltro(hasta) ?? fechaFiltro(desde);
+  return fecha ? fecha.getFullYear() : new Date().getFullYear();
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -408,7 +440,6 @@ export function DonacionesPage() {
   const [printingCivil, setPrintingCivil] = useState(false);
   const [civilPrint, setCivilPrint] = useState<PrintListState | null>(null);
   const [civilFirmas, setCivilFirmas] = useState<FirmaOficial[]>([]);
-  const [periodoImpresion, setPeriodoImpresion] = useState<PeriodoImpresion>(periodoImpresionInicial);
 
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
@@ -459,20 +490,19 @@ export function DonacionesPage() {
     if (printing) return;
     setPrinting(true);
     try {
-      const rango = rangoImpresion(periodoImpresion);
       const [res, params] = await Promise.all([
         donacionService.getDonaciones({
           pagina: 1,
           tamanio: 1000,
           busqueda: search || undefined,
           origen: "Central",
-          desde: rango.desde,
-          hasta: rango.hasta,
+          desde: desde || undefined,
+          hasta: hasta || undefined,
           incluirEliminados: mostrarEliminados || undefined,
         }),
         getParametros().catch((): ParametroSistema[] => []),
       ]);
-      const anio = rango.anio;
+      const anio = anioAdquisiciones(desde, hasta);
       setPrintRows(
         res.items.map((d) => ({
           subestacion: d.subestacion?.trim() || "33",
@@ -482,7 +512,7 @@ export function DonacionesPage() {
         }))
       );
       setPrintTitulo(
-        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${rango.titulo}`
+        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${periodoAdquisiciones(desde, hasta)}`
       );
       setPrintAnio(anio);
       setPrintFirmas(buildFirmasOficiales(params, anio));
@@ -498,20 +528,19 @@ export function DonacionesPage() {
     if (printingCivil) return;
     setPrintingCivil(true);
     try {
-      const rango = rangoImpresion(periodoImpresion);
       const [res, params] = await Promise.all([
         donacionService.getDonaciones({
           pagina: 1,
           tamanio: 1000,
           busqueda: search || undefined,
           origen: "Civil",
-          desde: rango.desde,
-          hasta: rango.hasta,
+          desde: desde || undefined,
+          hasta: hasta || undefined,
           incluirEliminados: mostrarEliminados || undefined,
         }),
         getParametros().catch((): ParametroSistema[] => []),
       ]);
-      const anio = rango.anio;
+      const anio = anioAdquisiciones(desde, hasta);
       setCivilFirmas(buildFirmasOficiales(params, anio));
       setCivilPrint({
         columnas: ["Fecha", "No. Recibo", "Donante", "Activo", "Valor"],
@@ -876,11 +905,6 @@ export function DonacionesPage() {
           </div>
           {vista === "registros" && puedeImprimir("donaciones") && (
             <>
-              <PrintPeriodSelector
-                value={periodoImpresion}
-                onChange={setPeriodoImpresion}
-                disabled={printing || printingCivil}
-              />
               <Button variant="outline" onClick={() => void handleImprimirCentral()} disabled={printing}>
                 <Printer size={16} /> {printing ? "Preparando..." : "Imprimir Central"}
               </Button>
@@ -1037,7 +1061,7 @@ export function DonacionesPage() {
         impresoPor={impresoPor}
         filtros={[
           "Origen: Civil",
-          `Periodo: ${rangoImpresion(periodoImpresion).titulo}`,
+          `Periodo: ${periodoAdquisiciones(desde, hasta)}`,
           search && `Búsqueda: "${search}"`,
           mostrarEliminados && "Papelera (eliminadas)",
         ]

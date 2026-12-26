@@ -41,7 +41,6 @@ import {
   type RegistroActivoDonacionValue,
 } from "@/app/pages/Donaciones/RegistroActivoDonacionForm";
 import { InventarioCentralPrintSheet, type InventarioCentralPrintRow } from "@/app/components/print/InventarioCentralPrintSheet";
-import { PrintPeriodSelector, periodoImpresionInicial, rangoImpresion, type PeriodoImpresion } from "@/app/components/print/PrintPeriodSelector";
 import type { InventarioItem, InventarioItemCreate } from "@/types/inventario";
 import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 
@@ -57,6 +56,35 @@ function stockStatus(it: InventarioItem): { variant: BadgeVariant; label: string
 
 function origenLabel(it: InventarioItem): "Central" | "Civil" {
   return it.origenRecepcion === "Civil" ? "Civil" : "Central";
+}
+
+function capitalizar(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function nombrePeriodo(desde: string, hasta: string): string {
+  const parse = (s: string) => new Date(`${s}T00:00:00`);
+  const d1 = desde ? parse(desde) : null;
+  const d2 = hasta ? parse(hasta) : null;
+  if (d1 && d2) {
+    const m1 = capitalizar(d1.toLocaleDateString("es-GT", { month: "long" }));
+    const m2 = capitalizar(d2.toLocaleDateString("es-GT", { month: "long" }));
+    const y1 = d1.getFullYear();
+    const y2 = d2.getFullYear();
+    if (m1 === m2 && y1 === y2) return `${m1} ${y1}`;
+    if (y1 === y2) return `${m1} - ${m2} ${y2}`;
+    return `${m1} ${y1} - ${m2} ${y2}`;
+  }
+  if (d1) return `${capitalizar(d1.toLocaleDateString("es-GT", { month: "long" }))} ${d1.getFullYear()}`;
+  if (d2) return `${capitalizar(d2.toLocaleDateString("es-GT", { month: "long" }))} ${d2.getFullYear()}`;
+  return `Año ${new Date().getFullYear()}`;
+}
+
+function anioDesdeFiltros(desde: string, hasta: string): number {
+  const referencia = hasta || desde;
+  if (!referencia) return new Date().getFullYear();
+  const anio = Number(referencia.slice(0, 4));
+  return Number.isFinite(anio) && anio > 0 ? anio : new Date().getFullYear();
 }
 
 // ── Item detail tabs ─────────────────────────────────────────────────────────
@@ -268,7 +296,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
   const [printTitulo, setPrintTitulo] = useState("");
   const [printAnio, setPrintAnio] = useState(new Date().getFullYear());
   const [printFirmas, setPrintFirmas] = useState<FirmaOficial[]>([]);
-  const [periodoImpresion, setPeriodoImpresion] = useState<PeriodoImpresion>(periodoImpresionInicial);
   const searchRef = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
 
@@ -315,7 +342,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
     if (printing) return;
     setPrinting(true);
     try {
-      const rango = rangoImpresion(periodoImpresion);
       const [res, params] = await Promise.all([
         inventarioService.getItems({
           pagina: 1,
@@ -324,12 +350,12 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
           stockStatus: stockFilter || undefined,
           estado: mostrarBajas ? "Baja" : undefined,
           origenRecepcion: origenFilter || undefined,
-          desde: rango.desde,
-          hasta: rango.hasta,
+          desde: desde || undefined,
+          hasta: hasta || undefined,
         }),
         getParametros().catch((): ParametroSistema[] => []),
       ]);
-      const anio = rango.anio;
+      const anio = anioDesdeFiltros(desde, hasta);
       setPrintRows(
         res.items.map((it) => ({
           subestacion: it.subestacion ?? "33",
@@ -339,7 +365,7 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
         }))
       );
       setPrintTitulo(
-        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${rango.titulo}`
+        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${nombrePeriodo(desde, hasta)}`
       );
       setPrintAnio(anio);
       setPrintFirmas(buildFirmasOficiales(params, anio));
@@ -862,16 +888,9 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {puedeImprimir("inventario") && (
-                <>
-                  <PrintPeriodSelector
-                    value={periodoImpresion}
-                    onChange={setPeriodoImpresion}
-                    disabled={printing}
-                  />
-                  <Button variant="outline" onClick={() => void handleImprimir()} disabled={printing}>
-                    <Printer className="size-4" /> {printing ? "Preparando..." : "Imprimir"}
-                  </Button>
-                </>
+                <Button variant="outline" onClick={() => void handleImprimir()} disabled={printing}>
+                  <Printer className="size-4" /> {printing ? "Preparando..." : "Imprimir"}
+                </Button>
               )}
               {puedeCrear("inventario") && (
                 <Button variant="brand" onClick={abrirRegistrarIngreso}>
@@ -1197,7 +1216,6 @@ function ValorizadoTab() {
   const [firmasParams, setFirmasParams] = useState<ParametroSistema[]>([]);
   const [printOpen, setPrintOpen] = useState(false);
   const [printingValorizado, setPrintingValorizado] = useState(false);
-  const [periodoImpresion, setPeriodoImpresion] = useState<PeriodoImpresion>(periodoImpresionInicial);
   const [printRows, setPrintRows] = useState<InventarioCentralPrintRow[]>([]);
   const [printTitulo, setPrintTitulo] = useState("");
   const [printAnio, setPrintAnio] = useState(new Date().getFullYear());
@@ -1263,16 +1281,16 @@ function ValorizadoTab() {
     if (printingValorizado) return;
     setPrintingValorizado(true);
     try {
-      const rango = rangoImpresion(periodoImpresion);
       const [res, params] = await Promise.all([
         inventarioService.getItems({
           pagina: 1,
           tamanio: 1000,
-          desde: rango.desde,
-          hasta: rango.hasta,
+          desde: vdesde || undefined,
+          hasta: vhasta || undefined,
         }),
         getParametros().catch((): ParametroSistema[] => []),
       ]);
+      const anio = anioDesdeFiltros(vdesde, vhasta);
       setPrintRows(
         res.items.map((it) => ({
           subestacion: it.subestacion ?? "33",
@@ -1282,10 +1300,10 @@ function ValorizadoTab() {
         }))
       );
       setPrintTitulo(
-        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${rango.titulo}`
+        `Sub estacion 33 de Bomberos Voluntarios San Lucas Toliman, Solola. ${nombrePeriodo(vdesde, vhasta)}`
       );
-      setPrintAnio(rango.anio);
-      setPrintFirmas(buildFirmasOficiales(params, rango.anio));
+      setPrintAnio(anio);
+      setPrintFirmas(buildFirmasOficiales(params, anio));
       setPrintOpen(true);
     } catch (err) {
       toast.error(getErrorMessage(err, "No se pudo preparar la impresión del inventario valorizado."));
@@ -1358,11 +1376,6 @@ function ValorizadoTab() {
           <Button variant="brand-outline" onClick={handleExport}>
             <Download className="size-4" /> Exportar CSV
           </Button>
-          <PrintPeriodSelector
-            value={periodoImpresion}
-            onChange={setPeriodoImpresion}
-            disabled={printingValorizado || loading}
-          />
           <Button variant="brand" onClick={() => void handleImprimirValorizado()} disabled={printingValorizado}>
             <Printer className="size-4" /> {printingValorizado ? "Preparando..." : "Imprimir"}
           </Button>
