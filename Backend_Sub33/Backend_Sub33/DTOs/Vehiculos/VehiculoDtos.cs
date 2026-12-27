@@ -204,10 +204,7 @@ public class VehiculoMantenimientoCreateDto
     public string? Recomendaciones { get; set; }
     public string? PilotoPermanente { get; set; }
     public Guid? PilotoUsuarioId { get; set; }
-    public string? PilotoVoluntario { get; set; }
-    public string? Escuadra { get; set; }
     public string? HorarioTurno { get; set; }
-    public string? JefeServicio { get; set; }
     public string? FirmaPiloto { get; set; }
     public string? FirmaJefeServicio { get; set; }
     public string? TipoAceite { get; set; }

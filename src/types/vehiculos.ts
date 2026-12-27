@@ -134,10 +134,7 @@ export interface VehiculoMantenimientoCreate {
   faroDerecho?: string | null;
   recomendaciones?: string | null;
   pilotoPermanente?: string | null;
-  pilotoVoluntario?: string | null;
-  escuadra?: string | null;
   horarioTurno?: string | null;
-  jefeServicio?: string | null;
   firmaPiloto?: string | null;
   firmaJefeServicio?: string | null;
   tipoAceite?: string | null;

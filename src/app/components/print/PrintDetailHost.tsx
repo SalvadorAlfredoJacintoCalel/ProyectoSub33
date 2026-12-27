@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { PrintDetailSheet } from "./PrintDetailSheet";
-import { injectPrintPageRule } from "./printFormat";
+import { injectPrintPageRule, setPrintTitle } from "./printFormat";
 import type { PrintDetailState } from "./usePrintDetail";
 
 interface PrintDetailHostProps {
@@ -15,9 +15,13 @@ export function PrintDetailHost({ titulo, impresoPor, state, onClose }: PrintDet
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  const tituloRef = useRef(titulo);
+  tituloRef.current = titulo;
+
   useEffect(() => {
     if (!state) return;
-    injectPrintPageRule("letter", "portrait");
+    const removePageRule = injectPrintPageRule("letter", "portrait");
+    const restoreTitle = setPrintTitle(tituloRef.current);
     const handleAfterPrint = () => {
       onCloseRef.current?.();
     };
@@ -26,6 +30,8 @@ export function PrintDetailHost({ titulo, impresoPor, state, onClose }: PrintDet
     return () => {
       clearTimeout(timer);
       window.removeEventListener("afterprint", handleAfterPrint);
+      removePageRule();
+      restoreTitle();
     };
   }, [state]);
 

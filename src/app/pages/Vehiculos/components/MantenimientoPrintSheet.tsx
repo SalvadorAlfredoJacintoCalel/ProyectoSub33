@@ -99,7 +99,7 @@ export function MantenimientoPrintSheet({
   ];
 
   const unidad = vehiculo.noUnidad ? `Unidad ${vehiculo.noUnidad}` : texto(vehiculo.codigo);
-  const pilotoRegistro = texto(mantenimiento.pilotoVoluntario || mantenimiento.pilotoPermanente || asignacion?.pilotoNombre);
+  const pilotoRegistro = texto(mantenimiento.pilotoPermanente || mantenimiento.pilotoVoluntario || asignacion?.pilotoNombre);
   const esRapido = esTipoMantenimientoRapido(mantenimiento.tipo, asignacion?.mantenimientoTipo, asignacion?.tipoServicio);
 
   if (esRapido) {
@@ -287,8 +287,8 @@ export function MantenimientoPrintSheet({
               <td style={celda}>{texto(mantenimiento.tipoAceite)}</td>
             </tr>
             <tr>
-              <td style={etiqueta}>Nombre piloto</td>
-              <td style={celda}>{texto(mantenimiento.pilotoPermanente)}</td>
+              <td style={etiqueta}>Piloto</td>
+              <td style={celda}>{texto(mantenimiento.pilotoPermanente || mantenimiento.pilotoVoluntario)}</td>
               <td style={etiqueta}>Horarios de envío / retorno</td>
               <td style={celda}>{texto(mantenimiento.horarioTurno)}</td>
             </tr>

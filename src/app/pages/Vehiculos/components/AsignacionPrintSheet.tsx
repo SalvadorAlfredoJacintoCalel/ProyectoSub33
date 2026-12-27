@@ -174,7 +174,7 @@ export function AsignacionPrintSheet({
                   <Par label="Descripción" value={texto(asignacion.mantenimientoDescripcion)} />
                   <Par
                     label="Piloto que registró"
-                    value={texto(asignacion.mantenimientoPilotoVoluntario || asignacion.mantenimientoPilotoPermanente)}
+                    value={texto(asignacion.mantenimientoPilotoPermanente || asignacion.mantenimientoPilotoVoluntario)}
                   />
                 </tbody>
               </table>

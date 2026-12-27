@@ -4,7 +4,7 @@ import { CheckCircle2, Pencil, Printer, Trash2, Truck, Wrench, RotateCcw } from 
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
-import { Drawer } from "@/app/components/ui/drawer";
+import { Modal } from "@/app/components/ui/modal";
 import { useAlert } from "@/app/components/ui/AlertSystem";
 import { SelectField } from "@/app/pages/Inventario/components/SelectField";
 import { formatFechaCorta, formatMoneda } from "@/app/pages/Inventario/components/format";
@@ -221,7 +221,7 @@ export function MantenimientoTab({
       { label: "Km proximo servicio", value: detalle.kilometrajeProximoServicio != null ? detalle.kilometrajeProximoServicio.toLocaleString("es-GT") : "" },
       { label: "Fecha siguiente mantenimiento", value: formatFechaCorta(detalle.fechaSiguienteMantenimiento) },
       { label: "Costo", value: formatMoneda(detalle.costo) },
-      { label: "Nombre piloto", value: detalle.pilotoPermanente || "" },
+      { label: "Piloto", value: detalle.pilotoPermanente || detalle.pilotoVoluntario || "" },
       { label: "Horario envio / retorno", value: detalle.horarioTurno || "" },
       { label: "Observaciones", value: detalle.descripcion || "" },
       { label: "Recomendaciones", value: detalle.recomendaciones || "" },
@@ -297,18 +297,13 @@ export function MantenimientoTab({
         }
       />
 
-      <Drawer
+      <Modal
         open={detalle !== null}
         onClose={() => setDetalle(null)}
-        side="right"
-        size="md"
+        size="lg"
+        variant="glass"
         title={detalle ? `Mantenimiento M-${String(detalle.mantenimientoId).padStart(4, "0")}` : ""}
         icon={<Wrench size={18} />}
-        statusBadge={
-          detalle ? (
-            <Badge variant={detalle.estado === "Finalizado" ? "success" : "warning"}>{detalle.estado}</Badge>
-          ) : undefined
-        }
         footer={
           <div className="flex w-full flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => { if (vehiculo && detalle) onImprimir(vehiculo, detalle); }}>
@@ -342,6 +337,10 @@ export function MantenimientoTab({
       >
         {detalle && (
           <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={detalle.estado === "Finalizado" ? "success" : "warning"}>{detalle.estado}</Badge>
+              <span className="text-xs" style={{ color: "var(--text-3)" }}>{detalle.tipo}</span>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {camposDetalle.map((c) => (
                 <CampoDetalle key={c.label} label={c.label} value={c.value} />
@@ -360,7 +359,7 @@ export function MantenimientoTab({
             </section>
           </div>
         )}
-      </Drawer>
+      </Modal>
 
       <DetalleMantenimientoRapidoModal
         open={detalleRapido !== null}

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { PrintSheet } from "./PrintSheet";
-import { injectPrintPageRule } from "./printFormat";
+import { injectPrintPageRule, setPrintTitle } from "./printFormat";
 import type { FirmaOficial } from "./firmasOficiales";
 import type { PrintListState } from "./usePrintList";
 
@@ -18,9 +18,13 @@ export function PrintSheetHost({ titulo, impresoPor, filtros, firmas, state, onC
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  const tituloRef = useRef(titulo);
+  tituloRef.current = titulo;
+
   useEffect(() => {
     if (!state) return;
-    injectPrintPageRule("letter", "landscape");
+    const removePageRule = injectPrintPageRule("letter", "landscape");
+    const restoreTitle = setPrintTitle(tituloRef.current);
     const handleAfterPrint = () => {
       onCloseRef.current?.();
     };
@@ -29,6 +33,8 @@ export function PrintSheetHost({ titulo, impresoPor, filtros, firmas, state, onC
     return () => {
       clearTimeout(timer);
       window.removeEventListener("afterprint", handleAfterPrint);
+      removePageRule();
+      restoreTitle();
     };
   }, [state]);
 

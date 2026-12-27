@@ -46,7 +46,7 @@ export function DetalleMantenimientoRapidoModal({
 }: Props) {
   if (!mantenimiento) return null;
 
-  const piloto = mantenimiento.pilotoVoluntario || mantenimiento.pilotoPermanente || "—";
+  const piloto = mantenimiento.pilotoPermanente || mantenimiento.pilotoVoluntario || "—";
   const tieneKilometraje = mantenimiento.kilometraje != null;
 
   return (

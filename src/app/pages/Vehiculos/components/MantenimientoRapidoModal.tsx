@@ -64,7 +64,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
   const descripcionRef = useRef<HTMLTextAreaElement | null>(null);
 
   const fechaProgramada = asignacion?.fechaProgramada ? asignacion.fechaProgramada.slice(0, 10) : "";
-  const quienHizo = (mantenimiento?.pilotoVoluntario || user?.name || user?.username || "").trim();
+  const quienHizo = (mantenimiento?.pilotoPermanente || mantenimiento?.pilotoVoluntario || user?.name || user?.username || "").trim();
 
   useEffect(() => {
     if (!open) return;
@@ -118,7 +118,7 @@ export function MantenimientoRapidoModal({ open, vehiculo, asignacion, mantenimi
         estado: "Finalizado",
         tipoAceite: null,
         kilometrajeProximoServicio: null,
-        pilotoVoluntario: quienHizo || null,
+        pilotoPermanente: quienHizo || null,
         motivoTardanza: diasAtraso > 0 ? motivoTardanza.trim() : null,
         diasAtraso,
       });

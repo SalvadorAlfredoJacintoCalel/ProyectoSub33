@@ -313,3 +313,61 @@ Cambios exclusivamente de frontend en el módulo Vehículos › Cupones, sin `gi
 - Impresión sin tocar: `imprimirReporte`, `ReporteCuponesPrintSheet` y `@page` de Cupones siguen funcionando igual; el botón Imprimir conserva su comportamiento.
 - Auditoría de seguridad: el exportador no usa `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `localStorage`/`sessionStorage` ni secretos; los datos del reporte provienen del mismo servicio existente y todo texto se escribe en celdas vía `exceljs` (sin HTML). Sin hallazgos críticos nuevos.
 - Archivos de la tarea verificados en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-25 - Directiva / Firmas Oficiales simplificada y limpieza de textos en Cupones
+
+### Alcance
+Cambios mínimos de frontend, sin `git commit` ni `git push`. No se tocaron esquema/tablas de BD, `.csproj`, `global.json` ni el flujo `finalizar`/`estado-operativo` de Vehículos. Tampoco se modificaron campos, cálculos, permisos ni el flujo de impresión de Cupones; `FirmaDirectivaBlock` y los reportes existentes quedan intactos en su API y funcionamiento.
+
+### Punto 1 - Directiva / Firmas Oficiales (4 cargos fijos, sin historial por año)
+- `src/app/pages/Seguridad/SeguridadPage.tsx`: se eliminaron los estados `anioFirmas` y `firmasAnioError`, la variable `anioFirmaActivo`, la validación de año en `handleGuardarFirmas` (`:589`) y los imports de `claveFirmaAnual`/`resolverAnioFirmas` (`:36-38`). La UI de Catálogos (`:1174-1208`) ahora muestra solo 4 entradas editables de nombre con el cargo fijo como etiqueta (Director, Jefe, Secretario y Tesorero de 33 Compañía), sin selector de año, sin bloque anual y sin la sección "Nombres base (respaldo)"; conserva un único botón "Guardar Firmas". El guardado mantiene la validación de campos obligatorios, el guardado en `parametros_sistema`, el aviso de éxito y la recarga de parámetros.
+- `src/app/components/print/firmasOficiales.ts`: `buildFirmasOficiales` (`:51-61`) ahora usa el cargo fijo `f.cargo` (`:59`) y prioriza el nombre base `f.clave` (`:60`), de modo que los cambios guardados desde la nueva UI aplican a todos los reportes. Se conserva el fallback a la clave anual histórica (solo lectura, compatibilidad con datos ya guardados) y, si no hay valor, el fallback a `f.defaultNombre`; `FirmaDirectivaBlock` no requirió cambios.
+- `esClaveFirmaOficial` se mantiene para excluir tanto las claves base como las históricas anuales de "Otros parámetros".
+
+### Punto 2 - Vehículos → Cupones (`Configurar período`)
+- `src/app/pages/Vehiculos/CuponesTab.tsx`: en `PeriodoModal` se eliminaron los dos textos aclaratorios, uno tras el bloque "Reporte Oficial" (antiguo `:1025-1027`, zona actual `:1016-1026`) y otro tras el campo "Notas" (antiguo `:1039-1041`, zona actual `:1027-1036`). No se modificaron campos, cálculos, permisos, `Configurar período` ni la impresión.
+
+### Punto 3 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3073 módulos).
+- `npm run test` -> **63/63** (10 archivos, incluido `ReporteCuponesPrintSheet.test.tsx`).
+- Archivos de la tarea verificados en UTF-8 sin BOM; sin `git commit` ni `git push`.
+
+## 2026-12-26 - Impresión PDF (inventario central, adquisiciones central y reportes) + limpieza de Control de personal
+
+### Alcance
+Cambios quirúrgicos de frontend y backend, sin `git commit` ni `git push` y sin migraciones destructivas. No se borraron columnas/tablas de PostgreSQL (las columnas históricas `piloto_voluntario`, `escuadra`, `jefe_servicio` siguen existiendo). No se tocaron `print.css`, `printFormat.tsx`, `PrintSheet.tsx`, `PrintDetailSheet.tsx`, `PrintSheetHost.tsx`, `PrintDetailHost.tsx`, `FirmaDirectivaBlock.tsx` ni `firmasOficiales.ts`. `jspdf` ya estaba en `package.json` (`:54`), no se instaló nada.
+
+### Punto 1 - PDF de inventario central y adquisiciones central
+- `src/app/components/print/inventarioCentralPdf.ts` (nuevo): `construirPdfInventarioCentral({ titulo, anio, rows, firmas })` usa `await import("jspdf")` y dibuja el reporte en A4 horizontal (`841.89 x 595.28`) con columnas `Sub./Codigo/Descripcion del activo/Valor`, encabezado y total amarillos, firmas 3+1, paginación con encabezado repetido y `doc.setProperties({ title })`. `imprimirPdf(blob, titulo)` crea un iframe oculto y llama `win.print()`, de modo que no aparecen fecha/hora/título/URL del navegador.
+- `src/app/components/print/InventarioCentralPrintSheet.tsx`: conserva exactamente `export` y props `{ open, rows, firmas, titulo, anio, onClose }`; ahora muestra una vista previa con botones "Cerrar"/"Imprimir" y genera el PDF con `construirPdfInventarioCentral`. Mantiene `injectPrintPageRule("A4", "landscape")` y `setPrintTitle` (capturando el restaurador devuelto para limpiar en el cleanup).
+- Inventario y Adquisiciones conservan su flujo actual: `InventarioPage` (`handleImprimir`, `handleImprimirValorizado`) y `DonacionesPage` (`handleImprimirCentral`) siguen pasando las mismas props al mismo componente; no se tocaron sus handlers.
+
+### Punto 2 - Impresión general tabular del módulo Reportes
+- `src/app/components/print/reporteGeneralPdf.ts` (nuevo): `generarPdfReporteGeneral({ titulo, columnas, filas, firmas })` reproduce el mismo diseño (A4 horizontal, encabezado/total amarillos, firmas 3+1, columnas dinámicas con anchos calculados por longitud de contenido, encabezado repetido por página).
+- `src/app/pages/Reportes/ReportesPage.tsx`: la impresión tabular (Personal, Inventario, Adquisiciones, Vehículos, Finanzas) ahora usa `generarPdfReporteGeneral` + `imprimirPdf` a través de un botón "Imprimir" con estado `pdfTablaGenerando`; el módulo Emergencias conserva `PrintFlow`/`EstadisticaServiciosSheet` y su botón "Descargar PDF". Se retiraron de este flujo los imports/usos de `PrintSheet`, `filtrosResumen`, `impresoPor` y `useAuth`.
+
+### Punto 3 - Vehículos › Cupones (quitar CSV)
+- `src/app/pages/Vehiculos/CuponesTab.tsx`: eliminado el botón "Exportar CSV" y la función `exportar()`, junto con los imports `Download` y `descargarCsv`/`toCsv`. Quedan intactos la impresión (`ReporteCuponesPrintModal.tsx`, `@page`, firmas) y el botón "Descargar Excel".
+
+### Punto 4 - Vehículos › Historial (modal centrado)
+- `src/app/pages/Vehiculos/components/MantenimientoTab.tsx`: el detalle pasó de `Drawer` (`side="right"`) a `Modal` centrado (`size="lg"`, `variant="glass"`), conservando título, contenido, acciones (Imprimir/Finalizar/Editar/Reactivar/Eliminar) y permisos; el badge de estado y el tipo se muestran ahora dentro del cuerpo. El scroll interno lo aporta el contenedor del `Modal`.
+
+### Punto 5 - Control de personal (Asignaciones y mantenimiento)
+- `DetalleAsignacionModal.tsx`: "Piloto permanente" -> "Piloto"; se ocultaron "Piloto voluntario", "Escuadra" y "Jefe de servicio" del bloque "Control de personal"; el valor usa `pilotoPermanente || pilotoVoluntario` (fallback histórico).
+- `AsignacionesTab.tsx` + `VehiculosPage.tsx`: retirada la acción "Imprimir" de Asignaciones (botón, prop `onImprimir`, estado `printAsignacion` y render de `AsignacionPrintModal`), sin afectar la pestaña.
+- `MantenimientoModal.tsx`: eliminados del `FormState`/`EMPTY`/`fromMantenimiento` los campos `pilotoVoluntario`, `escuadra`, `jefeServicio`; etiqueta "Nombre piloto" -> "Piloto".
+- `MantenimientoRapidoModal.tsx`: `quienHizo` ahora lee `pilotoPermanente || pilotoVoluntario || usuario` y guarda en `pilotoPermanente` (ya no en `pilotoVoluntario`).
+- `DetalleMantenimientoRapidoModal.tsx`, `VehiculoDrawer.tsx`, `MantenimientoPrintSheet.tsx`, `AsignacionPrintSheet.tsx`: priorizan `pilotoPermanente` con fallback histórico `pilotoVoluntario`; "Nombre piloto" -> "Piloto"; "Personal: ..." -> "Piloto: ...".
+- `src/types/vehiculos.ts`: `VehiculoMantenimientoCreate` ya no declara `pilotoVoluntario`, `escuadra`, `jefeServicio`.
+- Backend `Backend_Sub33`: `VehiculoMantenimientoCreateDto` (DTOs/Vehiculos/VehiculoDtos.cs) eliminó `PilotoVoluntario`, `Escuadra`, `JefeServicio`; `Services/VehiculoService.cs` dejó de incluir `piloto_voluntario`, `escuadra`, `jefe_servicio` en el INSERT/UPDATE y sus parámetros. El DTO de lectura y el SELECT siguen exponiendo los campos históricos (`piloto_voluntario AS mantenimiento_piloto_voluntario`, etc.) sin tocar las columnas.
+
+### Punto 6 - Firmas oficiales (coherencia verificada)
+- `buildFirmasOficiales` (`firmasOficiales.ts:51-61`) prioriza nombre base actual (`f.clave`) → clave anual histórica (`claveFirmaAnual`) → `defaultNombre`, coherente con la UI de Seguridad ("Nombres actuales de la directiva para las impresiones...", que guarda y exige los 4 nombres actuales). No se detectó contradicción texto/comportamiento; sin cambios de código.
+
+### Punto 7 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3073 módulos).
+- `npm run test` -> **63/63** (10 archivos).
+- Backend: `dotnet build Backend_Sub33/Backend_Sub33/Backend_Sub33.csproj` compila sin errores (salida a carpeta temporal para no tocar el `bin` en uso por el proceso en ejecución).
+- Sin `git commit` ni `git push`; sin archivos duplicados; los archivos editados quedaron en UTF-8 sin BOM.

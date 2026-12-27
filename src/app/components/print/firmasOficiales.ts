@@ -13,7 +13,7 @@ export interface FirmaDirectivaDef {
 }
 
 /**
- * Directiva / Firmas Oficiales (4 cargos únicos con nombres precargados).
+ * Directiva / Firmas Oficiales (4 cargos fijos con nombres precargados).
  * Se editan en Catálogos → "Directiva / Firmas Oficiales" y se guardan en
  * `parametros_sistema`. El nombre precargado se usa como fallback si no hay valor.
  */
@@ -27,6 +27,7 @@ export const FIRMAS_OFICIALES: FirmaDirectivaDef[] = [
 /** Claves usadas por el bloque de firmas (para excluirlas de "Otros parámetros"). */
 export const FIRMA_CLAVES = FIRMAS_OFICIALES.flatMap((f) => [f.clave, f.regClave]);
 
+/** Compatibilidad de lectura con claves anuales históricas. */
 export function resolverAnioFirmas(anio?: number | string | null): string {
   if (typeof anio === "number" && Number.isFinite(anio)) return String(anio);
   const match = String(anio ?? "").match(/\d{4}/);
@@ -55,7 +56,7 @@ export function buildFirmasOficiales(
   const get = (clave: string) => list.find((p) => p.clave === clave)?.valor?.trim() ?? "";
   const anioFirma = resolverAnioFirmas(anio);
   return FIRMAS_OFICIALES.map((f) => ({
-    cargo: get(claveFirmaAnual(f.clave, "CARGO", anioFirma)) || f.cargo,
-    nombre: get(claveFirmaAnual(f.clave, "NOMBRE", anioFirma)) || get(f.clave) || f.defaultNombre,
+    cargo: f.cargo,
+    nombre: get(f.clave) || get(claveFirmaAnual(f.clave, "NOMBRE", anioFirma)) || f.defaultNombre,
   }));
 }

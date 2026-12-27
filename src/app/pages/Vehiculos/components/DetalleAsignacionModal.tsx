@@ -328,11 +328,8 @@ function DetalleCompletoMantenimiento({ m }: { m: VehiculoMantenimiento }) {
           </GrupoReporte>
           <GrupoReporte titulo="Control de personal">
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              <Campo label="Piloto permanente" value={texto(m.pilotoPermanente)} />
-              <Campo label="Piloto voluntario" value={texto(m.pilotoVoluntario)} />
-              <Campo label="Escuadra" value={texto(m.escuadra)} />
+              <Campo label="Piloto" value={texto(m.pilotoPermanente || m.pilotoVoluntario)} />
               <Campo label="Horario de envío / retorno" value={texto(m.horarioTurno)} />
-              <Campo label="Jefe de servicio" value={texto(m.jefeServicio)} />
             </div>
           </GrupoReporte>
         </div>

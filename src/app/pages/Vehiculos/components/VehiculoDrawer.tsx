@@ -305,9 +305,9 @@ export function VehiculoDrawer({
                   Combustible: {m.combustibleEntrada || "—"} → {m.combustibleSalida || "—"}
                 </p>
               )}
-              {(m.pilotoPermanente || m.pilotoVoluntario || m.jefeServicio) && (
+              {(m.pilotoPermanente || m.pilotoVoluntario) && (
                 <p className="mt-1 text-xs" style={{ color: "var(--text-2)" }}>
-                  Personal: {[m.pilotoPermanente, m.pilotoVoluntario, m.jefeServicio].filter(Boolean).join(" · ")}
+                  Piloto: {m.pilotoPermanente || m.pilotoVoluntario}
                 </p>
               )}
               {m.descripcion && (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, Download, FileSpreadsheet, Pencil, Plus, Printer, Settings2, Trash2 } from "lucide-react";
+import { CheckCircle2, FileSpreadsheet, Pencil, Plus, Printer, Settings2, Trash2 } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
@@ -28,7 +28,7 @@ import { vehiculosService } from "@/services/vehiculosService";
 import { DetalleCuponModal } from "@/app/pages/Vehiculos/components/DetalleCuponModal";
 import { SolicitarEdicionModal } from "@/app/components/SolicitarEdicionModal";
 import { estadoSolicitudActiva, solicitudEdicionService, useSolicitudesEdicion } from "@/services/solicitudEdicionService";
-import { descargarCsv, formatFechaCorta, formatMoneda, toCsv } from "@/app/pages/Inventario/components/format";
+import { formatFechaCorta, formatMoneda } from "@/app/pages/Inventario/components/format";
 import { ReporteCuponesPrintSheet } from "@/app/pages/Vehiculos/components/ReporteCuponesPrintModal";
 import { descargarReporteCuponesExcel } from "@/app/pages/Vehiculos/utils/exportarReporteCuponesExcel";
 import { getCatalogo, getParametros, type CatalogoItem } from "@/services/configuracionService";
@@ -320,33 +320,6 @@ export function CuponesTab() {
     return () => clearTimeout(timer);
   }, [imprimirDespues, reporte]);
 
-  function exportar() {
-    const headers = [
-      "Fecha", "Responsable", "Firma", "Kilometraje", "Placas", "Tipo de unidad",
-      "Galonaje", "Comisión", "Gasolinera", "Del No.", "Al No.", "Total cupones",
-      "Valor de cupón", "Haber", "Saldo",
-    ];
-    const rows = filas.map((c) => [
-      formatFechaCorta(c.fecha),
-      c.responsable,
-      c.firmado ? "Sí" : "No",
-      c.kilometraje ?? "",
-      c.placas ?? "",
-      c.tipoUnidad ?? "",
-      c.galonaje ?? "",
-      c.comisionNo ?? "",
-      c.gasolineraNombre ?? "",
-      c.cuponDel,
-      c.cuponAl,
-      c.totalCupones,
-      c.valorCupon,
-      c.haber,
-      c.saldo,
-    ]);
-    const csv = toCsv(headers, rows);
-    descargarCsv(`cupones-${anio}-${String(mes).padStart(2, "0")}.csv`, csv);
-  }
-
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
@@ -377,10 +350,6 @@ export function CuponesTab() {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={exportar} disabled={filas.length === 0}>
-            <Download size={16} />
-            Exportar CSV
-          </Button>
           {permisosVehiculos.imprimirCupones && (
             <Button variant="outline" onClick={imprimirReporte} loading={cargandoReporte} disabled={filas.length === 0}>
               <Printer size={16} />
@@ -1022,9 +991,6 @@ function PeriodoModal({
               <Input value={elaboradoPor} readOnly placeholder="Nombre y apellido" error={errors.elaboradoPor} />
             </Campo>
           </div>
-          <p className="mt-2 text-xs" style={{ color: "var(--text-3)" }}>
-            Las firmas de la directiva se administran en Configuración → Catálogos → Directiva / Firmas Oficiales.
-          </p>
         </div>
 
         <Campo label="Notas">
@@ -1036,9 +1002,6 @@ function PeriodoModal({
             style={{ background: "var(--bg-input)", color: "var(--text-1)", border: "1px solid var(--border)" }}
           />
         </Campo>
-        <p className="text-xs" style={{ color: "var(--text-3)" }}>
-          El haber inicial se calcula como total de cupones × valor de cupón. Los saldos se recalculan automáticamente.
-        </p>
       </form>
     </Modal>
   );

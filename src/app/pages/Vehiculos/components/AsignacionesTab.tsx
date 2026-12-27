@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardList, Eye, Printer, RefreshCw, Send, Trash2, Wrench } from "lucide-react";
+import { ClipboardList, Eye, RefreshCw, Send, Trash2, Wrench } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { useDataChanged } from "@/hooks/useDataChanged";
@@ -14,7 +14,6 @@ interface Props {
   onReenviar: (asignacion: AsignacionMantenimiento) => void;
   onEliminar: (asignacion: AsignacionMantenimiento) => void;
   onVerDetalle: (asignacion: AsignacionMantenimiento) => void;
-  onImprimir: (asignacion: AsignacionMantenimiento) => void;
 }
 
 const ESTADO_COLOR: Record<EstadoAsignacion, { fg: string; bg: string }> = {
@@ -37,7 +36,6 @@ export function AsignacionesTab({
   onReenviar,
   onEliminar,
   onVerDetalle,
-  onImprimir,
 }: Props) {
   const { isAdmin } = usePermisos();
   const [items, setItems] = useState<AsignacionMantenimiento[]>([]);
@@ -131,10 +129,6 @@ export function AsignacionesTab({
           <Button size="sm" variant="outline" onClick={() => onVerDetalle(a)}>
             <Eye size={14} />
             Ver detalle
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => onImprimir(a)}>
-            <Printer size={14} />
-            Imprimir
           </Button>
           {a.mantenimientoId ? (
             <Button size="sm" variant="outline" onClick={() => onVerMantenimiento(a)}>

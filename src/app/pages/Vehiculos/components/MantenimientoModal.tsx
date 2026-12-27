@@ -52,11 +52,8 @@ interface FormState {
   faroDerecho: string;
   recomendaciones: string;
   pilotoPermanente: string;
-  pilotoVoluntario: string;
-  escuadra: string;
   turnoInicio: string;
   turnoFin: string;
-  jefeServicio: string;
 }
 
 const EMPTY: FormState = {
@@ -89,11 +86,8 @@ const EMPTY: FormState = {
   faroDerecho: "",
   recomendaciones: "",
   pilotoPermanente: "",
-  pilotoVoluntario: "",
-  escuadra: "",
   turnoInicio: "",
   turnoFin: "",
-  jefeServicio: "",
 };
 
 function fromMantenimiento(m: VehiculoMantenimiento): FormState {
@@ -126,12 +120,9 @@ function fromMantenimiento(m: VehiculoMantenimiento): FormState {
     faroIzquierdo: m.faroIzquierdo ?? "",
     faroDerecho: m.faroDerecho ?? "",
     recomendaciones: m.recomendaciones ?? "",
-    pilotoPermanente: m.pilotoPermanente ?? "",
-    pilotoVoluntario: m.pilotoVoluntario ?? "",
-    escuadra: m.escuadra ?? "",
+    pilotoPermanente: m.pilotoPermanente || m.pilotoVoluntario || "",
     turnoInicio: parseHorario(m.horarioTurno)[0],
     turnoFin: parseHorario(m.horarioTurno)[1],
-    jefeServicio: m.jefeServicio ?? "",
   };
 }
 
@@ -846,7 +837,7 @@ export function MantenimientoModal({
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Input
-              label="Nombre piloto"
+              label="Piloto"
               value={form.pilotoPermanente}
               readOnly
             />

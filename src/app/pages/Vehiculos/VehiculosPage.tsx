@@ -56,7 +56,6 @@ import { AceptarAsignacionModal } from "./components/AceptarAsignacionModal";
 import { MantenimientoRapidoModal } from "./components/MantenimientoRapidoModal";
 import { AsignacionesTab } from "./components/AsignacionesTab";
 import { DetalleAsignacionModal } from "./components/DetalleAsignacionModal";
-import { AsignacionPrintModal } from "./components/AsignacionPrintModal";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { CARD_STYLE, ESTADOS_OPERATIVOS } from "./components/vehiculoHelpers";
 
@@ -128,7 +127,6 @@ export function VehiculosPage() {
     asignacion?: AsignacionMantenimiento | null;
   } | null>(null);
   const [detalleAsignacion, setDetalleAsignacion] = useState<AsignacionMantenimiento | null>(null);
-  const [printAsignacion, setPrintAsignacion] = useState<AsignacionMantenimiento | null>(null);
 
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
@@ -807,7 +805,6 @@ export function VehiculosPage() {
           onReenviar={(asignacion) => void reenviarAsignacionMantenimiento(asignacion)}
           onEliminar={(asignacion) => void eliminarAsignacionMantenimiento(asignacion)}
           onVerDetalle={(a) => setDetalleAsignacion(a)}
-          onImprimir={(a) => setPrintAsignacion(a)}
         />
       ),
     }] : []),
@@ -978,12 +975,6 @@ export function VehiculosPage() {
       />
 
       <DetalleAsignacionModal asignacion={detalleAsignacion} onClose={() => setDetalleAsignacion(null)} />
-
-      <AsignacionPrintModal
-        open={Boolean(printAsignacion)}
-        onClose={() => setPrintAsignacion(null)}
-        asignacion={printAsignacion}
-      />
 
       <SolicitarEdicionModal
         open={solicitudVehiculo !== null}
