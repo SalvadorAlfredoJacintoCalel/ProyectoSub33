@@ -19,6 +19,7 @@ import { getPersonal } from "@/services/personalService";
 import { getParametros, type ParametroSistema } from "@/services/configuracionService";
 import { emergenciaService } from "@/services/emergenciaService";
 import type { EmergenciaListItem, TipoEmergencia } from "@/types/emergencia";
+import type { Donacion } from "@/types/donacion";
 import { inventarioService } from "@/services/inventarioService";
 import { donacionService } from "@/services/donacionService";
 import { vehiculosService } from "@/services/vehiculosService";
@@ -155,11 +156,27 @@ function boolEstado(v?: boolean | null): string {
   return v ? "Activo" : "Inactivo";
 }
 
-function splitDpiNit(v?: string | null): { dpi: string; nit: string } {
-  const val = (v ?? "").trim();
-  if (!val) return { dpi: "—", nit: "—" };
-  if (/^\d{13}$/.test(val)) return { dpi: val, nit: "—" };
-  return { dpi: "—", nit: val };
+function origenDonacion(d: Donacion): "Central" | "Civil" {
+  return d.origenRecepcion === "Civil" ? "Civil" : "Central";
+}
+
+function codigoDonacion(d: Donacion): string {
+  const codigos = d.materiales
+    ?.map((m) => m.codigoBarras?.trim())
+    .filter((codigo): codigo is string => Boolean(codigo)) ?? [];
+  if (codigos.length > 0) return codigos.join(", ");
+  if (origenDonacion(d) === "Central") return d.noRecibo?.trim() ?? "";
+  return "";
+}
+
+function referenciaDonacion(d: Donacion): string {
+  if (origenDonacion(d) === "Civil") return d.noRecibo?.trim() || "Sin código";
+  return codigoDonacion(d) || "Sin código";
+}
+
+function activoDonacion(d: Donacion): string {
+  const materiales = d.materiales?.map((m) => m.descripcion).join(", ") ?? "";
+  return materiales || d.descripcion || "—";
 }
 
 const inputStyle: React.CSSProperties = {
@@ -297,14 +314,15 @@ export function ReportesPage() {
           pagina: 1, tamanio: 1000,
           busqueda: busqueda || undefined, tipo: tipo || undefined, estado: estado || undefined,
         });
-        cols = ["No. recibo", "Fecha", "Donante", "DPI", "NIT", "Tipo", "Categoría", "Monto", "Estado", "Creado"];
-        rows = res.items.map((d) => {
-          const { dpi, nit } = splitDpiNit(d.dpiNit);
-          return [
-            d.noRecibo ?? "—", fechaCorta(d.fecha), d.donante, dpi, nit,
-            d.tipo, d.categoria ?? "—", moneda(d.monto), d.estado, fechaCorta(d.createdAt),
-          ];
-        });
+        cols = ["Fecha", "Referencia", "Donante", "Activo", "Origen", "Valor"];
+        rows = res.items.map((d) => [
+          fechaCorta(d.fecha),
+          referenciaDonacion(d),
+          d.donante || "—",
+          activoDonacion(d),
+          origenDonacion(d),
+          moneda(d.monto),
+        ]);
       } else if (modulo === "vehiculos") {
         const res = await vehiculosService.getVehiculos({
           pagina: 1, tamanio: 500,

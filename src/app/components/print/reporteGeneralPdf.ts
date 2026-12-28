@@ -22,13 +22,13 @@ const H_FILA_BASE = LINEA + PAD_V * 2;
 const DELGADO = 0.5;
 const GRUESO = 2;
 
-const FIRMA_ANCHO = 185;
-const FIRMA_ALTO = 75;
-const FIRMA_SEP = 10;
-const FIRMAS_MARGEN_SUPERIOR = 35;
-const FIRMAS_ETIQUETA = 9;
-const FIRMAS_FUENTE = 10;
-const FIRMAS_DESPLAZAMIENTO_TEXTO = 13;
+const FIRMA_LINEA_H = 22 * 0.75;
+const FIRMA_NOMBRE_H = 11 * 1.25 * 0.75;
+const FIRMA_CARGO_H = 10 * 1.25 * 0.75;
+const FIRMA_BLOQUE_H = FIRMA_LINEA_H + 3 * 0.75 + FIRMA_NOMBRE_H + FIRMA_CARGO_H;
+const FIRMA_SEPARACION_FILAS = 14 * 0.75;
+const FIRMA_GROSOR = 0.75;
+const FIRMAS_MARGEN_SUPERIOR = 60;
 
 function linea(doc: jsPDF, x1: number, y1: number, x2: number, y2: number, ancho: number) {
   doc.setDrawColor(0, 0, 0);
@@ -213,49 +213,50 @@ function dibujarTotal(doc: jsPDF, y: number, total: number): number {
   return y + hTotal;
 }
 
-function dibujarFirma(doc: jsPDF, firma: FirmaOficial, x: number, y: number, w: number, h: number) {
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(DELGADO);
-  doc.rect(x, y, w, h);
-  const cx = x + w / 2;
-  doc.setFont("times", "normal");
-  doc.setFontSize(FIRMAS_FUENTE);
+function alturaFirmas(n: number): number {
+  return FIRMA_BLOQUE_H + (n > 3 ? FIRMA_SEPARACION_FILAS + FIRMA_BLOQUE_H : 0);
+}
+
+function dibujarFirma(doc: jsPDF, firma: FirmaOficial, x: number, y: number, w: number) {
+  const yLinea = y + FIRMA_LINEA_H;
   doc.setTextColor(0, 0, 0);
-  doc.text(firma.nombre, cx, y + h - FIRMAS_DESPLAZAMIENTO_TEXTO, { align: "center", maxWidth: w - 6 });
-  doc.setFontSize(FIRMAS_ETIQUETA);
-  doc.text(firma.cargo, cx, y + h - 4, { align: "center", maxWidth: w - 6 });
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.25);
+  const wF = doc.getTextWidth("F)");
+  doc.text("F)", x, yLinea - 1.5);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineCap("butt");
+  linea(doc, x + wF + 2.25, yLinea, x + w, yLinea, FIRMA_GROSOR);
+
+  doc.setFontSize(8.25);
+  doc.text(firma.nombre || "\u00A0", x + w / 2, yLinea + 2.25 + FIRMA_NOMBRE_H * 0.72, { align: "center" });
+  doc.setFontSize(7.5);
+  doc.text((firma.cargo || "").toUpperCase(), x + w / 2, yLinea + 2.25 + FIRMA_NOMBRE_H + FIRMA_CARGO_H * 0.72, { align: "center" });
 }
 
 function dibujarFirmas(doc: jsPDF, firmas: FirmaOficial[], y: number) {
-  if (firmas.length === 0) return;
-  doc.setFont("times", "bold");
-  doc.setFontSize(10.5);
-  doc.setTextColor(0, 0, 0);
-  texto(doc, "Firmas", MARGIN_X + TABLE_W / 2, y, "center");
-  const yFirmas = y + 8;
-
-  if (firmas.length <= 3) {
-    const totalAncho = firmas.length * FIRMA_ANCHO + (firmas.length - 1) * FIRMA_SEP;
-    const inicio = MARGIN_X + (TABLE_W - totalAncho) / 2;
-    firmas.forEach((firma, i) => {
-      dibujarFirma(doc, firma, inicio + i * (FIRMA_ANCHO + FIRMA_SEP), yFirmas, FIRMA_ANCHO, FIRMA_ALTO);
+  const contenedor = TABLE_W / 0.75;
+  const top = firmas.slice(0, 3);
+  const bottom = firmas.slice(3);
+  const gap = 16;
+  const n = top.length;
+  if (n > 0) {
+    const ancho = Math.min(280, Math.max(110, (contenedor - gap * (n - 1)) / n));
+    const libre = Math.max(0, contenedor - n * ancho - gap * (n - 1));
+    top.forEach((firma, i) => {
+      const xPx = libre / (2 * n) + i * (ancho + libre / n + gap);
+      dibujarFirma(doc, firma, MARGIN_X + xPx * 0.75, y, ancho * 0.75);
     });
-    return;
   }
-
-  const [primera, segunda, tercera, cuarta] = firmas;
-  const inicio = MARGIN_X + (TABLE_W - (3 * FIRMA_ANCHO + 2 * FIRMA_SEP)) / 2;
-  dibujarFirma(doc, primera, inicio, yFirmas, FIRMA_ANCHO, FIRMA_ALTO);
-  dibujarFirma(doc, segunda, inicio + FIRMA_ANCHO + FIRMA_SEP, yFirmas, FIRMA_ANCHO, FIRMA_ALTO);
-  dibujarFirma(doc, tercera, inicio + 2 * (FIRMA_ANCHO + FIRMA_SEP), yFirmas, FIRMA_ANCHO, FIRMA_ALTO);
-  dibujarFirma(
-    doc,
-    cuarta,
-    MARGIN_X + TABLE_W / 2 - FIRMA_ANCHO / 2,
-    yFirmas + FIRMA_ALTO + FIRMAS_MARGEN_SUPERIOR,
-    FIRMA_ANCHO,
-    FIRMA_ALTO
-  );
+  if (bottom.length > 0) {
+    const ancho = 240;
+    const yB = y + FIRMA_BLOQUE_H + FIRMA_SEPARACION_FILAS;
+    const totalPx = bottom.length * ancho;
+    bottom.forEach((firma, i) => {
+      const xPx = (contenedor - totalPx) / 2 + i * ancho;
+      dibujarFirma(doc, firma, MARGIN_X + xPx * 0.75, yB, ancho * 0.75);
+    });
+  }
 }
 
 export async function construirPdfReporteGeneral(params: ReporteGeneralPdfParams): Promise<jsPDF> {
@@ -280,12 +281,14 @@ export async function construirPdfReporteGeneral(params: ReporteGeneralPdfParams
   y = dibujarTotal(doc, y, filas.length);
 
   if (params.firmas.length > 0) {
-    const hFirmas = params.firmas.length > 3 ? FIRMA_ALTO * 2 + FIRMAS_MARGEN_SUPERIOR + 8 : FIRMA_ALTO + 18;
+    const hFirmas = FIRMAS_MARGEN_SUPERIOR + alturaFirmas(params.firmas.length);
     if (y + hFirmas > PAGE_H - MARGIN_Y) {
       doc.addPage();
       y = MARGIN_Y;
+    } else {
+      y += FIRMAS_MARGEN_SUPERIOR;
     }
-    dibujarFirmas(doc, params.firmas, y + 10);
+    dibujarFirmas(doc, params.firmas, y);
   }
 
   return doc;

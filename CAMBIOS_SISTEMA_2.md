@@ -371,3 +371,20 @@ Cambios quirúrgicos de frontend y backend, sin `git commit` ni `git push` y sin
 - `npm run test` -> **63/63** (10 archivos).
 - Backend: `dotnet build Backend_Sub33/Backend_Sub33/Backend_Sub33.csproj` compila sin errores (salida a carpeta temporal para no tocar el `bin` en uso por el proceso en ejecución).
 - Sin `git commit` ni `git push`; sin archivos duplicados; los archivos editados quedaron en UTF-8 sin BOM.
+
+## 2026-12-27 - Reportes: firmas limpias y columnas reales de Adquisiciones
+
+### Alcance
+Ajustes mínimos de frontend en `ReportesPage.tsx` y `reporteGeneralPdf.ts`; sin cambios en backend, permisos, filtros ni en las páginas de Inventario/Adquisiciones. Sin `git commit` ni `git push`.
+
+### Punto 1 - Firmas de la impresión tabular
+- `src/app/components/print/reporteGeneralPdf.ts`: se retiraron los recuadros y el encabezado `"Firmas"`; ahora dibuja `F) ____`, nombre y cargo con el mismo diseño limpio de `inventarioCentralPdf.ts`, tres firmas arriba y una centrada abajo. Se conservan la paginación, el encabezado repetido y la fila de total.
+
+### Punto 2 - Columnas de Adquisiciones en Reportes
+- `src/app/pages/Reportes/ReportesPage.tsx`: Adquisiciones dejó de mostrar/imprimir `DPI`, `NIT`, `Tipo`, `Categoría`, `Estado` y `Creado`; ahora usa `Fecha`, `Referencia`, `Donante`, `Activo`, `Origen` y `Valor`, con la misma lógica de referencia, activo y origen que la página de Adquisiciones (sin modificarla). Se elimina el helper `splitDpiNit` sin uso y se conservan filtros, permisos y flujo de impresión.
+
+### Punto 3 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3073 módulos).
+- `npm run test` -> **63/63** (10 archivos).
+- Archivos editados en UTF-8 sin BOM; sin `git commit` ni `git push` finales.
