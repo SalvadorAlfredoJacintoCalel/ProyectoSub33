@@ -439,7 +439,6 @@ export function DonacionesPage() {
   const [printFirmas, setPrintFirmas] = useState<FirmaOficial[]>([]);
   const [printingCivil, setPrintingCivil] = useState(false);
   const [civilPrint, setCivilPrint] = useState<PrintListState | null>(null);
-  const [civilFirmas, setCivilFirmas] = useState<FirmaOficial[]>([]);
 
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
@@ -528,20 +527,15 @@ export function DonacionesPage() {
     if (printingCivil) return;
     setPrintingCivil(true);
     try {
-      const [res, params] = await Promise.all([
-        donacionService.getDonaciones({
-          pagina: 1,
-          tamanio: 1000,
-          busqueda: search || undefined,
-          origen: "Civil",
-          desde: desde || undefined,
-          hasta: hasta || undefined,
-          incluirEliminados: mostrarEliminados || undefined,
-        }),
-        getParametros().catch((): ParametroSistema[] => []),
-      ]);
-      const anio = anioAdquisiciones(desde, hasta);
-      setCivilFirmas(buildFirmasOficiales(params, anio));
+      const res = await donacionService.getDonaciones({
+        pagina: 1,
+        tamanio: 1000,
+        busqueda: search || undefined,
+        origen: "Civil",
+        desde: desde || undefined,
+        hasta: hasta || undefined,
+        incluirEliminados: mostrarEliminados || undefined,
+      });
       setCivilPrint({
         columnas: ["Fecha", "No. Recibo", "Donante", "Activo", "Valor"],
         filas: res.items.map((d) => [
@@ -1067,7 +1061,6 @@ export function DonacionesPage() {
         ]
           .filter(Boolean)
           .join(" · ")}
-        firmas={civilFirmas}
         state={civilPrint}
         onClose={() => setCivilPrint(null)}
       />

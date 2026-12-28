@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Printer, Search, RotateCcw, Lock } from "lucide-react";
+import { Download, Search, RotateCcw, Lock } from "lucide-react";
 import logoIzquierdo from "@/imports/image-1.png";
 import logoDerecho from "@/imports/image-2.png";
 import { Button } from "@/app/components/ui/button";
 import { DateFilterInput } from "@/app/components/ui/DateFilterInput";
+import { useAuth } from "@/context/AuthContext";
 import { usePermisos } from "@/hooks/usePermisos";
 import {
   EstadisticaServiciosSheet,
@@ -12,8 +13,7 @@ import {
 } from "@/app/components/print/EstadisticaServiciosSheet";
 import { type PrintOrientation } from "@/app/components/print/printFormat";
 import { PrintFlow } from "@/app/components/print/PrintFlow";
-import { imprimirPdf } from "@/app/components/print/inventarioCentralPdf";
-import { generarPdfReporteGeneral } from "@/app/components/print/reporteGeneralPdf";
+import { PrintSheet } from "@/app/components/print/PrintSheet";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import { getPersonal } from "@/services/personalService";
 import { getParametros, type ParametroSistema } from "@/services/configuracionService";
@@ -199,6 +199,7 @@ const labelStyle: React.CSSProperties = {
 };
 
 export function ReportesPage() {
+  const { user } = useAuth();
   const { reportes: permisosReportes, isAdmin } = usePermisos();
   const [modulo, setModulo] = useState<ModuloId>("personal");
   const [busqueda, setBusqueda] = useState("");
@@ -218,7 +219,8 @@ export function ReportesPage() {
   const [tiposServicio, setTiposServicio] = useState<TipoEmergencia[]>([]);
   const [firmasParams, setFirmasParams] = useState<ParametroSistema[]>([]);
   const [pdfGenerando, setPdfGenerando] = useState(false);
-  const [pdfTablaGenerando, setPdfTablaGenerando] = useState(false);
+
+  const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
   useEffect(() => {
     let mounted = true;
@@ -370,6 +372,18 @@ export function ReportesPage() {
     void cargar();
   }, [cargar]);
 
+  const filtrosResumen = (() => {
+    const partes: string[] = [];
+    if (desde && hasta) partes.push(`${fechaCorta(desde)} al ${fechaCorta(hasta)}`);
+    else if (desde) partes.push(`Desde ${fechaCorta(desde)}`);
+    else if (hasta) partes.push(`Hasta ${fechaCorta(hasta)}`);
+    if (estado) partes.push(`Estado: ${estado}`);
+    if (tipo) partes.push(`Tipo: ${tipo}`);
+    if (categoriaId) partes.push(`Categoría: ${categorias.find((c) => String(c.id) === categoriaId)?.nombre ?? categoriaId}`);
+    if (busqueda) partes.push(`Búsqueda: "${busqueda}"`);
+    return partes.length ? partes.join(" · ") : "Todos los registros";
+  })();
+
   const meses = useMemo(() => buildMeses(desde, hasta), [desde, hasta]);
 
   const anio = useMemo(() => {
@@ -420,30 +434,33 @@ export function ReportesPage() {
     return { filasStats, totales };
   }, [emergenciasRaw, tiposOrdenados, meses]);
 
-  const renderHoja = (orientation: PrintOrientation) => (
-    <EstadisticaServiciosSheet
-      anio={anio}
-      meses={meses}
-      filas={estadistica.filasStats}
-      totales={estadistica.totales}
-      firmas={firmas}
-      size="letter"
-      orientation={orientation}
-    />
-  );
-
-  const imprimirReporteTabla = async () => {
-    if (modulo === "emergencias" || pdfTablaGenerando) return;
-    setPdfTablaGenerando(true);
-    try {
-      const titulo = `Reporte de ${MODULOS.find((m) => m.id === modulo)?.label ?? ""}`;
-      const blob = await generarPdfReporteGeneral({ titulo, columnas, filas, firmas });
-      await imprimirPdf(blob, titulo);
-    } catch (error) {
-      console.error("Error generando PDF del reporte:", error);
-    } finally {
-      setPdfTablaGenerando(false);
+  const renderHoja = (orientation: PrintOrientation) => {
+    if (modulo === "emergencias") {
+      return (
+        <EstadisticaServiciosSheet
+          anio={anio}
+          meses={meses}
+          filas={estadistica.filasStats}
+          totales={estadistica.totales}
+          firmas={firmas}
+          size="letter"
+          orientation={orientation}
+        />
+      );
     }
+    return (
+      <PrintSheet
+        titulo={`Reporte de ${MODULOS.find((m) => m.id === modulo)?.label ?? ""}`}
+        filtros={filtrosResumen}
+        impresoPor={impresoPor}
+        columnas={columnas}
+        filas={filas}
+        totalRegistros={totalRegistros}
+        size="letter"
+        orientation={orientation}
+        showTotalRegistros={false}
+      />
+    );
   };
 
   const descargarPdf = async () => {
@@ -754,24 +771,15 @@ export function ReportesPage() {
                 <Download size={15} /> {pdfGenerando ? "Generando..." : "Descargar PDF"}
               </Button>
             )}
-            {puedeImprimir && modulo === "emergencias" && (
+            {puedeImprimir && (
               <PrintFlow
                 key={modulo}
                 orientation="landscape"
                 renderSheet={renderHoja}
                 buttonVariant="brand"
                 label="Imprimir"
-                disabled={loading}
+                disabled={loading || (modulo !== "emergencias" && filas.length === 0)}
               />
-            )}
-            {puedeImprimir && modulo !== "emergencias" && (
-              <Button
-                variant="brand"
-                onClick={() => void imprimirReporteTabla()}
-                disabled={loading || filas.length === 0 || pdfTablaGenerando}
-              >
-                <Printer className="size-4" /> {pdfTablaGenerando ? "Generando..." : "Imprimir"}
-              </Button>
             )}
           </div>
         </div>

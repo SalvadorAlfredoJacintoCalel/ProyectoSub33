@@ -388,3 +388,20 @@ Ajustes mínimos de frontend en `ReportesPage.tsx` y `reporteGeneralPdf.ts`; sin
 - `npm run build` -> OK (`vite build`, 3073 módulos).
 - `npm run test` -> **63/63** (10 archivos).
 - Archivos editados en UTF-8 sin BOM; sin `git commit` ni `git push` finales.
+
+## 2026-12-27 - Adquisiciones Civil sin firmas y Reportes tabular unificado
+
+### Alcance
+Cambios quirúrgicos de frontend en `DonacionesPage.tsx` y `ReportesPage.tsx`; sin cambios en backend, esquema de base de datos, Cupones, Emergencias, `EstadisticaServiciosSheet.tsx`, `PrintFlow.tsx`, `InventarioCentralPrintSheet.tsx` ni `inventarioCentralPdf.ts`. El commit inicial `2ddc90f` (`Sistema 99.30%`) se realizó y subió antes de estos cambios; esta tanda queda sin `git commit` ni `git push`.
+
+### Punto 1 - Adquisiciones › Impresión Civil sin firmas
+- `src/app/pages/Donaciones/DonacionesPage.tsx`: se eliminó el estado `civilFirmas`, la carga de parámetros y la construcción de firmas en `handleImprimirCivil`, y ya no se pasa `firmas` a `PrintSheetHost` para el "Reporte de Adquisiciones Civil". Se conservan logos, encabezado, tabla, filtros, permisos y flujo de impresión; Adquisiciones Central e Inventario quedan intactos.
+
+### Punto 2 - Reportes › Impresión tabular (incluida Finanzas)
+- `src/app/pages/Reportes/ReportesPage.tsx`: la impresión tabular de Personal, Inventario, Adquisiciones, Vehículos y Finanzas vuelve a usar `PrintFlow` + `PrintSheet` (formato estándar tipo Excel de las demás impresiones), con resumen de filtros e `impresoPor`; se elimina el paso por el PDF amarillo con `Total de registros` (`generarPdfReporteGeneral`/`imprimirPdf`). Emergencias conserva su `PrintFlow` + `EstadisticaServiciosSheet` y su botón "Descargar PDF"; filtros y permisos se mantienen. `reporteGeneralPdf.ts` no requirió cambios.
+
+### Punto 3 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3073 módulos).
+- `npm run test` -> **63/63** (10 archivos).
+- Sin `.md` nuevos; archivos editados en UTF-8 sin BOM; sin `git commit` ni `git push` finales.
