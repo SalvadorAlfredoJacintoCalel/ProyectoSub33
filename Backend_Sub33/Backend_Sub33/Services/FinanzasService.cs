@@ -409,6 +409,16 @@ namespace Backend_Sub33.Services
                 costo, descripcion, responsableId, responsableNombre);
         }
 
+        private sealed class DonacionOrigenFinanzas
+        {
+            public string Tipo { get; set; } = string.Empty;
+            public string? OrigenRecepcion { get; set; }
+            public decimal Monto { get; set; }
+            public DateTime Fecha { get; set; }
+            public string NoRecibo { get; set; } = string.Empty;
+            public string Donante { get; set; } = string.Empty;
+        }
+
         public async Task<ServiceResult<TransaccionDto>> CrearIngresoDesdeDonacionAsync(
             int donacionId, decimal monto, string descripcion, Guid responsableId, string responsableNombre)
         {
@@ -417,14 +427,57 @@ namespace Backend_Sub33.Services
                 return ServiceResult<TransaccionDto>.BadRequest("El monto de la donación debe ser mayor a cero.");
             }
 
-            var origenInvalido = await ValidarOrigenActivoAsync("donaciones", "donacion_id", donacionId);
-            if (origenInvalido is not null)
+            try
             {
-                return origenInvalido;
-            }
+                using var connection = AbrirConexion();
+                var donacion = await connection.QueryFirstOrDefaultAsync<DonacionOrigenFinanzas>(@"
+                    SELECT tipo AS Tipo,
+                           origen_recepcion AS OrigenRecepcion,
+                           COALESCE(monto, 0) AS Monto,
+                           COALESCE(fecha, CURRENT_DATE) AS Fecha,
+                           no_recibo AS NoRecibo,
+                           donante AS Donante
+                    FROM donaciones
+                    WHERE donacion_id = @Id AND eliminado_en IS NULL",
+                    new { Id = donacionId });
 
-            return await CrearAutoAsync("DONACION", "DONACIONES", donacionId.ToString(),
-                monto, descripcion, responsableId, responsableNombre);
+                if (donacion == null)
+                {
+                    return ServiceResult<TransaccionDto>.NotFound("El registro de origen no existe o fue eliminado.");
+                }
+
+                if (!string.Equals(donacion.Tipo, "Monetaria", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ServiceResult<TransaccionDto>.BadRequest("Solo las donaciones monetarias pueden registrarse en Finanzas.");
+                }
+
+                if (string.Equals(donacion.OrigenRecepcion, "Central", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ServiceResult<TransaccionDto>.BadRequest("Las donaciones de origen Central no generan ingreso en Finanzas.");
+                }
+
+                if (donacion.Monto <= 0)
+                {
+                    return ServiceResult<TransaccionDto>.BadRequest("El monto de la donación debe ser mayor a cero.");
+                }
+
+                if (decimal.Round(monto, 2) != decimal.Round(donacion.Monto, 2))
+                {
+                    return ServiceResult<TransaccionDto>.BadRequest("El monto no coincide con el registrado en la donación.");
+                }
+
+                var descripcionFinal = string.IsNullOrWhiteSpace(descripcion)
+                    ? $"Donación {donacion.NoRecibo} - {donacion.Donante}"
+                    : descripcion.Trim();
+
+                return await CrearAutoAsync("DONACION", "DONACIONES", donacionId.ToString(),
+                    donacion.Monto, descripcionFinal, responsableId, responsableNombre,
+                    donacion.Fecha, donacion.NoRecibo);
+            }
+            catch (Exception ex)
+            {
+                return ServiceResult<TransaccionDto>.Internal($"Error al registrar ingreso por donación: {ex.Message}");
+            }
         }
 
         // Valida que el registro de origen (mantenimiento o donación) exista y no
@@ -454,38 +507,36 @@ namespace Backend_Sub33.Services
 
         private async Task<ServiceResult<TransaccionDto>> CrearAutoAsync(
             string tipo, string moduloOrigen, string referenciaOrigen, decimal monto,
-            string descripcion, Guid responsableId, string responsableNombre)
+            string descripcion, Guid responsableId, string responsableNombre,
+            DateTime? fecha = null, string? referencia = null)
         {
             try
             {
-                using var connection = AbrirConexion();
-
-                var existente = await connection.QueryFirstOrDefaultAsync<TransaccionDto>(
-                    $@"{TransaccionSelect}
-                       WHERE modulo_origen = @ModuloOrigen AND referencia_origen = @ReferenciaOrigen AND tipo = @Tipo
-                       LIMIT 1",
-                    new { ModuloOrigen = moduloOrigen, ReferenciaOrigen = referenciaOrigen, Tipo = tipo });
-
-                if (existente != null)
-                {
-                    return ServiceResult<TransaccionDto>.Success(existente);
-                }
-
                 if (responsableId == Guid.Empty)
                 {
                     responsableId = _currentUser.UsuarioId;
                 }
 
-                return await InsertarAsync(
+                if (responsableId == Guid.Empty)
+                {
+                    return ServiceResult<TransaccionDto>.Forbidden("Usuario no autenticado.");
+                }
+
+                using var connection = AbrirConexion();
+                var id = await FinanzasOrigenHelper.UpsertAutoAsync(
+                    connection,
+                    null,
                     tipo,
-                    string.IsNullOrWhiteSpace(descripcion) ? $"{moduloOrigen} #{referenciaOrigen}" : descripcion.Trim(),
-                    monto,
-                    DateTime.Today,
-                    referenciaOrigen,
                     moduloOrigen,
                     referenciaOrigen,
+                    monto,
+                    fecha ?? DateTime.Today,
+                    descripcion,
+                    referencia,
                     responsableId,
                     responsableNombre);
+
+                return await ObtenerPorIdAsync(id);
             }
             catch (Exception ex)
             {

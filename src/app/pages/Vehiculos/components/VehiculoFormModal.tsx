@@ -104,7 +104,7 @@ function fromVehiculo(v: Vehiculo): FormState {
     condicionLlantas: v.condicionLlantas ?? "",
     volanteDireccion: v.volanteDireccion ?? "",
     estadoOperativo: v.estadoOperativo,
-    origen: "Donado",
+    origen: v.origen ?? "Donado",
     valorUnitario: String(v.valorUnitario ?? 0),
     ubicacion: v.ubicacion ?? "",
     donante: v.donante ?? "",
@@ -475,7 +475,7 @@ export function VehiculoFormModal({ open, onClose, vehiculo, tipos, onSubmit, on
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Origen">
-              <Input value="Donado" disabled />
+              <Input value={form.origen} disabled />
             </Field>
             <Field label="Valor unitario (Q)">
               <Input

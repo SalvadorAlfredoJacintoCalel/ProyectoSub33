@@ -287,15 +287,17 @@ function emptyForm(mode: OrigenRecepcion = "Central"): DonacionForm {
 
 function donacionToForm(d: Donacion): DonacionForm {
   const material = d.materiales?.[0];
+  const esMonetaria = d.tipo === "Monetaria";
+  const origen = esMonetaria ? "Civil" : origenDe(d);
   return {
     subestacion: d.subestacion ?? "33",
     codigo: material?.codigoBarras ?? "",
     fecha: d.fecha ? d.fecha.split("T")[0] : emptyRegistroActivo().fecha,
     descripcion: material?.descripcion ?? d.descripcion ?? "",
-    cantidad: material?.cantidad ?? 1,
-    valorUnitario: material?.valorEstimado ?? d.monto ?? 0,
-    origenRecepcion: origenDe(d),
-    donante: origenDe(d) === "Civil" ? d.donante : "",
+    cantidad: esMonetaria ? (Number(d.monto) || 0) : (material?.cantidad ?? 1),
+    valorUnitario: esMonetaria ? 0 : (material?.valorEstimado ?? d.monto ?? 0),
+    origenRecepcion: origen,
+    donante: origen === "Civil" ? d.donante : "",
     telefono: d.telefono ?? "",
     noRecibo: d.noRecibo ?? "",
   };
@@ -598,6 +600,7 @@ export function DonacionesPage() {
     }
 
     const civil = form.origenRecepcion === "Civil";
+    const tipo = civil ? "Monetaria" as const : "Material" as const;
     const donante = civil ? form.donante.trim() : "Central";
     if (!donante) {
       toast.warning("El donante es obligatorio para el origen Civil.");
@@ -622,7 +625,7 @@ export function DonacionesPage() {
     try {
       if (editTarget) {
         const dto: DonacionUpdate = {
-          tipo: "Material",
+          tipo,
           donante,
           telefono: form.telefono || undefined,
           fecha: form.fecha,
@@ -642,7 +645,7 @@ export function DonacionesPage() {
         toast.success("Adquisición actualizada correctamente");
       } else {
         const dto: DonacionCreate = {
-          tipo: "Material",
+          tipo,
           donante,
           telefono: form.telefono || undefined,
           fecha: form.fecha,

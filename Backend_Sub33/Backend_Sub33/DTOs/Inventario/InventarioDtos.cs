@@ -6,7 +6,7 @@ namespace Backend_Sub33.DTOs.Inventario;
 public class InventarioItemDto
 {
     public int ItemId { get; set; }
-    public int CategoriaInvId { get; set; }
+    public int? CategoriaInvId { get; set; }
     public string CategoriaNombre { get; set; } = string.Empty;
     public int? ProveedorId { get; set; }
     public string? ProveedorNombre { get; set; }
@@ -33,7 +33,7 @@ public class InventarioItemDto
 
 public class InventarioItemCreateDto
 {
-    public int CategoriaInvId { get; set; }
+    public int? CategoriaInvId { get; set; }
     public int? ProveedorId { get; set; }
     public string? CodigoBarras { get; set; }
     public string Nombre { get; set; } = string.Empty;
@@ -54,7 +54,7 @@ public class InventarioItemCreateDto
 
 public class InventarioItemUpdateDto
 {
-    public int CategoriaInvId { get; set; }
+    public int? CategoriaInvId { get; set; }
     public int? ProveedorId { get; set; }
     public string? CodigoBarras { get; set; }
     public string Nombre { get; set; } = string.Empty;
@@ -81,7 +81,6 @@ public class InventarioItemFiltrosDto
 {
     public string? Busqueda { get; set; }
     public int? CategoriaInvId { get; set; }
-    public string? StockStatus { get; set; }
     public string? Estado { get; set; }
     public string? OrigenRecepcion { get; set; }
     public DateTime? Desde { get; set; }
@@ -172,8 +171,6 @@ public class ServicioInsumoUtilizadoCreateDto
 public class InventarioResumenDto
 {
     public int TotalItems { get; set; }
-    public int Agotados { get; set; }
-    public int StockBajo { get; set; }
     public int TotalMovimientos { get; set; }
     public int MovimientosHoy { get; set; }
     public decimal ValorTotal { get; set; }

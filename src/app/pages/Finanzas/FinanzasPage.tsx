@@ -86,8 +86,8 @@ function contextoMantenimiento(descripcion?: string | null): string {
   return contexto;
 }
 
-function referenciaLegible(t: Transaccion, valor?: string | null): string {
-  const id = (valor ?? t.referencia ?? t.referenciaOrigen ?? "").trim();
+function formatearReferencia(t: Transaccion, valor?: string | null): string {
+  const id = (valor ?? "").trim();
   if (!id) return "—";
   if (!esOrigenAutomatico(t) || !/^\d+$/.test(id)) return id;
   const etiqueta = ORIGEN_LABEL[normalizarOrigen(t.moduloOrigen)] ?? normalizarOrigen(t.moduloOrigen);
@@ -98,8 +98,12 @@ function referenciaLegible(t: Transaccion, valor?: string | null): string {
   return `${etiqueta} #${id}`;
 }
 
+function referenciaLegible(t: Transaccion): string {
+  return formatearReferencia(t, t.referencia);
+}
+
 function referenciaOrigenLegible(t: Transaccion): string {
-  return referenciaLegible(t, t.referenciaOrigen);
+  return formatearReferencia(t, t.referenciaOrigen);
 }
 
 const FILTROS_INICIALES: FinanzasFiltrosState = {
@@ -282,7 +286,7 @@ export function FinanzasPage() {
         descripcion: form.descripcion,
         monto: Number(form.monto),
         fecha: form.fecha || undefined,
-        referencia: form.referencia || undefined,
+        referencia: form.referencia.trim() || undefined,
       };
       if (editTarget) {
         await updateTransaccion(editTarget.transaccionId, payload);

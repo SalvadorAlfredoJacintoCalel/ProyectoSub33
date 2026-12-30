@@ -15,6 +15,19 @@ namespace Backend_Sub33.Services
 {
     public class DonacionService : IDonacionService
     {
+        private const string FinanzasModuloOrigen = "DONACIONES";
+        private const string FinanzasTipoDonacion = "DONACION";
+
+        private sealed class DonacionActual
+        {
+            public string Tipo { get; set; } = string.Empty;
+            public string? OrigenRecepcion { get; set; }
+            public string? MetodoPago { get; set; }
+            public string? NoComprobante { get; set; }
+            public string NoRecibo { get; set; } = string.Empty;
+            public DateTime Fecha { get; set; }
+        }
+
         private readonly AppDbContext _context;
         private readonly ICurrentUser _currentUser;
 
@@ -74,9 +87,53 @@ namespace Backend_Sub33.Services
             return categoria switch
             {
                 "Insumos Médicos" => "Medicamentos",
-                "Equipo/Herramientas" => "Equipo de Rescate",
+                "Equipo/Herramientas" => "Rescate",
                 _ => "Otros Insumos"
             };
+        }
+
+        private static string NormalizarTipoDonacion(string? tipo)
+        {
+            return string.Equals(tipo?.Trim(), "Monetaria", StringComparison.OrdinalIgnoreCase)
+                ? "Monetaria"
+                : "Material";
+        }
+
+        private static string NormalizarOrigenRecepcion(string? origen)
+        {
+            return string.Equals(origen?.Trim(), "Civil", StringComparison.OrdinalIgnoreCase)
+                ? "Civil"
+                : "Central";
+        }
+
+        private static string? NormalizarTextoOpcional(string? valor)
+        {
+            return string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
+        }
+
+        private static string DescripcionDonacion(string? descripcion, string noRecibo, string donante)
+        {
+            return string.IsNullOrWhiteSpace(descripcion)
+                ? $"Donación {noRecibo} - {donante}"
+                : descripcion.Trim();
+        }
+
+        private static Task<long> SincronizarFinanzasDonacionAsync(
+            System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+            int donacionId, decimal monto, DateTime fecha, string descripcion, string noRecibo, Guid responsableId)
+        {
+            return FinanzasOrigenHelper.UpsertAutoAsync(
+                connection,
+                transaction,
+                FinanzasTipoDonacion,
+                FinanzasModuloOrigen,
+                donacionId.ToString(),
+                monto,
+                fecha,
+                descripcion,
+                noRecibo,
+                responsableId,
+                string.Empty);
         }
 
         private static async Task<int?> ResolverCategoriaInvIdAsync(
@@ -398,12 +455,31 @@ namespace Backend_Sub33.Services
                     return ServiceResult<DonacionDto>.BadRequest("El donante es obligatorio.");
                 }
 
-                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+                var tipo = NormalizarTipoDonacion(dto.Tipo);
+                var esMonetaria = tipo == "Monetaria";
                 var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
-                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+                var origenSolicitado = NormalizarOrigenRecepcion(dto.OrigenRecepcion);
 
-                // Central: la referencia es el código de barras escaneado (nunca se
-                // genera un REC- aleatorio). Civil: se usa el número de recibo.
+                if (esMonetaria && origenSolicitado != "Civil")
+                {
+                    return ServiceResult<DonacionDto>.BadRequest("Las donaciones monetarias deben registrarse con origen Civil.");
+                }
+
+                if (esMonetaria && dto.Monto <= 0)
+                {
+                    return ServiceResult<DonacionDto>.BadRequest("El monto de la donación debe ser mayor a cero.");
+                }
+
+                if (esMonetaria && _currentUser.UsuarioId == Guid.Empty)
+                {
+                    return ServiceResult<DonacionDto>.Forbidden("Usuario no autenticado.");
+                }
+
+                var origenRecepcion = esMonetaria ? "Civil" : origenSolicitado;
+                var materiales = esMonetaria
+                    ? new List<MaterialDonacionCreateDto>()
+                    : dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+
                 var codigoCentral = origenRecepcion == "Central"
                     ? materiales.Select(m => m.CodigoBarras?.Trim()).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))
                     : null;
@@ -438,13 +514,14 @@ namespace Backend_Sub33.Services
                 }
 
                 var montoMateriales = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
-                var montoTotal = origenRecepcion == "Civil"
+                var montoTotal = esMonetaria || origenRecepcion == "Civil"
                     ? Math.Max(0, dto.Monto)
                     : montoMateriales;
+                var fechaDonacion = (dto.Fecha ?? GuatemalaTime.Today).Date;
 
                 var donacionId = await connection.QuerySingleAsync<int>(@"
                     INSERT INTO donaciones (fecha, no_recibo, codigo_barras, donante, dpi_nit, telefono, tipo, categoria, descripcion, monto, estado, metodo_pago, no_comprobante, subestacion, origen_recepcion, created_at, updated_at)
-                    VALUES (COALESCE(@Fecha, CURRENT_DATE), @NoRecibo, @CodigoBarras, @Donante, @DpiNit, @Telefono, 'Material', @Categoria, @Descripcion, @Monto, @Estado, NULL, NULL, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    VALUES (COALESCE(@Fecha, CURRENT_DATE), @NoRecibo, @CodigoBarras, @Donante, @DpiNit, @Telefono, @Tipo, @Categoria, @Descripcion, @Monto, @Estado, @MetodoPago, @NoComprobante, @Subestacion, @OrigenRecepcion, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     RETURNING donacion_id;",
                     new
                     {
@@ -454,49 +531,60 @@ namespace Backend_Sub33.Services
                         Donante = donante,
                         DpiNit = dto.DpiNit,
                         Telefono = dto.Telefono,
+                        Tipo = tipo,
                         Categoria = dto.Categoria,
                         Descripcion = dto.Descripcion,
                         Monto = montoTotal,
                         Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente" : dto.Estado,
+                        MetodoPago = esMonetaria ? NormalizarTextoOpcional(dto.MetodoPago) : null,
+                        NoComprobante = esMonetaria ? NormalizarTextoOpcional(dto.NoComprobante) : null,
                         Subestacion = subestacion,
                         OrigenRecepcion = origenRecepcion
                     }, transaction);
 
-                if (materiales.Any())
+                if (esMonetaria)
                 {
-                    foreach (var m in materiales)
-                    {
-                        await connection.ExecuteAsync(@"
-                            INSERT INTO materiales_donacion (donacion_id, descripcion, cantidad, valor_estimado, categoria, codigo_barras)
-                            VALUES (@DonacionId, @Descripcion, @Cantidad, @ValorEstimado, @Categoria, @CodigoBarras);",
-                            new
-                            {
-                                DonacionId = donacionId,
-                                Descripcion = m.Descripcion,
-                                Cantidad = m.Cantidad,
-                                ValorEstimado = m.ValorEstimado,
-                                Categoria = m.Categoria ?? dto.Categoria,
-                                CodigoBarras = string.IsNullOrWhiteSpace(m.CodigoBarras) ? null : m.CodigoBarras.Trim()
-                            },
-                            transaction);
-                    }
-
-                    if (origenRecepcion == "Central")
-                    {
-                        await SincronizarInventarioAsync(connection, transaction, donacionId, noRecibo, donante, dto.Categoria, subestacion, origenRecepcion, materiales);
-                    }
+                    await SincronizarFinanzasDonacionAsync(
+                        connection, transaction, donacionId, montoTotal,
+                        fechaDonacion,
+                        DescripcionDonacion(dto.Descripcion, noRecibo, donante),
+                        noRecibo,
+                        _currentUser.UsuarioId);
                 }
+                else
+                {
+                    if (materiales.Any())
+                    {
+                        foreach (var m in materiales)
+                        {
+                            await connection.ExecuteAsync(@"
+                                INSERT INTO materiales_donacion (donacion_id, descripcion, cantidad, valor_estimado, categoria, codigo_barras)
+                                VALUES (@DonacionId, @Descripcion, @Cantidad, @ValorEstimado, @Categoria, @CodigoBarras);",
+                                new
+                                {
+                                    DonacionId = donacionId,
+                                    Descripcion = m.Descripcion,
+                                    Cantidad = m.Cantidad,
+                                    ValorEstimado = m.ValorEstimado,
+                                    Categoria = m.Categoria ?? dto.Categoria,
+                                    CodigoBarras = string.IsNullOrWhiteSpace(m.CodigoBarras) ? null : m.CodigoBarras.Trim()
+                                },
+                                transaction);
+                        }
 
-                var descripcionLibro = string.IsNullOrWhiteSpace(dto.Descripcion)
-                    ? $"Donación {noRecibo} - {donante}"
-                    : dto.Descripcion.Trim();
+                        if (origenRecepcion == "Central")
+                        {
+                            await SincronizarInventarioAsync(connection, transaction, donacionId, noRecibo, donante, dto.Categoria, subestacion, origenRecepcion, materiales);
+                        }
+                    }
 
-                await DonacionLibroHelper.UpsertMovimientoDonacionAsync(
-                    connection, transaction, donacionId,
-                    (dto.Fecha ?? DateTime.Today).Date,
-                    descripcionLibro,
-                    montoTotal,
-                    noRecibo);
+                    await DonacionLibroHelper.UpsertMovimientoDonacionAsync(
+                        connection, transaction, donacionId,
+                        fechaDonacion,
+                        DescripcionDonacion(dto.Descripcion, noRecibo, donante),
+                        montoTotal,
+                        noRecibo);
+                }
 
                 transaction.Commit();
 
@@ -512,42 +600,94 @@ namespace Backend_Sub33.Services
         public async Task<ServiceResult<DonacionDto>> UpdateAsync(int id, DonacionUpdateDto dto)
         {
             using var connection = AbrirConexion();
-
-            var existe = await connection.ExecuteScalarAsync<int>(
-                "SELECT COUNT(*) FROM donaciones WHERE donacion_id = @Id", new { Id = id });
-            if (existe == 0)
-            {
-                return ServiceResult<DonacionDto>.NotFound("Donación no encontrada.");
-            }
-
             using var transaction = connection.BeginTransaction();
 
             try
             {
+                var actual = await connection.QueryFirstOrDefaultAsync<DonacionActual>(@"
+                    SELECT COALESCE(tipo, 'Material') AS Tipo,
+                           origen_recepcion AS OrigenRecepcion,
+                           metodo_pago AS MetodoPago,
+                           no_comprobante AS NoComprobante,
+                           COALESCE(no_recibo, '') AS NoRecibo,
+                           COALESCE(fecha, CURRENT_DATE) AS Fecha
+                    FROM donaciones
+                    WHERE donacion_id = @Id",
+                    new { Id = id }, transaction);
+
+                if (actual == null)
+                {
+                    return ServiceResult<DonacionDto>.NotFound("Donación no encontrada.");
+                }
+
                 var donante = dto.Donante?.Trim();
                 if (string.IsNullOrWhiteSpace(donante))
                 {
                     return ServiceResult<DonacionDto>.BadRequest("El donante es obligatorio.");
                 }
 
-                var materiales = dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+                var tipoActual = NormalizarTipoDonacion(actual.Tipo);
+                var esMonetaria = tipoActual == "Monetaria";
+                var origenSolicitado = NormalizarOrigenRecepcion(dto.OrigenRecepcion);
+                var origenDocumento = esMonetaria ? "Civil" : origenSolicitado;
                 var subestacion = string.IsNullOrWhiteSpace(dto.Subestacion) ? "33" : dto.Subestacion.Trim();
-                var origenRecepcion = string.Equals(dto.OrigenRecepcion, "Civil", StringComparison.OrdinalIgnoreCase) ? "Civil" : "Central";
+                var fechaDonacion = (dto.Fecha ?? actual.Fecha).Date;
+                var esLegacyMonetaria = false;
 
-                var codigoCentral = origenRecepcion == "Central"
+                if (esMonetaria)
+                {
+                    esLegacyMonetaria = await connection.ExecuteScalarAsync<bool>(
+                        "SELECT EXISTS(SELECT 1 FROM donacion_movimientos WHERE donacion_id = @Id)",
+                        new { Id = id }, transaction);
+
+                    if (!esLegacyMonetaria && origenSolicitado != "Civil")
+                    {
+                        return ServiceResult<DonacionDto>.BadRequest("Las donaciones monetarias deben registrarse con origen Civil.");
+                    }
+
+                    if (dto.Monto <= 0)
+                    {
+                        return ServiceResult<DonacionDto>.BadRequest("El monto de la donación debe ser mayor a cero.");
+                    }
+
+                    if (!esLegacyMonetaria && _currentUser.UsuarioId == Guid.Empty)
+                    {
+                        return ServiceResult<DonacionDto>.Forbidden("Usuario no autenticado.");
+                    }
+                }
+
+                string? origenRecepcionGuardar;
+                if (esMonetaria)
+                {
+                    origenRecepcionGuardar = esLegacyMonetaria
+                        ? (!string.IsNullOrWhiteSpace(actual.OrigenRecepcion)
+                            ? actual.OrigenRecepcion!.Trim()
+                            : (origenSolicitado == "Civil" ? "Civil" : null))
+                        : "Civil";
+                }
+                else
+                {
+                    origenRecepcionGuardar = origenSolicitado;
+                }
+
+                var materiales = esMonetaria
+                    ? new List<MaterialDonacionCreateDto>()
+                    : dto.Materiales ?? new List<MaterialDonacionCreateDto>();
+
+                var codigoCentral = origenDocumento == "Central"
                     ? materiales.Select(m => m.CodigoBarras?.Trim()).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))
                     : null;
 
-                if (origenRecepcion == "Central" && string.IsNullOrWhiteSpace(codigoCentral) && string.IsNullOrWhiteSpace(dto.NoRecibo))
+                if (origenDocumento == "Central" && string.IsNullOrWhiteSpace(codigoCentral) && string.IsNullOrWhiteSpace(dto.NoRecibo))
                 {
                     return ServiceResult<DonacionDto>.BadRequest("El código de barras es obligatorio para adquisiciones de Central.");
                 }
 
-                var noRecibo = origenRecepcion == "Central"
+                var noRecibo = origenDocumento == "Central"
                     ? (string.IsNullOrWhiteSpace(dto.NoRecibo) ? codigoCentral! : dto.NoRecibo.Trim())
                     : (string.IsNullOrWhiteSpace(dto.NoRecibo) ? $"REC-{GuatemalaTime.Now:yyyy}-{GuatemalaTime.Now:MMddHHmm}" : dto.NoRecibo.Trim());
 
-                if (origenRecepcion == "Central")
+                if (origenDocumento == "Central")
                 {
                     var duplicado = await BuscarCodigoDuplicadoAsync(connection, transaction, codigoCentral, id);
                     if (!string.IsNullOrWhiteSpace(duplicado))
@@ -562,17 +702,85 @@ namespace Backend_Sub33.Services
                     new { NoRecibo = noRecibo, Id = id }, transaction);
                 if (reciboDuplicado)
                 {
-                    return ServiceResult<DonacionDto>.Conflict(origenRecepcion == "Central"
+                    return ServiceResult<DonacionDto>.Conflict(origenDocumento == "Central"
                         ? "Este código de barras ya está registrado en Adquisiciones. No se permiten códigos duplicados."
                         : "El número de recibo ya existe.");
                 }
 
-                var anterior = await connection.QueryFirstOrDefaultAsync(
-                    "SELECT no_recibo FROM donaciones WHERE donacion_id = @Id", new { Id = id }, transaction);
-                await RevertirInventarioAsync(connection, transaction, id, (string?)anterior?.no_recibo);
+                if (esMonetaria)
+                {
+                    var metodoPago = string.IsNullOrWhiteSpace(dto.MetodoPago)
+                        ? actual.MetodoPago
+                        : dto.MetodoPago.Trim();
+                    var noComprobante = string.IsNullOrWhiteSpace(dto.NoComprobante)
+                        ? actual.NoComprobante
+                        : dto.NoComprobante.Trim();
+                    var montoTotal = dto.Monto;
+                    var descripcionFinal = DescripcionDonacion(dto.Descripcion, noRecibo, donante);
+
+                    await connection.ExecuteAsync(@"
+                        UPDATE donaciones SET
+                            fecha = COALESCE(@Fecha, fecha),
+                            no_recibo = @NoRecibo,
+                            donante = @Donante,
+                            dpi_nit = @DpiNit,
+                            telefono = @Telefono,
+                            categoria = @Categoria,
+                            descripcion = @Descripcion,
+                            monto = @Monto,
+                            estado = @Estado,
+                            metodo_pago = @MetodoPago,
+                            no_comprobante = @NoComprobante,
+                            subestacion = @Subestacion,
+                            origen_recepcion = @OrigenRecepcion,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE donacion_id = @Id",
+                        new
+                        {
+                            Id = id,
+                            Fecha = dto.Fecha,
+                            NoRecibo = noRecibo,
+                            Donante = donante,
+                            DpiNit = dto.DpiNit,
+                            Telefono = dto.Telefono,
+                            Categoria = dto.Categoria,
+                            Descripcion = dto.Descripcion,
+                            Monto = montoTotal,
+                            Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente" : dto.Estado,
+                            MetodoPago = metodoPago,
+                            NoComprobante = noComprobante,
+                            Subestacion = subestacion,
+                            OrigenRecepcion = origenRecepcionGuardar
+                        }, transaction);
+
+                    if (esLegacyMonetaria)
+                    {
+                        await DonacionLibroHelper.UpsertMovimientoDonacionAsync(
+                            connection, transaction, id,
+                            fechaDonacion,
+                            descripcionFinal,
+                            montoTotal,
+                            noRecibo);
+                    }
+                    else
+                    {
+                        await SincronizarFinanzasDonacionAsync(
+                            connection, transaction, id,
+                            montoTotal,
+                            fechaDonacion,
+                            descripcionFinal,
+                            noRecibo,
+                            _currentUser.UsuarioId);
+                    }
+
+                    transaction.Commit();
+                    return await GetByIdAsync(id);
+                }
+
+                await RevertirInventarioAsync(connection, transaction, id, actual.NoRecibo);
 
                 var montoMateriales = materiales.Sum(m => (decimal)m.Cantidad * m.ValorEstimado);
-                var montoTotal = origenRecepcion == "Civil"
+                var montoMaterial = origenRecepcionGuardar == "Civil"
                     ? Math.Max(0, dto.Monto)
                     : montoMateriales;
 
@@ -584,13 +792,10 @@ namespace Backend_Sub33.Services
                         donante = @Donante,
                         dpi_nit = @DpiNit,
                         telefono = @Telefono,
-                        tipo = 'Material',
                         categoria = @Categoria,
                         descripcion = @Descripcion,
                         monto = @Monto,
                         estado = @Estado,
-                        metodo_pago = NULL,
-                        no_comprobante = NULL,
                         subestacion = @Subestacion,
                         origen_recepcion = @OrigenRecepcion,
                         updated_at = CURRENT_TIMESTAMP
@@ -606,13 +811,12 @@ namespace Backend_Sub33.Services
                         Telefono = dto.Telefono,
                         Categoria = dto.Categoria,
                         Descripcion = dto.Descripcion,
-                        Monto = montoTotal,
+                        Monto = montoMaterial,
                         Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente" : dto.Estado,
                         Subestacion = subestacion,
-                        OrigenRecepcion = origenRecepcion
+                        OrigenRecepcion = origenRecepcionGuardar
                     }, transaction);
 
-                // Reemplazar materiales y reaplicar el inventario sin duplicar.
                 await connection.ExecuteAsync(
                     "DELETE FROM materiales_donacion WHERE donacion_id = @Id", new { Id = id }, transaction);
 
@@ -635,30 +839,18 @@ namespace Backend_Sub33.Services
                             transaction);
                     }
 
-                    if (origenRecepcion == "Central")
+                    if (origenRecepcionGuardar == "Central")
                     {
-                        await SincronizarInventarioAsync(connection, transaction, id, noRecibo, donante, dto.Categoria, subestacion, origenRecepcion, materiales);
+                        await SincronizarInventarioAsync(connection, transaction, id, noRecibo, donante, dto.Categoria, subestacion, origenRecepcionGuardar, materiales);
                     }
                 }
 
-                var actual = await connection.QueryFirstAsync(@"
-                    SELECT COALESCE(fecha, CURRENT_DATE) AS fecha,
-                           no_recibo,
-                           donante,
-                           COALESCE(descripcion, '') AS descripcion,
-                           COALESCE(monto, 0) AS monto
-                    FROM donaciones WHERE donacion_id = @Id", new { Id = id }, transaction);
-
-                var descripcionLibro = string.IsNullOrWhiteSpace((string?)actual.descripcion)
-                    ? $"Donación {actual.no_recibo} - {actual.donante}"
-                    : ((string)actual.descripcion).Trim();
-
                 await DonacionLibroHelper.UpsertMovimientoDonacionAsync(
                     connection, transaction, id,
-                    ((DateTime)actual.fecha).Date,
-                    descripcionLibro,
-                    (decimal)actual.monto,
-                    (string?)actual.no_recibo);
+                    fechaDonacion,
+                    DescripcionDonacion(dto.Descripcion, noRecibo, donante),
+                    montoMaterial,
+                    noRecibo);
 
                 transaction.Commit();
 
@@ -698,47 +890,97 @@ namespace Backend_Sub33.Services
 
         public async Task<ServiceResult> DeleteAsync(int id)
         {
+            using var connection = AbrirConexion();
+            using var transaction = connection.BeginTransaction();
+
             try
             {
-                using var connection = AbrirConexion();
-
-                var existe = await connection.ExecuteScalarAsync<int>(
-                    "SELECT COUNT(*) FROM donaciones WHERE donacion_id = @Id", new { Id = id });
-                if (existe == 0)
+                var tipo = await connection.QueryFirstOrDefaultAsync<string?>(
+                    "SELECT tipo FROM donaciones WHERE donacion_id = @Id", new { Id = id }, transaction);
+                if (tipo == null)
                 {
                     return ServiceResult.NotFound("Donación no encontrada.");
                 }
 
                 await connection.ExecuteAsync(
-                    "UPDATE donaciones SET eliminado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE donacion_id = @Id", new { Id = id });
+                    "UPDATE donaciones SET eliminado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE donacion_id = @Id",
+                    new { Id = id }, transaction);
 
+                if (NormalizarTipoDonacion(tipo) == "Monetaria")
+                {
+                    await connection.ExecuteAsync(@"
+                        UPDATE finanzas_transacciones
+                        SET eliminado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                        WHERE modulo_origen = @ModuloOrigen
+                          AND referencia_origen = @ReferenciaOrigen
+                          AND tipo = @Tipo
+                          AND eliminado_en IS NULL",
+                        new
+                        {
+                            ModuloOrigen = FinanzasModuloOrigen,
+                            ReferenciaOrigen = id.ToString(),
+                            Tipo = FinanzasTipoDonacion
+                        }, transaction);
+                }
+
+                transaction.Commit();
                 return ServiceResult.Success();
             }
             catch (Exception ex)
             {
+                try { transaction.Rollback(); } catch { }
                 return ServiceResult.Internal($"Error al eliminar donación: {ex.Message}");
             }
         }
 
         public async Task<ServiceResult> ReactivarAsync(int id)
         {
+            using var connection = AbrirConexion();
+            using var transaction = connection.BeginTransaction();
+
             try
             {
-                using var connection = AbrirConexion();
-
-                var filas = await connection.ExecuteAsync(
-                    "UPDATE donaciones SET eliminado_en = NULL WHERE donacion_id = @Id AND eliminado_en IS NOT NULL",
-                    new { Id = id });
-
-                if (filas == 0)
+                var tipo = await connection.QueryFirstOrDefaultAsync<string?>(
+                    "SELECT tipo FROM donaciones WHERE donacion_id = @Id AND eliminado_en IS NOT NULL",
+                    new { Id = id }, transaction);
+                if (tipo == null)
                 {
                     return ServiceResult.NotFound("Donación no encontrada o no está eliminada.");
                 }
 
+                await connection.ExecuteAsync(
+                    "UPDATE donaciones SET eliminado_en = NULL, updated_at = CURRENT_TIMESTAMP WHERE donacion_id = @Id",
+                    new { Id = id }, transaction);
+
+                if (NormalizarTipoDonacion(tipo) == "Monetaria")
+                {
+                    await connection.ExecuteAsync(@"
+                        UPDATE finanzas_transacciones
+                        SET eliminado_en = NULL, updated_at = CURRENT_TIMESTAMP
+                        WHERE transaccion_id = (
+                            SELECT transaccion_id
+                            FROM finanzas_transacciones
+                            WHERE modulo_origen = @ModuloOrigen
+                              AND referencia_origen = @ReferenciaOrigen
+                              AND tipo = @Tipo
+                              AND eliminado_en IS NOT NULL
+                            ORDER BY transaccion_id DESC
+                            LIMIT 1
+                        )",
+                        new
+                        {
+                            ModuloOrigen = FinanzasModuloOrigen,
+                            ReferenciaOrigen = id.ToString(),
+                            Tipo = FinanzasTipoDonacion
+                        }, transaction);
+                }
+
+                transaction.Commit();
                 return ServiceResult.Success();
             }
             catch (Exception ex)
             {
+                try { transaction.Rollback(); } catch { }
                 return ServiceResult.Internal($"Error al reactivar donación: {ex.Message}");
             }
         }

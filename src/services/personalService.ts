@@ -38,7 +38,6 @@ export interface ActualizarPersonalDto {
   codigoBombero?: string;
   fechaIngreso?: string;
   telefono?: string;
-  estado?: boolean;
   contactoEmergenciaNombre?: string;
   contactoEmergenciaTelefono?: string;
   accesoSistema?: AccesoSistemaDto;

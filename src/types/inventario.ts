@@ -1,6 +1,6 @@
 export interface InventarioItem {
   itemId: number;
-  categoriaInvId: number;
+  categoriaInvId: number | null;
   categoriaNombre: string;
   proveedorId?: number | null;
   proveedorNombre?: string | null;
@@ -84,8 +84,6 @@ export interface InventarioResumenCategoria {
 
 export interface InventarioResumen {
   totalItems: number;
-  agotados: number;
-  stockBajo: number;
   totalMovimientos: number;
   movimientosHoy: number;
   valorTotal: number;
@@ -93,7 +91,7 @@ export interface InventarioResumen {
 }
 
 export interface InventarioItemCreate {
-  categoriaInvId: number;
+  categoriaInvId: number | null;
   proveedorId?: number | null;
   codigoBarras?: string;
   nombre: string;
@@ -113,7 +111,7 @@ export interface InventarioItemCreate {
 }
 
 export interface InventarioItemUpdate {
-  categoriaInvId: number;
+  categoriaInvId: number | null;
   proveedorId?: number | null;
   codigoBarras?: string;
   nombre: string;
@@ -180,7 +178,6 @@ export interface PaginacionInventario {
 export interface InventarioItemFiltros {
   busqueda?: string;
   categoriaInvId?: number;
-  stockStatus?: string;
   estado?: string;
   origenRecepcion?: string;
   desde?: string;

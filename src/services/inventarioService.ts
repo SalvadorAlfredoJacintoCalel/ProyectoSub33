@@ -31,7 +31,6 @@ export const inventarioService = {
     };
     if (filtros.busqueda) params.busqueda = filtros.busqueda;
     if (filtros.categoriaInvId) params.categoriaInvId = filtros.categoriaInvId;
-    if (filtros.stockStatus) params.stockStatus = filtros.stockStatus;
     if (filtros.estado) params.estado = filtros.estado;
     if (filtros.origenRecepcion) params.origenRecepcion = filtros.origenRecepcion;
     if (filtros.desde) params.desde = filtros.desde;

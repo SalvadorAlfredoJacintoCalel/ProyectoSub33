@@ -11,9 +11,8 @@ namespace Backend_Sub33.Models.Entities
         [Column("item_id")]
         public int ItemId { get; set; }
 
-        [Required]
         [Column("categoria_inv_id")]
-        public int CategoriaInvId { get; set; }
+        public int? CategoriaInvId { get; set; }
 
         [Column("proveedor_id")]
         public int? ProveedorId { get; set; }

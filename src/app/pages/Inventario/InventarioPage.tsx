@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "rea
 import type { ElementType } from "react";
 import {
   Package, Boxes, Truck, Search, Printer, X, Info, History, MapPin, Download,
-  CalendarDays, Trash2, Ban, RotateCcw, Wallet, AlertOctagon, TrendingDown,
+  CalendarDays, Trash2, Ban, RotateCcw, Wallet,
   Landmark, Eye, Barcode, Pencil,
 } from "lucide-react";
 import { useAlert } from "@/app/components/ui/AlertSystem";
@@ -17,7 +17,7 @@ import { Skeleton } from "@/app/components/ui/skeleton";
 import { Drawer } from "@/app/components/ui/drawer";
 import { Tabs, type TabItem } from "@/app/components/ui/tabs";
 import { Modal } from "@/app/components/ui/modal";
-import { Badge, type BadgeVariant } from "@/app/components/ui/badge";
+import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { useInventario } from "@/hooks/useInventario";
 import { useDataChanged } from "@/hooks/useDataChanged";
@@ -47,12 +47,6 @@ import { guatemalaTodayISO } from "@/utils/guatemalaTime";
 const PAGE_SIZE = 8;
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
-
-function stockStatus(it: InventarioItem): { variant: BadgeVariant; label: string } {
-  if (it.stockActual <= 0) return { variant: "error", label: "Agotado" };
-  if (it.stockActual <= it.stockMinimo) return { variant: "warning", label: "Stock bajo" };
-  return { variant: "success", label: "Normal" };
-}
 
 function origenLabel(it: InventarioItem): "Central" | "Civil" {
   return it.origenRecepcion === "Civil" ? "Civil" : "Central";
@@ -88,13 +82,6 @@ function anioDesdeFiltros(desde: string, hasta: string): number {
 }
 
 // ── Item detail tabs ─────────────────────────────────────────────────────────
-
-type StockFilter = "agotado" | "bajo" | null;
-
-const STOCK_FILTER_LABEL: Record<"agotado" | "bajo", string> = {
-  agotado: "Agotados",
-  bajo: "Stock bajo",
-};
 
 function ItemKardex({ itemId }: { itemId: number }) {
   const { movimientos, loadMovimientos } = useInventario();
@@ -265,7 +252,7 @@ function ItemUbicaciones({ itemId }: { itemId: number }) {
 
 // ─── Items Tab ───────────────────────────────────────────────────────────────
 
-function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilter: StockFilter; onClearStockFilter: () => void; focusItemId?: number | null }) {
+function ItemsTab({ focusItemId }: { focusItemId?: number | null }) {
   const { items, paginacion, loading, loadItems, createItem, updateItem, deleteItem, darDeBajaItem } = useInventario();
   const { alert, toast } = useAlert();
   const { user } = useAuth();
@@ -347,7 +334,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
           pagina: 1,
           tamanio: 1000,
           busqueda: search || undefined,
-          stockStatus: stockFilter || undefined,
           estado: mostrarBajas ? "Baja" : undefined,
           origenRecepcion: origenFilter || undefined,
           desde: desde || undefined,
@@ -397,16 +383,11 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
         : [],
   });
 
-  useEffect(() => {
-    setPage(1);
-  }, [stockFilter]);
-
   function reloadActual() {
     loadItems({
       pagina: page,
       tamanio: PAGE_SIZE,
       busqueda: search || undefined,
-      stockStatus: stockFilter || undefined,
       estado: mostrarBajas ? "Baja" : undefined,
       origenRecepcion: origenFilter || undefined,
       desde: desde || undefined,
@@ -420,7 +401,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
         pagina: page,
         tamanio: PAGE_SIZE,
         busqueda: search || undefined,
-        stockStatus: stockFilter || undefined,
         estado: mostrarBajas ? "Baja" : undefined,
         origenRecepcion: origenFilter || undefined,
         desde: desde || undefined,
@@ -428,7 +408,7 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [search, origenFilter, desde, hasta, mostrarBajas, page, stockFilter, loadItems]);
+  }, [search, origenFilter, desde, hasta, mostrarBajas, page, loadItems]);
 
   useDataChanged("inventario", () => {
     reloadActual();
@@ -516,7 +496,7 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
     setIngresoSaving(true);
     try {
       const dto: InventarioItemCreate = {
-        categoriaInvId: 0,
+        categoriaInvId: null,
         codigoBarras: activo.codigo,
         nombre: activo.descripcion,
         stockActual: Number(activo.cantidad) || 1,
@@ -874,17 +854,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
                 onChange={(v) => { setMostrarBajas(v); setPage(1); }}
                 label="Papelera (bajas)"
               />
-              {stockFilter && (
-                <span
-                  className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
-                  style={{ borderColor: "var(--brand-200)", background: "var(--brand-50)", color: "var(--brand-700)" }}
-                >
-                  {STOCK_FILTER_LABEL[stockFilter]}
-                  <button type="button" onClick={onClearStockFilter} className="rounded-full p-0.5" title="Quitar filtro">
-                    <X size={12} />
-                  </button>
-                </span>
-              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {puedeImprimir("inventario") && (
@@ -965,13 +934,6 @@ function ItemsTab({ stockFilter, onClearStockFilter, focusItemId }: { stockFilte
         }
       >
         <div className="flex flex-col gap-4">
-          {selectedItem && (
-            <div className="flex items-center gap-2">
-              <Badge variant={stockStatus(selectedItem).variant} dot>
-                {stockStatus(selectedItem).label}
-              </Badge>
-            </div>
-          )}
           {selectedItem && <Tabs variant="glass" tabs={detailTabs} />}
         </div>
       </Modal>
@@ -1116,24 +1078,15 @@ function KpiCard({
   icon: Icon,
   label,
   value,
-  tone,
   hint,
   onClick,
 }: {
   icon: ElementType;
   label: string;
   value: number | string;
-  tone: "brand" | "error" | "warning" | "info";
   hint?: string;
   onClick?: () => void;
 }) {
-  const colors: Record<string, { color: string; bg: string }> = {
-    brand: { color: "var(--brand-600)", bg: "var(--brand-100)" },
-    error: { color: "var(--brand-700)", bg: "var(--brand-100)" },
-    warning: { color: "var(--warning-700)", bg: "var(--warning-100)" },
-    info: { color: "var(--info-700)", bg: "var(--info-100)" },
-  };
-  const c = colors[tone];
   return (
     <button
       type="button"
@@ -1146,7 +1099,7 @@ function KpiCard({
         cursor: onClick ? "pointer" : "default",
       }}
     >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: c.bg, color: c.color }}>
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--brand-100)", color: "var(--brand-600)" }}>
         <Icon size={20} />
       </span>
       <div className="min-w-0 flex-1">
@@ -1165,13 +1118,13 @@ function KpiCard({
         <div className="truncate text-xs" style={{ color: "var(--text-3)" }}>
           {label}
         </div>
-        {hint && <div className="truncate text-[11px]" style={{ color: c.color }}>{hint}</div>}
+        {hint && <div className="truncate text-[11px]" style={{ color: "var(--brand-600)" }}>{hint}</div>}
       </div>
     </button>
   );
 }
 
-function ResumenHeader({ onNavigate }: { onNavigate: (tab: TopTab, stockFilter?: StockFilter) => void }) {
+function ResumenHeader({ onNavigate }: { onNavigate: (tab: TopTab) => void }) {
   const { resumen, loadingResumen, loadResumen } = useInventario();
 
   useEffect(() => {
@@ -1184,8 +1137,8 @@ function ResumenHeader({ onNavigate }: { onNavigate: (tab: TopTab, stockFilter?:
 
   if (loadingResumen && !resumen) {
     return (
-      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {Array.from({ length: 2 }).map((_, i) => (
           <div key={i} className="rounded-2xl border p-4" style={{ borderColor: "var(--border)", background: "var(--bg-card)" }}>
             <Skeleton className="h-11 w-full" />
           </div>
@@ -1197,11 +1150,9 @@ function ResumenHeader({ onNavigate }: { onNavigate: (tab: TopTab, stockFilter?:
   if (!resumen) return null;
 
   return (
-    <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <KpiCard icon={Package} label="Items registrados" value={resumen.totalItems} tone="brand" onClick={() => onNavigate("items")} />
-      <KpiCard icon={Wallet} label="Valor de inventario" value={formatMoneda(resumen.valorTotal)} tone="brand" hint="Total valorizado" />
-      <KpiCard icon={AlertOctagon} label="Agotados" value={resumen.agotados} tone="error" hint={resumen.agotados > 0 ? "Requieren reposición" : undefined} onClick={() => onNavigate("items", "agotado")} />
-      <KpiCard icon={TrendingDown} label="Stock bajo" value={resumen.stockBajo} tone="warning" hint={resumen.stockBajo > 0 ? "En o bajo el mínimo" : undefined} onClick={() => onNavigate("items", "bajo")} />
+    <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <KpiCard icon={Package} label="Items registrados" value={resumen.totalItems} onClick={() => onNavigate("items")} />
+      <KpiCard icon={Wallet} label="Valor de inventario" value={formatMoneda(resumen.valorTotal)} hint="Total valorizado" />
     </div>
   );
 }
@@ -1476,20 +1427,10 @@ function ValorizadoTab() {
 
 export function InventarioPage() {
   const [topTab, setTopTab] = useState<TopTab>("items");
-  const [itemsFilter, setItemsFilter] = useState<StockFilter>(null);
   const [focusItemId, setFocusItemId] = useState<number | null>(null);
 
-  function handleNavigate(tab: TopTab, stockFilter?: StockFilter) {
-    setTopTab(tab);
-    if (tab === "items") setItemsFilter(stockFilter ?? null);
-  }
-
   const handleOpenDraft = useCallback((key: string) => {
-    if (key === "inventario.stock.agotado" || key === "inventario.stock.bajo") {
-      const f = key === "inventario.stock.agotado" ? "agotado" : "bajo";
-      setTopTab("items");
-      setItemsFilter(f);
-    } else if (key.startsWith("inventario.asignar-equipo")) {
+    if (key.startsWith("inventario.asignar-equipo")) {
       setTopTab("equipo");
       requestOpenDraft("inventario-equipo", key);
     } else if (key.startsWith("inventario.edit.")) {
@@ -1521,7 +1462,7 @@ export function InventarioPage() {
         </div>
       </div>
 
-      <ResumenHeader onNavigate={handleNavigate} />
+      <ResumenHeader onNavigate={setTopTab} />
 
       <div className="mb-5 flex gap-2 flex-wrap">
         {TOP_TABS.map(({ id, label, Icon }) => {
@@ -1546,7 +1487,7 @@ export function InventarioPage() {
         })}
       </div>
 
-      {topTab === "items" && <ItemsTab stockFilter={itemsFilter} onClearStockFilter={() => setItemsFilter(null)} focusItemId={focusItemId} />}
+      {topTab === "items" && <ItemsTab focusItemId={focusItemId} />}
       {topTab === "valorizado" && <ValorizadoTab />}
       {topTab === "equipo" && <EquipoUnidadesPage />}
       {topTab === "servicio" && <ServicioInsumosPage />}

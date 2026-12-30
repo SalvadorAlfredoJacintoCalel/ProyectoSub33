@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardList, Eye, RefreshCw, Send, Trash2, Wrench } from "lucide-react";
+import { ClipboardList, Eye, Printer, RefreshCw, Trash2, Wrench } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/app/components/ui/data-table";
 import { useDataChanged } from "@/hooks/useDataChanged";
@@ -11,9 +11,9 @@ import type { AsignacionMantenimiento, EstadoAsignacion } from "@/types/vehiculo
 interface Props {
   onVerMantenimiento: (asignacion: AsignacionMantenimiento) => void;
   onRegistrar: (asignacion: AsignacionMantenimiento) => void;
-  onReenviar: (asignacion: AsignacionMantenimiento) => void;
   onEliminar: (asignacion: AsignacionMantenimiento) => void;
   onVerDetalle: (asignacion: AsignacionMantenimiento) => void;
+  onImprimir: (asignacion: AsignacionMantenimiento) => void;
 }
 
 const ESTADO_COLOR: Record<EstadoAsignacion, { fg: string; bg: string }> = {
@@ -33,9 +33,9 @@ function hora(iso?: string | null): string {
 export function AsignacionesTab({
   onVerMantenimiento,
   onRegistrar,
-  onReenviar,
   onEliminar,
   onVerDetalle,
+  onImprimir,
 }: Props) {
   const { isAdmin } = usePermisos();
   const [items, setItems] = useState<AsignacionMantenimiento[]>([]);
@@ -130,21 +130,21 @@ export function AsignacionesTab({
             <Eye size={14} />
             Ver detalle
           </Button>
+          {isAdmin && (
+            <Button size="sm" variant="outline" onClick={() => onImprimir(a)}>
+              <Printer size={14} />
+              Imprimir
+            </Button>
+          )}
           {a.mantenimientoId ? (
             <Button size="sm" variant="outline" onClick={() => onVerMantenimiento(a)}>
               Ver hoja
             </Button>
           ) : isAdmin ? (
-            <>
-              <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a)}>
-                <Wrench size={14} />
-                Registrar
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => onReenviar(a)}>
-                <Send size={14} />
-                Reenviar
-              </Button>
-            </>
+            <Button size="sm" variant="brand-outline" onClick={() => onRegistrar(a)}>
+              <Wrench size={14} />
+              Registrar
+            </Button>
           ) : null}
           {isAdmin && (
             <Button

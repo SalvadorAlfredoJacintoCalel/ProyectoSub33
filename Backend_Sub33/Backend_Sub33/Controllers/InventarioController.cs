@@ -25,7 +25,6 @@ public class InventarioController : ApiControllerBase
     public async Task<IActionResult> GetItems(
         [FromQuery] string? busqueda = null,
         [FromQuery] int? categoriaInvId = null,
-        [FromQuery] string? stockStatus = null,
         [FromQuery] string? estado = null,
         [FromQuery] string? origenRecepcion = null,
         [FromQuery] DateTime? desde = null,
@@ -37,7 +36,6 @@ public class InventarioController : ApiControllerBase
             {
                 Busqueda = busqueda,
                 CategoriaInvId = categoriaInvId,
-                StockStatus = stockStatus,
                 Estado = estado,
                 OrigenRecepcion = origenRecepcion,
                 Desde = desde,

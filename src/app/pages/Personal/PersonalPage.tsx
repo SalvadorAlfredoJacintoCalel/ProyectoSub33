@@ -577,10 +577,16 @@ export function PersonalPage() {
       codigoBombero: form.codigoBombero.trim(),
       fechaIngreso: form.fechaIngreso || guatemalaTodayISO(),
       telefono: form.telefono,
-      estado: form.estado === "Activo",
       contactoEmergenciaNombre: form.contactoEmergencia,
       contactoEmergenciaTelefono: form.telEmergencia,
     };
+
+    // El estado se gestiona exclusivamente vía ChangeEstadoAsync (PATCH /estado).
+    // No se envía en el PUT de edición para no dejar desfasado el contrato con
+    // UpdatePersonalDto (que no contempla Estado). En creación sí se envía.
+    if (editingId === null) {
+      (payload as CrearPersonalDto).estado = form.estado === "Activo";
+    }
 
     if (credOpen && form.usuario && form.rolId) {
       payload.accesoSistema = {

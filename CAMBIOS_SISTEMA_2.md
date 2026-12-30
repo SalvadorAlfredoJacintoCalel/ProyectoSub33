@@ -405,3 +405,152 @@ Cambios quirúrgicos de frontend en `DonacionesPage.tsx` y `ReportesPage.tsx`; s
 - `npm run build` -> OK (`vite build`, 3073 módulos).
 - `npm run test` -> **63/63** (10 archivos).
 - Sin `.md` nuevos; archivos editados en UTF-8 sin BOM; sin `git commit` ni `git push` finales.
+
+## 2026-12-27 - Reportes: Inventario/Adquisiciones restaurados y Finanzas en formato estándar
+
+### Alcance
+Ajuste quirúrgico únicamente en `ReportesPage.tsx`; sin cambios en `DonacionesPage.tsx` (Adquisiciones Civil sin firmas se conserva), archivos de Inventario/Adquisiciones, `PrintFlow.tsx`, `EstadisticaServiciosSheet.tsx`, Cupones, backend ni base de datos. El commit inicial `5564f37` (`Sistema 99.30%`) se realizó y subió antes de estos cambios; esta tanda queda sin `git commit` ni `git push`.
+
+### Punto 1 - Inventario y Adquisiciones restaurados
+- `src/app/pages/Reportes/ReportesPage.tsx`: la impresión de Inventario y Adquisiciones (y el resto de módulos tabulares distintos de Finanzas) vuelve a usar el PDF tabular existente con `generarPdfReporteGeneral` + `imprimirPdf`, tal como estaba antes; no se modificó `reporteGeneralPdf.ts` ni el diseño de los módulos.
+
+### Punto 2 - Finanzas en formato estándar
+- `src/app/pages/Reportes/ReportesPage.tsx`: únicamente Finanzas usa ahora `PrintFlow` + `PrintSheet` (formato estándar tipo Excel, con encabezado, resumen de filtros e `impresoPor`, sin el PDF amarillo ni `Total de registros`). Emergencias conserva `EstadisticaServiciosSheet` y su botón "Descargar PDF"; filtros y permisos se mantienen.
+
+### Punto 3 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3073 módulos).
+- `npm run test` -> **63/63** (10 archivos).
+- Sin `.md` nuevos; archivos editados en UTF-8 sin BOM; sin `git commit` ni `git push` finales.
+
+## 2026-12-27 - Vehículos › Asignaciones: botón Imprimir solo para Admin
+
+### Alcance
+Cambios quirúrgicos únicamente en `AsignacionesTab.tsx` y `VehiculosPage.tsx`; sin cambios en Cupones, Reportes, Adquisiciones Civil, `InventarioCentralPrintSheet.tsx`, `inventarioCentralPdf.ts`, `AsignacionPrintSheet.tsx`, `AsignacionPrintModal.tsx`, backend ni esquema de PostgreSQL. Sin `git commit` ni `git push` finales.
+
+### Punto 1 - Restaurar Imprimir por fila
+- `src/app/pages/Vehiculos/components/AsignacionesTab.tsx`: se restauró la prop `onImprimir` y el botón por fila "Imprimir" con icono `Printer`, sin alterar "Ver detalle", "Registrar", "Ver hoja", "Reenviar" ni "Eliminar".
+- `src/app/pages/Vehiculos/VehiculosPage.tsx`: se restauró el estado `printAsignacion`, el paso de `onImprimir` a `AsignacionesTab` y el render de `AsignacionPrintModal`, que reutiliza `AsignacionPrintSheet` con impresión directa tipo Carta vertical.
+
+### Punto 2 - Permiso estricto solo Admin
+- El botón "Imprimir" se renderiza únicamente con `isAdmin` en `AsignacionesTab`; `AsignacionesTab` ya retorna `null` para no Admin. En `VehiculosPage`, la pestaña Asignaciones y el modal de impresión también quedan condicionados por `isAdmin`, y el handler `onImprimir` vuelve a validar `isAdmin` antes de ejecutar la impresión. Los usuarios normales no ven la acción ni pueden abrir el flujo.
+
+### Punto 3 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3075 módulos).
+- `npm run test` -> **63/63** (10 archivos).
+- Sin `.md` nuevos; archivos editados en UTF-8 sin BOM; sin `git commit` ni `git push` finales.
+
+## 2026-12-28 - Ejecución quirúrgica de contratos y NULLs (referencia `AUDITORIA_NULLS_Y_CONTRATOS.md`)
+
+### Alcance
+Mejoras seguras de contrato/NULLs sin borrar historial, sin DDL destructivo y sin `git commit`/`git push`. No se ejecutó `DROP TABLE`/`DROP COLUMN` ni migraciones destructivas sobre `prueba_neon`. Intactos: `InventarioCentralPrintSheet.tsx`, `inventarioCentralPdf.ts`, `reporteGeneralPdf.ts`, `CuponesTab.tsx`, `ReporteCuponesPrintModal.tsx`, `EstadisticaServiciosSheet.tsx`, `PrintFlow.tsx` y demás impresiones aprobadas. No se crearon archivos `.md` nuevos.
+
+### Punto 1 - Vehículos: preservar `origen` al editar
+- `src/app/pages/Vehiculos/components/VehiculoFormModal.tsx`: `fromVehiculo` conserva `v.origen ?? "Donado"` (`:107`) en vez de forzar `"Donado"`; el campo deshabilitado "Origen" muestra `form.origen` (`:478`). Se evita corromper un `Compra Propia` histórico y disparar sincronizaciones erróneas hacia inventario/donaciones. `EMPTY.origen` sigue en `"Donado"` para altas nuevas (sin selector de origen).
+
+### Punto 2 - Mantenimientos: no sobrescribir campos históricos no enviados
+- `Backend_Sub33/.../Services/VehiculoService.cs` (`UpdateMantenimientoAsync`): `combustible_entrada`, `combustible_salida`, `estado_bateria`, `firma_piloto` y `firma_jefe_servicio` ahora usan `COALESCE(@Campo, columna)` (`:964-985`), de modo que una edición que no los envía conserva el valor previo en vez de dejarlo en `NULL`. `piloto_voluntario`, `escuadra` y `jefe_servicio` siguen omitidos del INSERT/UPDATE (columnas físicas intactas; solo `piloto_voluntario` se conserva como fallback de lectura).
+
+### Punto 3 - Inventario / Donaciones: `categoria_inv_id`, categorías y no destruir historial
+- `Backend_Sub33/.../DTOs/Inventario/InventarioDtos.cs`: `CategoriaInvId` pasa a `int?` en `InventarioItemCreateDto` y `InventarioItemUpdateDto`.
+- `Backend_Sub33/.../Models/Entities/InventarioItem.cs` y `Data/AppDbContext.cs`: `CategoriaInvId` pasa a `int?` y se retira `[Required]`/`.IsRequired()`, alineando el modelo EF con la columna viva (nullable).
+- `Backend_Sub33/.../Services/InventarioService.cs`: `UpdateItemAsync` normaliza `CategoriaInvId` (`<= 0 → null`, `:346`) igual que el alta; `DeleteItemAsync` deja de borrar físicamente `equipo_unidades` y `servicio_insumos_utilizados` y delega en `DarDeBajaAsync` (baja lógica: `estado='Baja'`, `fecha_baja`, `stock_actual=0` y movimiento `BAJA`), conservando el kardex y las asignaciones.
+- `src/app/pages/Inventario/InventarioPage.tsx`: el alta por lector/envío explícito ya no manda `categoriaInvId: 0`; envía `categoriaInvId: null` (`:519`). `src/types/inventario.ts`: `categoriaInvId` pasa a `number | null` en Create/Update.
+- `Backend_Sub33/.../Services/DonacionService.cs`: `MapearCategoria` mapea `"Equipo/Herramientas"` a `"Rescate"` (categoría válida del seed) en lugar de `"Equipo de Rescate"`; `UpdateAsync` deja de forzar `tipo='Material'`, `metodo_pago=NULL` y `no_comprobante=NULL` (`:579-594`), de modo que una donación `Monetaria` histórica conserva `tipo`, `metodo_pago` y `no_comprobante` al editarse.
+
+### Punto 4 - Personal: alinear contrato de `estado`
+- `src/app/pages/Personal/PersonalPage.tsx`: `estado` ya no se envía en el `PUT` de edición (solo en creación); el cambio de estado sigue siendo exclusivo de `ChangeEstadoAsync` (`PATCH /estado`), evitando el desfasaje UI/BD.
+- `src/services/personalService.ts`: se retira `estado?` de `ActualizarPersonalDto` para reflejar que el PUT no admite estado.
+
+### Punto 5 - Emergencias (sin cambios de código)
+- `unidad_asignada_nombre` permanece como fuente operativa; `unidad_asignada_id` (columna/FK) y los circuitos `emergencia_insumos`/`servicio_insumos_utilizados` no se tocan ni se borran.
+
+### Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3075 módulos).
+- `npm run test` -> **63/63** (10 archivos).
+- Backend: `dotnet build Backend_Sub33/Backend_Sub33/Backend_Sub33.csproj` compila **0 errores / 0 advertencias** (salida a carpeta temporal; el `bin` local está en uso por el proceso en ejecución).
+- Cero archivos `.md` nuevos; sin migraciones destructivas; sin `git commit` ni `git push`.
+
+## 2026-12-28 - Paso 2: donaciones monetarias a Finanzas e idempotencia por origen
+
+### Alcance
+Se migraron las donaciones monetarias nuevas (`Monetaria` + origen `Civil`) hacia `finanzas_transacciones` sin doble conteo, se hizo idempotente el vínculo por origen y se completó el contrato nullable de `CategoriaInvId`. Sin DDL, migraciones destructivas, `DROP TABLE`/`DROP COLUMN`, `git commit` ni `git push`; sin archivos `.md` nuevos (solo se actualizaron `MAPA_SISTEMA.md` y este archivo). No se tocaron impresiones aprobadas.
+
+### Punto 1 - Helper idempotente y Finanzas automáticas
+- `Backend_Sub33/.../Services/FinanzasOrigenHelper.cs` (nuevo): `UpsertAutoAsync(...)` busca por `modulo_origen + referencia_origen + tipo`; si existe activa la actualiza, si solo existe eliminada la reactiva y actualiza, y si no existe inserta. Resuelve `responsable_nombre` desde `usuarios/personal` y evita duplicados o choque con `uq_finanzas_origen`.
+- `Backend_Sub33/.../Services/FinanzasService.cs`: `CrearAutoAsync` ahora usa el helper, con fecha/referencia opcionales (`GuatemalaTime.Today` y referencia de origen por defecto). `CrearIngresoDesdeDonacionAsync` valida donación activa (`eliminado_en IS NULL`), tipo `Monetaria`, origen distinto de `Central` (`Civil` o `NULL` histórico permitido), monto `> 0` y coincidencia al centavo con el monto de la BD; usa fecha/recibo/donante de la BD y descripción por defecto `Donación {noRecibo} - {donante}`. `CrearGastoDesdeMantenimientoAsync` conserva su contrato mediante el mismo helper.
+
+### Punto 2 - Donaciones: creación, edición, baja y reactivación
+- `Backend_Sub33/.../Services/DonacionService.cs` (`CreateAsync`): `Monetaria` exige origen `Civil` y monto `> 0`, guarda `metodo_pago`/`no_comprobante`, ignora `Materiales`, no crea inventario ni libro y hace upsert de `DONACION`/`DONACIONES` dentro de la misma transacción. `Material` conserva el flujo previo de materiales, inventario Central y libro mensual, sin crear Finanzas.
+- `UpdateAsync`: la rama se decide por el `tipo` real de la BD y no por `dto.Tipo`. `Monetaria` nueva exige `Civil` y monto `> 0`, ignora materiales, conserva `metodo_pago`/`no_comprobante` si llegan vacíos y sincroniza la misma transacción de Finanzas. `Monetaria` histórica (con fila en `donacion_movimientos`) actualiza solo el libro, preserva `origen_recepcion` (`NULL`/`Civil`/`Central` previo) y no crea Finanzas. `Material` conserva reversión/reaplicación de inventario, materiales y libro.
+- `DeleteAsync`/`ReactivarAsync`: transaccionales; en `Monetaria` hacen soft-delete/reactivación de la transacción vinculada (`DONACIONES + donacionId + DONACION`) si existe. En históricos sin fila de Finanzas no se crea una nueva. La reactivación toma la fila eliminada más reciente para no violar el índice único parcial.
+- Fechas de libro y Finanzas usan `GuatemalaTime.Today` cuando no se envía fecha.
+
+### Punto 3 - Inventario y frontend de Adquisiciones
+- `Backend_Sub33/.../DTOs/Inventario/InventarioDtos.cs`: `InventarioItemDto.CategoriaInvId` pasa a `int?`. `src/types/inventario.ts`: `InventarioItem.categoriaInvId` a `number | null`. Un `categoria_inv_id` `NULL` se devuelve como `null` en JSON, no como `0`.
+- `src/app/pages/Donaciones/DonacionesPage.tsx`: `handleSave` envía `tipo: "Monetaria"` para origen Civil y `"Material"` para Central. `donacionToForm` trata `Monetaria` como Civil, usa `monto` como cantidad y `valorUnitario=0` (evita montos `0` o multiplicados al editar históricos) y conserva `materiales` para no romper la edición de registros `Material` históricos.
+
+### Punto 4 - Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3075 módulos).
+- `npm run test -- --run` -> **63/63** (10 archivos).
+- Backend: `dotnet build Backend_Sub33/Backend_Sub33/Backend_Sub33.csproj --no-restore` -> **0 errores / 0 advertencias**.
+- Pruebas API aisladas contra `prueba_neon` (servidor local reconstruido): alta/edición/baja/reactivación monetaria, idempotencia del endpoint automático, rechazo por monto/tipo/origen/eliminada, reactivación de Finanzas previamente eliminada sin duplicar fila, material Civil/Central sin Finanzas, legado monetario con `origen_recepcion NULL` sin Finanzas, `donacion_id=3` intacto, e inventario con `categoriaInvId: null` en POST/GET. Todas OK.
+- Limpieza y baseline restaurado: `donaciones=9`, `finanzas_transacciones=17`, `donacion_movimientos=9`, `donacion_libros=3`, `inventario_items=6`, `inventario_movimientos=0`, `materiales_donacion=4`, `bitacora_acciones=68`; saldos de libros y movimientos restaurados; sin filas de prueba remanentes.
+- Sin DDL ni `.md` nuevos; sin `git commit` ni `git push`.
+
+## 2026-12-29 - Base `sub_33_slt`, ETL desde `prueba_neon` y smoke de paridad
+
+### Alcance
+Se construyó y validó una base de staging `sub_33_slt` a partir de `prueba_neon` y se ejecutó un smoke end-to-end contra el backend real usando JWT local de administrador. No se modificó `prueba_neon` ni se ejecutaron `DROP` sobre ella; no hubo `git commit` ni `git push` y no se crearon `.md` nuevos (solo se actualizaron `MAPA_SISTEMA.md` y este archivo). `appsettings.Development.json` apuntó temporalmente a `sub_33_slt` y fue revertido a `prueba_neon` al finalizar.
+
+### Punto 1 - Paquete SQL y paridad
+- `ddl_sub_33_slt.sql`: DDL de la base destino (archivo local ignorado por git mediante `*.sql`).
+- `etl_prueba_neon_a_sub_33_slt.sql`: copia de datos desde `prueba_neon` respetando nulos, secuencias, FKs e índices.
+- `verify_sub_33_slt.sql`: verificación de paridad mediante `dblink`, con conexión fuente recibida por `psql -v src_conn=...` sin credenciales embebidas en el SQL.
+- Resultado: 56 tablas con conteos iguales, columnas críticas/nullability y reglas de integridad alineadas, `donacion_libros.saldo_final=348744.60`, `finanzas.saldo_neto=762.00`, `donacion_id=3` intacta y 0 filas `DONACION` duplicadas para esa donación.
+
+### Punto 2 - Smoke contra backend real
+- Backend ejecutado en `http://0.0.0.0:5196` con la salida compilada (`bin/Debug/net8.0/Backend_Sub33.dll`) y JWT HS256 local con rol Admin y los 54 códigos de `permisos`.
+- Cobertura validada: `401` sin token, health autenticado, permisos/módulos propios, notificaciones, auditoría, inventario con `categoriaInvId: null` en POST/PUT, personal (`PATCH /estado` persiste y `PUT` ignora `estado`), vehículo que conserva `origen` al editar sin enviarlo, mantenimiento que preserva campos históricos por `COALESCE`, cupones en periodo `2099/12`, donación Civil monetaria que genera una sola transacción en Finanzas, donación Central material que crea inventario/materiales sin Finanzas, edición de `donacion_id=3` que conserva `Monetaria`/`Efectivo`/`monto` y su único movimiento sin duplicar Finanzas, y emergencias (alta con Piloto y Camillero reales, GET por id, búsqueda paginada, siguiente incidente y transición válida a `Inactivo`).
+- Observación funcional: la donación Central material no generó `inventario_movimientos` porque `cat_tipos_movimiento` no tiene el código `ENTRADA` (tabla vacía también en `prueba_neon`); no se modificó el catálogo para mantener paridad exacta.
+
+### Punto 3 - Limpieza y verificación
+- Limpieza transaccional de todos los datos de prueba por marcadores/IDs, incluyendo auditoría, notificaciones, cupones/periodo `2099/12`, donaciones/materiales/finanzas/inventario/vehículos/mantenimientos/personal/emergencias, y restauración exacta de `donacion_id=3`, `donacion_movimientos` 3, `donacion_libros` y `updated_at` de periodos.
+- Baseline restaurado: `bitacora_acciones=68`, `notificaciones=135`, `donaciones=9`, `finanzas_transacciones=17`, `donacion_movimientos=9`, `donacion_libros=3`, `inventario_items=6`, `inventario_movimientos=0`, `vehiculos=4`, `vehiculo_mantenimientos=3`, `emergencias_servicios=75`, `personal=13` y `materiales_donacion=4`.
+- `verify_sub_33_slt.sql` re-ejecutado OK tras la limpieza.
+- `npm run typecheck` OK; `npm run build` OK (3075 módulos); `npm run test -- --run` **63/63**; `dotnet build` **0 errores / 0 advertencias**. Backend detenido y `appsettings.Development.json` revertido a `prueba_neon`. Sin commit/push.
+
+## 2026-12-29 - Ajustes quirúrgicos: Asignaciones, Inventario y Finanzas (sin folios inventados)
+
+### Alcance
+Se retiraron la acción "Reenviar" de asignaciones de vehículos, los KPIs/filtros/cálculos de "Agotados" y "Stock bajo" en Inventario y la generación/relleno automática de referencia de comprobante en Finanzas. Sin DDL ni cambios de datos (no se tocaron `prueba_neon`, `init.sql`, `equipo_unidades`, `servicio_insumos_utilizados` ni baja lógica/kardex); sin `git commit` ni `git push`; sin `.md` nuevos (solo se actualizó este archivo).
+
+### Punto 1 - Vehículos › Asignaciones
+- `AsignacionesTab.tsx`: eliminados el botón/acción `Reenviar` y la prop `onReenviar`; se limpió el import `Send`. Se conservan `Ver detalle`, `Imprimir` (solo Admin), `Registrar`, `Ver hoja` y `Eliminar`.
+- `VehiculosPage.tsx`: eliminados el handler `reenviarAsignacionMantenimiento` y la prop `onReenviar`; no quedan llamadas huérfanas.
+- `vehiculosService.ts`: eliminado el método `reenviarAsignacion`.
+- No se modificó el endpoint backend de reenvío de vehículos ni los reenvíos de Emergencias/Personal.
+
+### Punto 2 - Inventario (KPIs y lógica)
+- `InventarioPage.tsx`: eliminadas las tarjetas `Agotados` y `Stock bajo`, el filtro `StockFilter`/chip asociado, la navegación/filtrado por `stockStatus`, el badge de estado de stock y el helper `stockStatus`; `KpiCard` quedó sin variantes de tono muertas. El grid de resumen quedó con 2 KPIs.
+- `types/inventario.ts` e `inventarioService.ts`: eliminados `agotados`, `stockBajo` y `stockStatus` de tipos/parámetros.
+- Backend: `InventarioDtos.cs`, `InventarioController.cs` e `InventarioService.cs` sin filtro `StockStatus` ni conteos `Agotados`/`StockBajo`; el resumen conserva totales, valor, movimientos y categorías. No se tocaron `equipo_unidades`, `servicio_insumos_utilizados` ni el flujo de baja lógica/kardex.
+- Las claves de alertas globales `stock-agotado`/`stock-bajo` en notificaciones no se modificaron para no afectar otros módulos.
+
+### Punto 3 - Finanzas (sin inventar número de recibo)
+- `FinanzasService.cs`: `CrearAutoAsync` ya no usa `referenciaOrigen` como `referencia` cuando falta el comprobante; pasa el valor tal cual (nulo/vacío).
+- `FinanzasOrigenHelper.cs`: normaliza `referencia` a `null` si viene vacía o solo con espacios; usa el valor normalizado en UPDATE e INSERT, conservando `uq_finanzas_origen` y la idempotencia por `modulo_origen + referencia_origen + tipo`.
+- `FinanzasPage.tsx`: `No. de comprobante / servicio` ya no toma `referenciaOrigen` como respaldo; si no hay comprobante muestra `—`. `Referencia de origen` conserva su formato propio. El payload manual recorta espacios y envía `undefined` si queda vacío.
+- `TransaccionModal.tsx`: revisado; no autogenera comprobante (el usuario lo ingresa o queda vacío).
+- No se ejecutaron escrituras SQL ni DDL durante estos cambios; `prueba_neon` e `init.sql` permanecen intactos.
+
+### Verificación
+- `npm run typecheck` -> OK (0 errores).
+- `npm run build` -> OK (`vite build`, 3075 módulos).
+- `npm run test -- --run` -> **63/63** (10 archivos).
+- `dotnet build Backend_Sub33/Backend_Sub33/Backend_Sub33.csproj --nologo` -> **0 errores / 0 advertencias**.
+- Backend y frontend detenidos antes de compilar (puertos 5196 y 5173 libres); sin procesos colgados.
+- Sin `git commit` ni `git push`; sin `.md` nuevos.

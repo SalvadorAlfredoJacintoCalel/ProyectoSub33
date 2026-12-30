@@ -324,7 +324,7 @@ public class AppDbContext : DbContext
             entity.ToTable("inventario_items");
             entity.HasKey(e => e.ItemId);
             entity.Property(e => e.ItemId).HasColumnName("item_id").ValueGeneratedOnAdd();
-            entity.Property(e => e.CategoriaInvId).HasColumnName("categoria_inv_id").IsRequired();
+            entity.Property(e => e.CategoriaInvId).HasColumnName("categoria_inv_id");
             entity.Property(e => e.ProveedorId).HasColumnName("proveedor_id");
             entity.Property(e => e.CodigoBarras).HasColumnName("codigo_barras").HasMaxLength(100);
             entity.Property(e => e.Nombre).HasColumnName("nombre").IsRequired().HasMaxLength(200);

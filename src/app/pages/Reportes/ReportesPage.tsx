@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Search, RotateCcw, Lock } from "lucide-react";
+import { Download, Printer, Search, RotateCcw, Lock } from "lucide-react";
 import logoIzquierdo from "@/imports/image-1.png";
 import logoDerecho from "@/imports/image-2.png";
 import { Button } from "@/app/components/ui/button";
@@ -14,6 +14,8 @@ import {
 import { type PrintOrientation } from "@/app/components/print/printFormat";
 import { PrintFlow } from "@/app/components/print/PrintFlow";
 import { PrintSheet } from "@/app/components/print/PrintSheet";
+import { imprimirPdf } from "@/app/components/print/inventarioCentralPdf";
+import { generarPdfReporteGeneral } from "@/app/components/print/reporteGeneralPdf";
 import { buildFirmasOficiales, type FirmaOficial } from "@/app/components/print/firmasOficiales";
 import { getPersonal } from "@/services/personalService";
 import { getParametros, type ParametroSistema } from "@/services/configuracionService";
@@ -219,6 +221,7 @@ export function ReportesPage() {
   const [tiposServicio, setTiposServicio] = useState<TipoEmergencia[]>([]);
   const [firmasParams, setFirmasParams] = useState<ParametroSistema[]>([]);
   const [pdfGenerando, setPdfGenerando] = useState(false);
+  const [pdfTablaGenerando, setPdfTablaGenerando] = useState(false);
 
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
 
@@ -461,6 +464,20 @@ export function ReportesPage() {
         showTotalRegistros={false}
       />
     );
+  };
+
+  const imprimirReporteTabla = async () => {
+    if (modulo === "emergencias" || modulo === "finanzas" || pdfTablaGenerando) return;
+    setPdfTablaGenerando(true);
+    try {
+      const titulo = `Reporte de ${MODULOS.find((m) => m.id === modulo)?.label ?? ""}`;
+      const blob = await generarPdfReporteGeneral({ titulo, columnas, filas, firmas });
+      await imprimirPdf(blob, titulo);
+    } catch (error) {
+      console.error("Error generando PDF del reporte:", error);
+    } finally {
+      setPdfTablaGenerando(false);
+    }
   };
 
   const descargarPdf = async () => {
@@ -771,15 +788,24 @@ export function ReportesPage() {
                 <Download size={15} /> {pdfGenerando ? "Generando..." : "Descargar PDF"}
               </Button>
             )}
-            {puedeImprimir && (
+            {puedeImprimir && (modulo === "emergencias" || modulo === "finanzas") && (
               <PrintFlow
                 key={modulo}
                 orientation="landscape"
                 renderSheet={renderHoja}
                 buttonVariant="brand"
                 label="Imprimir"
-                disabled={loading || (modulo !== "emergencias" && filas.length === 0)}
+                disabled={loading || (modulo === "finanzas" && filas.length === 0)}
               />
+            )}
+            {puedeImprimir && modulo !== "emergencias" && modulo !== "finanzas" && (
+              <Button
+                variant="brand"
+                onClick={() => void imprimirReporteTabla()}
+                disabled={loading || filas.length === 0 || pdfTablaGenerando}
+              >
+                <Printer className="size-4" /> {pdfTablaGenerando ? "Generando..." : "Imprimir"}
+              </Button>
             )}
           </div>
         </div>

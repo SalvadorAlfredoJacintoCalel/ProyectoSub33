@@ -82,15 +82,6 @@ namespace Backend_Sub33.Services
                     parameters.Add("CategoriaInvId", filtros.CategoriaInvId.Value);
                 }
 
-                if (string.Equals(filtros.StockStatus, "agotado", StringComparison.OrdinalIgnoreCase))
-                {
-                    where.Add("COALESCE(i.stock_actual, 0) <= 0");
-                }
-                else if (string.Equals(filtros.StockStatus, "bajo", StringComparison.OrdinalIgnoreCase))
-                {
-                    where.Add("COALESCE(i.stock_actual, 0) > 0 AND COALESCE(i.stock_actual, 0) <= COALESCE(i.stock_minimo, 0)");
-                }
-
                 if (!string.IsNullOrWhiteSpace(filtros.Estado))
                 {
                     where.Add("COALESCE(i.estado, 'Activo') = @Estado");
@@ -343,7 +334,7 @@ namespace Backend_Sub33.Services
                     new
                     {
                         Id = id,
-                        CategoriaInvId = dto.CategoriaInvId,
+                        CategoriaInvId = dto.CategoriaInvId > 0 ? dto.CategoriaInvId : null,
                         ProveedorId = dto.ProveedorId,
                         CodigoBarras = string.IsNullOrWhiteSpace(dto.CodigoBarras) ? null : dto.CodigoBarras.Trim(),
                         Nombre = nombre,
@@ -429,37 +420,10 @@ namespace Backend_Sub33.Services
 
         public async Task<ServiceResult> DeleteItemAsync(int id)
         {
-            try
-            {
-                using var connection = AbrirConexion();
-
-                var existe = await connection.ExecuteScalarAsync<int>(
-                    "SELECT COUNT(*) FROM inventario_items WHERE item_id = @Id", new { Id = id });
-                if (existe == 0)
-                {
-                    return ServiceResult.NotFound("Item no encontrado.");
-                }
-
-                var tieneMovimientos = await connection.ExecuteScalarAsync<int>(
-                    "SELECT COUNT(*) FROM inventario_movimientos WHERE item_id = @Id", new { Id = id });
-                if (tieneMovimientos > 0)
-                {
-                    return ServiceResult.Conflict("No se puede eliminar el item porque tiene movimientos registrados.");
-                }
-
-                await connection.ExecuteAsync(
-                    "DELETE FROM equipo_unidades WHERE item_id = @Id", new { Id = id });
-                await connection.ExecuteAsync(
-                    "DELETE FROM servicio_insumos_utilizados WHERE item_id = @Id", new { Id = id });
-                await connection.ExecuteAsync(
-                    "DELETE FROM inventario_items WHERE item_id = @Id", new { Id = id });
-
-                return ServiceResult.Success();
-            }
-            catch (Exception ex)
-            {
-                return ServiceResult.Internal($"Error al eliminar item: {ex.Message}");
-            }
+            // Baja lógica (no destructiva): se conserva el registro, el kardex y las
+            // asignaciones de equipo e insumos. Evita borrar `equipo_unidades` ni
+            // `servicio_insumos_utilizados` para no perder historial.
+            return await DarDeBajaAsync(id, null);
         }
 
         // ── Movimientos ───────────────────────────────────────────────────────
@@ -785,15 +749,11 @@ namespace Backend_Sub33.Services
 
                 var resumen = new InventarioResumenDto();
 
-                var conteos = await connection.QueryFirstAsync<(int Total, int Agotados, int Bajo, decimal Valor)>(
+                var conteos = await connection.QueryFirstAsync<(int Total, decimal Valor)>(
                     @"SELECT COUNT(*)::int AS total,
-                             COUNT(*) FILTER (WHERE stock_actual <= 0)::int AS agotados,
-                             COUNT(*) FILTER (WHERE stock_actual > 0 AND stock_actual <= stock_minimo)::int AS bajo,
                              COALESCE(SUM(stock_actual * COALESCE(valor_unitario, 0)), 0)::numeric(12,2) AS valor
                       FROM inventario_items");
                 resumen.TotalItems = conteos.Total;
-                resumen.Agotados = conteos.Agotados;
-                resumen.StockBajo = conteos.Bajo;
                 resumen.ValorTotal = conteos.Valor;
 
                 var movs = await connection.QueryFirstAsync<(int Total, int Hoy)>(

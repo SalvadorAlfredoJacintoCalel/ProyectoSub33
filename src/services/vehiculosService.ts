@@ -117,14 +117,6 @@ export const vehiculosService = {
     );
   },
 
-  reenviarAsignacion: async (id: number): Promise<AsignacionMantenimiento> => {
-    const res = await apiClient.post<ApiEnvelope<AsignacionMantenimiento>>(
-      `${API_BASE}/asignaciones-mantenimiento/${id}/reenviar`,
-      {},
-    );
-    return res.data;
-  },
-
   eliminarAsignacion: async (id: number): Promise<void> => {
     await apiClient.delete<ApiEnvelope<unknown>>(
       `${API_BASE}/asignaciones-mantenimiento/${id}`,

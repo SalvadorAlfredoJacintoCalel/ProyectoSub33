@@ -56,6 +56,7 @@ import { AceptarAsignacionModal } from "./components/AceptarAsignacionModal";
 import { MantenimientoRapidoModal } from "./components/MantenimientoRapidoModal";
 import { AsignacionesTab } from "./components/AsignacionesTab";
 import { DetalleAsignacionModal } from "./components/DetalleAsignacionModal";
+import { AsignacionPrintModal } from "./components/AsignacionPrintModal";
 import { FiltroEliminados } from "@/app/components/ui/FiltroEliminados";
 import { CARD_STYLE, ESTADOS_OPERATIVOS } from "./components/vehiculoHelpers";
 
@@ -127,6 +128,7 @@ export function VehiculosPage() {
     asignacion?: AsignacionMantenimiento | null;
   } | null>(null);
   const [detalleAsignacion, setDetalleAsignacion] = useState<AsignacionMantenimiento | null>(null);
+  const [printAsignacion, setPrintAsignacion] = useState<AsignacionMantenimiento | null>(null);
 
   const { user } = useAuth();
   const impresoPor = (user?.name || user?.username || "Usuario").trim();
@@ -462,16 +464,6 @@ export function VehiculosPage() {
     }
   }
 
-  async function reenviarAsignacionMantenimiento(asignacion: AsignacionMantenimiento) {
-    try {
-      await vehiculosService.reenviarAsignacion(asignacion.asignacionId);
-      toast.success("Asignación reenviada y notificada al piloto.");
-      emitDataChanged("vehiculos", "notificaciones");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo reenviar la asignación.");
-    }
-  }
-
   async function eliminarAsignacionMantenimiento(asignacion: AsignacionMantenimiento) {
     const ok = await alert.confirm(
       "Eliminar asignación",
@@ -802,9 +794,12 @@ export function VehiculosPage() {
         <AsignacionesTab
           onVerMantenimiento={(asignacion) => void verMantenimientoAsignacion(asignacion)}
           onRegistrar={(asignacion) => void registrarDesdeAsignacion(asignacion.vehiculoId, asignacion)}
-          onReenviar={(asignacion) => void reenviarAsignacionMantenimiento(asignacion)}
           onEliminar={(asignacion) => void eliminarAsignacionMantenimiento(asignacion)}
           onVerDetalle={(a) => setDetalleAsignacion(a)}
+          onImprimir={(a) => {
+            if (!isAdmin) return;
+            setPrintAsignacion(a);
+          }}
         />
       ),
     }] : []),
@@ -975,6 +970,14 @@ export function VehiculosPage() {
       />
 
       <DetalleAsignacionModal asignacion={detalleAsignacion} onClose={() => setDetalleAsignacion(null)} />
+
+      {isAdmin && (
+        <AsignacionPrintModal
+          open={Boolean(printAsignacion)}
+          onClose={() => setPrintAsignacion(null)}
+          asignacion={printAsignacion}
+        />
+      )}
 
       <SolicitarEdicionModal
         open={solicitudVehiculo !== null}
